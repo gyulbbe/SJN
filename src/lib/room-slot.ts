@@ -1,3 +1,4 @@
+import { viewDirectionAngle } from './product-direction';
 import { roomFacePoint } from './room-geometry';
 import type { ProductBounds, RoomDimensions, RoomFace, RoomPlacement } from './room-types';
 import type { FixtureInstance, MaterialVersion, Point, Scene } from './types';
@@ -114,20 +115,28 @@ export function fixtureDepthMm(
   return fixture.reconstruction?.depthMm ?? materials[fixture.materialVersionId]?.depthMm ?? 0;
 }
 
+/** Materials as the slot boxes read them: the depth, and the photos' angle names when known. */
+export type SlotMaterials = Record<
+  string,
+  | (Pick<MaterialVersion, 'depthMm'> & { views?: Pick<MaterialVersion['views'][number], 'direction'>[] })
+  | undefined
+>;
+
 /**
  * The box of a fixture on its face. A photo product is boxed by its placement and the anchor in its
- * picture. A standard model (the switch "표준 모형으로 보기" on, or one a photo reconstruction made) is
+ * picture; on the floor, one whose photo faces a side wall (오른쪽·왼쪽) stands its depth across the
+ * room and its width front to back, centred on its place, as the 3D room draws it. A standard model (the switch "표준 모형으로 보기" on, or one a photo reconstruction made) is
  * not placed by a picture: on the floor its centre is at (u, v) and a quarter turn swaps its width
  * and depth; on a wall (u, v) is its lower edge, so the box stands on it.
  */
-export function fixtureSlotBox(
-  fixture: FixtureInstance,
-  materials: Record<string, Pick<MaterialVersion, 'depthMm'> | undefined>,
-): SlotBox | undefined {
+export function fixtureSlotBox(fixture: FixtureInstance, materials: SlotMaterials): SlotBox | undefined {
   const placement = fixture.roomPlacement;
   if (!placement) return undefined;
   const model = fixture.reconstruction;
-  if (model?.version !== 2) return slotBox(placement, fixture.anchor, fixtureDepthMm(fixture, materials));
+  if (model?.version !== 2) {
+    const box = slotBox(placement, fixture.anchor, fixtureDepthMm(fixture, materials));
+    return placement.face === 'floor' && facesSideWall(fixture, materials) ? turnedBox(box) : box;
+  }
   const scale = Number.isFinite(placement.scale) && placement.scale > 0 ? placement.scale : 1;
   const floor = placement.face === 'floor';
   const turned = floor && Math.abs(Math.sin(((model.yawDegrees ?? 0) * Math.PI) / 180)) > Math.SQRT1_2;
@@ -140,6 +149,26 @@ export function fixtureSlotBox(
   };
 }
 
+/**
+ * Whether a photo product's picture faces a side wall (its angle name a quarter turn from 정면), so
+ * it stands sideways in the room. A retired 위·아래 photo is drawn as the 정면 photo.
+ */
+function facesSideWall(fixture: FixtureInstance, materials: SlotMaterials) {
+  const angle =
+    viewDirectionAngle(materials[fixture.materialVersionId]?.views?.[fixture.viewIndex]?.direction) ?? 0;
+  return ((((Math.round(angle / 90) % 4) + 4) % 4) as number) % 2 === 1;
+}
+/** A floor box a quarter turn round: its depth across, its width front to back, centred on its place. */
+function turnedBox(box: SlotBox): SlotBox {
+  return {
+    ...box,
+    widthMm: box.depthMm,
+    depthMm: box.widthMm,
+    anchor: { x: 0.5, y: 0.5 },
+    contentBounds: { left: 0, top: 0, right: 1, bottom: 1 },
+  };
+}
+
 /** A box and where its anchor stands on the face. */
 export type PlacedBox = SlotBox & { u: number; v: number };
 
@@ -147,7 +176,7 @@ export type PlacedBox = SlotBox & { u: number; v: number };
 export function slotObstacles(
   scene: Pick<Scene, 'fixtures'>,
   face: RoomFace,
-  materials: Record<string, Pick<MaterialVersion, 'depthMm'> | undefined>,
+  materials: SlotMaterials,
   except: readonly string[] = [],
 ): PlacedBox[] {
   return scene.fixtures.flatMap((fixture) => {

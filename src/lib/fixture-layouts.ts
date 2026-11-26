@@ -6,7 +6,7 @@ import {
   boxesClose,
   faceLengths,
   findFreeSlot,
-  slotBox,
+  fixtureSlotBox,
   slotObstacles,
   type FreeSlot,
   type PlacedBox,
@@ -173,7 +173,8 @@ export function placeLayout(input: {
     fixture.rotation = item.rotation;
     fixture.color = { ...item.color };
     fixture.shadow = { ...item.shadow };
-    const box = slotBox(fixture.roomPlacement!, fixture.anchor, material.depthMm);
+    // The box the room draws (a photo facing a side wall has its depth across), as the kept products'.
+    const box = fixtureSlotBox(fixture, versions)!;
     return { entry, order, fixture, box };
   });
   // Biggest first; the registered order settles a tie.

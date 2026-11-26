@@ -1,7 +1,7 @@
 'use client';
 import { getPlacementViewIndex, getPreferredProductViewIndex } from '@/lib/material-images';
 import { readProductDirection, viewDirection } from '@/lib/product-direction';
-import { findFreeSlot, slotBox, slotObstacles, type FreeSlot } from '@/lib/room-slot';
+import { findFreeSlot, fixtureSlotBox, slotObstacles, type FreeSlot } from '@/lib/room-slot';
 import { freeWallSlot } from '@/lib/room-wall-contact';
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -1208,10 +1208,11 @@ function EditorWorkspace({ id, adminContext, guestContext, layoutStudio }: Edito
           });
         else if (s.room && fixture.roomPlacement) {
           // A new product goes where no other product on its face stands: a floor product against the
-          // wall behind it first, along that wall; else the default place when free.
-          const box = slotBox(fixture.roomPlacement, fixture.anchor, m.depthMm),
-            obstacles = slotObstacles(s, fixture.roomPlacement.face, materialsRef.current, [fixtureId]);
+          // wall behind it first, along that wall; else the default place when free. Its box is the
+          // one the room draws (a photo facing a side wall has its depth across), as its neighbours'.
           const versions = { ...materialsRef.current, [m.id]: m };
+          const box = fixtureSlotBox(fixture, versions)!,
+            obstacles = slotObstacles(s, fixture.roomPlacement.face, materialsRef.current, [fixtureId]);
           const atWall =
             fixture.roomPlacement.face === 'floor'
               ? freeWallSlot(s.room, fixture, versions, box, obstacles)

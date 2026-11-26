@@ -92,17 +92,9 @@ export function insidePlace(
   if (!placement) return undefined;
   const at = place ?? { u: placement.u, v: placement.v };
   if (fixture.reconstruction?.version === 2 || !materials[fixture.materialVersionId]) return at;
-  let box = fixtureSlotBox(fixture, materials);
+  // A product facing a side wall is boxed the other way round (fixtureSlotBox).
+  const box = fixtureSlotBox(fixture, materials);
   if (!box) return at;
-  const quarter = (((Math.round(facingDegrees(fixture, materials) / 90) % 4) + 4) % 4) as 0 | 1 | 2 | 3;
-  if (placement.face === 'floor' && quarter % 2 === 1)
-    box = {
-      ...box,
-      widthMm: box.depthMm,
-      depthMm: box.widthMm,
-      anchor: { x: 0.5, y: 0.5 },
-      contentBounds: { left: 0, top: 0, right: 1, bottom: 1 },
-    };
   return keepBoxInside(room, placement.face, box, at);
 }
 

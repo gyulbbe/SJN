@@ -1,9 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Box3, Mesh, Texture, Vector3 } from 'three';
 import { DEFAULT_ROOM } from '../src/lib/room-geometry';
-import { reprojectRoomScene } from '../src/lib/room-editing';
-import { boxesClose, findFreeSlot, fixtureSlotBox, slotBox, slotObstacles } from '../src/lib/room-slot';
-import { insidePlace } from '../src/lib/room-wall-contact';
+import { normalizeRoomScene, reprojectRoomScene } from '../src/lib/room-editing';
+import {
+  boxesClose,
+  findFreeSlot,
+  fixtureSlotBox,
+  slotBox,
+  slotObstacles,
+  type PlacedBox,
+} from '../src/lib/room-slot';
+import { placeLayout } from '../src/lib/fixture-layouts';
+import { freeWallSlot, insidePlace } from '../src/lib/room-wall-contact';
 import { buildViewerFixtures, ProductAssetCache } from '../src/lib/room-viewer/fixtures';
 import { useEditor } from '../src/lib/editor-store';
 import { getActiveDesign, normalizeProjectDocument } from '../src/lib/comparison';
@@ -14,14 +22,21 @@ import {
   contactScene,
   CONTACT_CASES,
 } from './helpers/fixture-contact';
-import type { FixtureInstance, LegacyProjectDocument, MaterialVersion, Scene } from '../src/lib/types';
+import {
+  DEFAULT_COLOR,
+  type FixtureInstance,
+  type LegacyProjectDocument,
+  type MaterialVersion,
+  type Scene,
+} from '../src/lib/types';
 
 /**
  * Backlog item 12 (open issue 10): the two limits left by the keep-inside fix of 2026-11-16 (e720fe0).
  * Limit 1 is fixed (step 54): opening a design puts a photo product saved half through a wall inside
  * the room, in memory only; the next edit saves it. The user's note: saved data is not changed
- * directly, a design is put right when it is opened on screen. The `it.fails` case of limit 2 states
- * the behaviour wanted and fails today; it turns into an ordinary case when that limit is fixed.
+ * directly, a design is put right when it is opened on screen. Limit 2 is fixed (step 55): the free
+ * place of a product is measured with the box the room draws (a photo facing a side wall has its
+ * depth across), in the editor, the properties panel copy, 기본 배치 and 벽 붙이기 alike.
  *
  * A toilet 370 wide, 640 deep, with 정면·오른쪽·왼쪽·뒤 photos (tests/helpers/fixture-contact.ts), in the
  * default 2400 × 2400 room.
@@ -209,43 +224,144 @@ describe('limit 1: a product saved half through a wall is put inside the room wh
   });
 });
 
-describe('limit 2: the free place of a new product is measured with its registered width', () => {
-  // The editor places a new floor product like this (editor.tsx, a product added from the panel): its box
-  // from the placement and the material's depth, the other products' boxes, the nearest free place.
+describe('limit 2: the free place of a product is measured with the box the room draws', () => {
+  // The editor places a new floor product like this (editor.tsx, a product added from the panel): its
+  // box (fixtureSlotBox), the other products' boxes, the nearest free place.
   function editorSlot(fixture: FixtureInstance, others: FixtureInstance[]) {
     const scene = contactScene([...others, fixture]);
-    const box = slotBox(fixture.roomPlacement!, fixture.anchor, toilet.depthMm);
+    const box = fixtureSlotBox(fixture, materials)!;
     const obstacles = slotObstacles(scene, 'floor', materials, [fixture.id]);
-    return { slot: findFreeSlot(room, 'floor', box, obstacles), obstacles };
+    return { slot: findFreeSlot(room, 'floor', box, obstacles), obstacles, box };
   }
   // A front toilet 480 mm right of the default place: free for a 370-wide box (185 + 185 + 50 = 420),
   // not for a box 640 across (320 + 185 + 50 = 555).
   const neighbour = () => floorToilet('정면', 0.5 + 480 / room.widthMm, 0.55, 'other');
+  /** The footprint as the 3D room stands it: a side-facing photo has its depth across, centred. */
+  function drawn(fixture: FixtureInstance): PlacedBox {
+    const box = slotBox(fixture.roomPlacement!, fixture.anchor, toilet.depthMm);
+    const p = fixture.roomPlacement!;
+    if (fixture.viewIndex % 3 === 0) return { ...box, u: p.u, v: p.v };
+    return {
+      ...box,
+      widthMm: box.depthMm,
+      depthMm: box.widthMm,
+      anchor: { x: 0.5, y: 0.5 },
+      contentBounds: { left: 0, top: 0, right: 1, bottom: 1 },
+      u: p.u,
+      v: p.v,
+    };
+  }
 
-  it('today: a new front-facing toilet takes the default place, clear of the neighbour', () => {
+  it('a new front-facing toilet takes the default place, clear of the neighbour (unchanged)', () => {
     const { slot, obstacles } = editorSlot(floorToilet('정면', 0.5, 0.55, 'new'), [neighbour()]);
     expect(slot.status).toBe('default');
     const box = fixtureSlotBox(floorToilet('정면', slot.u, slot.v, 'new'), materials)!;
     expect(boxesClose(room, 'floor', { ...box, u: slot.u, v: slot.v }, obstacles[0])).toBe(false);
   });
 
-  it('today: a new toilet facing a side wall (its 오른쪽 photo) is measured 370 across, not its 640 depth', () => {
-    const side = floorToilet('오른쪽', 0.5, 0.55, 'new');
-    expect(fixtureSlotBox(side, materials)!.widthMm).toBe(toilet.widthMm);
-    // insidePlace already turns it: at the left wall its anchor stops 320 mm (half its depth) in.
+  it('a toilet facing a side wall is boxed 640 across and 370 front to back; 정면·뒤 as registered', () => {
+    for (const view of ['오른쪽', '왼쪽'] as const) {
+      const box = fixtureSlotBox(floorToilet(view, 0.5), materials)!;
+      expect([box.widthMm, box.depthMm]).toEqual([toilet.depthMm, toilet.widthMm]);
+      expect(box.anchor).toEqual({ x: 0.5, y: 0.5 });
+    }
+    for (const view of ['정면', '뒤'] as const) {
+      const box = fixtureSlotBox(floorToilet(view, 0.5), materials)!;
+      expect([box.widthMm, box.depthMm]).toEqual([toilet.widthMm, toilet.depthMm]);
+    }
+    // insidePlace keeps its answer: at the left wall its anchor stops 320 mm (half its depth) in.
     expect(insidePlace(room, floorToilet('오른쪽', 0), materials)!.u * room.widthMm).toBeCloseTo(320, 6);
+    // A product whose material is not read yet is boxed as registered (its photo's angle unknown).
+    expect(fixtureSlotBox(floorToilet('오른쪽', 0.5), {})!.widthMm).toBe(toilet.widthMm);
   });
 
-  it.fails(
-    'wanted: a new toilet facing a side wall keeps 50 mm from the neighbour with its depth across',
-    () => {
-      const { slot, obstacles } = editorSlot(floorToilet('오른쪽', 0.5, 0.55, 'new'), [neighbour()]);
-      // Its footprint as the room draws it: 640 across, 370 front to back.
-      const turned = { ...fixtureSlotBox(floorToilet('오른쪽', slot.u, slot.v, 'new'), materials)! };
-      [turned.widthMm, turned.depthMm] = [turned.depthMm, turned.widthMm];
-      turned.anchor = { x: 0.5, y: 0.5 };
-      turned.contentBounds = { left: 0, top: 0, right: 1, bottom: 1 };
-      expect(boxesClose(room, 'floor', { ...turned, u: slot.u, v: slot.v }, obstacles[0])).toBe(false);
-    },
-  );
+  it('a new toilet facing a side wall keeps 50 mm from the neighbour with its depth across', () => {
+    const { slot, obstacles } = editorSlot(floorToilet('오른쪽', 0.5, 0.55, 'new'), [neighbour()]);
+    expect(slot.status).toBe('moved');
+    const at = drawn(floorToilet('오른쪽', slot.u, slot.v, 'new'));
+    expect(boxesClose(room, 'floor', at, obstacles[0])).toBe(false);
+  });
+
+  it('a new front toilet keeps 50 mm from a neighbour facing a side wall (its box as drawn)', () => {
+    const side = floorToilet('오른쪽', 0.5 + 480 / room.widthMm, 0.55, 'other');
+    const { slot } = editorSlot(floorToilet('정면', 0.5, 0.55, 'new'), [side]);
+    expect(slot.status).toBe('moved');
+    const at = drawn(floorToilet('정면', slot.u, slot.v, 'new'));
+    expect(boxesClose(room, 'floor', at, drawn(side))).toBe(false);
+  });
+
+  it('a copy in the properties panel goes clear of the original as drawn (inspector.tsx)', () => {
+    const original = floorToilet('오른쪽', 0.5, 0.55, 'a');
+    const scene = contactScene([original]);
+    const box = fixtureSlotBox(original, materials)!;
+    const slot = findFreeSlot(room, 'floor', box, slotObstacles(scene, 'floor', materials), {
+      defaultSlot: { u: 0.5, v: 0.55 },
+    });
+    expect(slot.status).toBe('moved');
+    const at = drawn(floorToilet('오른쪽', slot.u, slot.v, 'b'));
+    expect(boxesClose(room, 'floor', at, drawn(original))).toBe(false);
+  });
+
+  it('기본 배치 keeps a new product clear of a kept product facing a side wall (fixture-layouts.ts)', () => {
+    const side = floorToilet('오른쪽', 0.5, 0.55, 'kept');
+    const material = materials.m;
+    const result = placeLayout({
+      room,
+      aspect: 1.5,
+      registeredRoom: { ...room },
+      items: [
+        {
+          item: {
+            materialId: material.materialId,
+            face: 'floor',
+            u: 0.5 + 480 / room.widthMm,
+            v: 0.55,
+            scale: 1,
+            rotation: 0,
+            direction: '정면',
+            color: { ...DEFAULT_COLOR },
+            shadow: { x: 0, y: 0, opacity: 0, blur: 0, scale: 1 },
+          },
+          material,
+          viewIndex: 0,
+          imageAspect: toilet.photos[0].aspect,
+          contentBounds: { ...toilet.photos[0].bounds },
+        },
+      ],
+      kept: [side],
+      materials,
+      newId: () => 'new',
+    });
+    const placed = result.fixtures[0]!;
+    expect(placed.roomPlacement!.u).not.toBe(0.5 + 480 / room.widthMm);
+    expect(boxesClose(room, 'floor', drawn(placed), drawn(side))).toBe(false);
+  });
+
+  it('벽 붙이기: side toilets along the left wall are spaced by their 370 mm front to back', () => {
+    // A toilet facing 오른쪽 has its back on the left wall. One stands there at v 0.5; a new one is
+    // wanted 450 mm in front of it: free for 370 front to back (185 + 185 + 50 = 420), not for 640.
+    const kept = floorToilet('오른쪽', 320 / room.widthMm, 0.5, 'kept');
+    kept.roomPlacement!.againstWall = true;
+    const scene = contactScene([kept]);
+    const fresh = floorToilet('오른쪽', 0.5, 0.5 + 450 / room.depthMm, 'new');
+    const box = fixtureSlotBox(fresh, materials)!;
+    const slot = freeWallSlot(room, fresh, materials, box, slotObstacles(scene, 'floor', materials))!;
+    expect(slot.status).toBe('default');
+    expect(slot.u * room.widthMm).toBeCloseTo(320, 6);
+    expect(slot.v).toBeCloseTo(0.5 + 450 / room.depthMm, 6);
+  });
+
+  it('products already placed keep their place when the design opens or another product is edited', () => {
+    // Two toilets saved closer than the new measure allows (the side one is 640 across).
+    const side = floorToilet('오른쪽', 0.5, 0.55, 'side');
+    const scene = contactScene([side, neighbour()]);
+    const places = (s: Scene) => s.fixtures.map((f) => [f.roomPlacement!.u, f.roomPlacement!.v]);
+    const before = places(scene);
+    reprojectRoomScene(scene, materials);
+    expect(places(scene)).toEqual(before);
+    const next = structuredClone(scene);
+    next.color.exposure = 0.3;
+    normalizeRoomScene(scene, next, materials);
+    expect(places(next)).toEqual(before);
+  });
 });
