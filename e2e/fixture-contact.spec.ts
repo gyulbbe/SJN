@@ -4,6 +4,7 @@ import sharp from 'sharp';
 import { authenticatedApp, type AuthenticatedApp } from './helpers/authenticated-app';
 import { getActiveDesign } from '../src/lib/designs';
 import { handleD1Request } from '../src/lib/d1';
+import { localProductPhoto } from './helpers/local-product-photo';
 
 /**
  * A floor toilet stands on the floor and against the wall behind it (docs/size-order-and-contact-
@@ -23,19 +24,32 @@ test.setTimeout(300000);
 
 const NAME = '벽 붙이기 시험 변기';
 const DEPTH = 640;
+/** Another product to register: its photo, size and the angle name of its one photo. */
+type SeedProduct = {
+  name: string;
+  png: Buffer;
+  widthMm: number;
+  heightMm: number;
+  depthMm: number;
+  direction: string;
+  anchor: { x: number; y: number };
+};
 /** A grey toilet photo with a transparent margin: what shows ends at 0.882, the anchor is the default 0.97. */
-async function seedToilet(app: AuthenticatedApp) {
-  const png = await sharp(
-    Buffer.from(
-      `<svg xmlns="http://www.w3.org/2000/svg" width="500" height="500">
+async function seedToilet(app: AuthenticatedApp, product?: SeedProduct) {
+  const png =
+    product?.png ??
+    (await sharp(
+      Buffer.from(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="500" height="500">
         <rect x="160" y="88" width="180" height="120" rx="14" fill="#8d8f93"/>
         <ellipse cx="250" cy="280" rx="100" ry="70" fill="#8d8f93"/>
         <rect x="190" y="280" width="120" height="161" fill="#8d8f93"/>
       </svg>`,
-    ),
-  )
-    .png()
-    .toBuffer();
+      ),
+    )
+      .png()
+      .toBuffer());
+  const size = await sharp(png).metadata();
   const owner = app.actor.id;
   const assetId = crypto.randomUUID(),
     materialId = crypto.randomUUID(),
@@ -56,8 +70,8 @@ async function seedToilet(app: AuthenticatedApp) {
         name: 'toilet.png',
         kind: 'product',
         mime: 'image/png',
-        width: 500,
-        height: 500,
+        width: size.width,
+        height: size.height,
         size: png.length,
         createdAt: created,
       }),
@@ -76,7 +90,7 @@ async function seedToilet(app: AuthenticatedApp) {
         id: versionId,
         materialId,
         version: 1,
-        name: NAME,
+        name: product?.name ?? NAME,
         brand: '',
         code: 'WALL-1',
         category: 'toilet',
@@ -84,13 +98,19 @@ async function seedToilet(app: AuthenticatedApp) {
         description: '',
         color: '',
         finish: '',
-        widthMm: 370,
-        heightMm: 660,
-        depthMm: DEPTH,
+        widthMm: product?.widthMm ?? 370,
+        heightMm: product?.heightMm ?? 660,
+        depthMm: product?.depthMm ?? DEPTH,
         usage: 'both',
         installation: 'floor',
         textureAssetIds: [],
-        views: [{ assetId, direction: '정면', anchor: { x: 0.5, y: 0.97 } }],
+        views: [
+          {
+            assetId,
+            direction: product?.direction ?? '정면',
+            anchor: product?.anchor ?? { x: 0.5, y: 0.97 },
+          },
+        ],
         defaultGroutWidth: 2,
         defaultGroutColor: '#d5d1c9',
         defaultPattern: 'grid',
@@ -361,4 +381,69 @@ test('벽에 걸쳐 저장된 변기는 설계를 열면 방 안에 보이고, �
   expect(reopened.roomPlacement).toEqual(saved.roomPlacement);
   expect(reopened.position).toEqual(saved.position);
   await page.screenshot({ path: `${shots}/opened-after-edit.png` });
+});
+
+test('옆을 보는 사진 변기 둘을 새로 놓으면 왼쪽 벽을 따라 앞뒤 폭(등록 가로)으로 떨어져 놓인다(12번)', async ({
+  page,
+}) => {
+  // A real registered photo: the local catalog's 스마트 변기 (400 × 520 × 700), its 오른쪽 photo only, so
+  // the panel places it facing the right wall with its back on the left wall (700 mm across the room).
+  const photo = await localProductPhoto('스마트 변기', '오른쪽');
+  test.skip(!photo, '로컬 개발 카탈로그에 스마트 변기 오른쪽 사진이 없어요(npm run dev로 등록된 제품).');
+  app = await authenticatedApp(page);
+  const SIDE = '옆 사진 스마트 변기';
+  await seedToilet(app, {
+    name: SIDE,
+    png: await sharp(photo!.png).png().toBuffer(),
+    widthMm: photo!.widthMm,
+    heightMm: photo!.heightMm,
+    depthMm: photo!.depthMm,
+    direction: '오른쪽',
+    anchor: photo!.anchor,
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: '새 프로젝트', exact: true })).toBeEnabled({
+    timeout: 30000,
+  });
+  await page.getByRole('button', { name: '기본 공간으로 시작', exact: true }).click();
+  await page.getByRole('button', { name: '공간 만들기', exact: true }).click();
+  await expect(page.getByTestId('editor-canvas')).toBeVisible({ timeout: 45000 });
+  await expect(page.locator('.canvas-loading')).toHaveCount(0, { timeout: 30000 });
+  const projectId = page.url().split('/').at(-1)!;
+  const fixtures = async () => getActiveDesign(await app!.project(projectId))!.scene.fixtures;
+  const panel = page.locator('aside.catalog-panel');
+  await panel.getByRole('button', { name: '위생도기', exact: true }).click();
+  const tile = panel.locator('button.material-tile').filter({ hasText: SIDE });
+  await tile.click();
+  await expect(page.getByLabel('제품 배율', { exact: true })).toBeVisible();
+  await savedStatus(page);
+  await expect.poll(async () => (await fixtures()).length).toBe(1);
+  // The canvas back in focus with nothing selected, then the same product again.
+  await page.keyboard.press('Escape');
+  await tile.click();
+  await savedStatus(page);
+  await expect.poll(async () => (await fixtures()).length).toBe(2);
+  const [first, second] = (await fixtures()).map((f) => f.roomPlacement!);
+  const room = getActiveDesign(await app.project(projectId))!.scene.room!;
+  // Both against the left wall: their anchor half the 700 mm depth from it.
+  for (const placement of [first, second]) {
+    expect(placement).toMatchObject({ face: 'floor', againstWall: true });
+    expect(placement.u * room.widthMm).toBeCloseTo(photo!.depthMm / 2, 3);
+  }
+  // Along the wall they are 400 mm front to back each: 200 + 200 + 50 apart at least (the search
+  // walks 50 mm steps), less than the 700 + 50 a box measured with the registered width across would
+  // need.
+  const apart = Math.abs(second.v - first.v) * room.depthMm;
+  expect(apart).toBeGreaterThanOrEqual(photo!.widthMm + 50 - 1);
+  expect(apart).toBeLessThan(photo!.depthMm + 50);
+  await page.screenshot({ path: `${shots}/side-pair-editor.png` });
+  // The space viewer: both inside the room, no "outside the room" notice.
+  await page.getByRole('button', { name: '공간 둘러보기', exact: true }).click();
+  const viewer = page.getByRole('dialog', { name: '공간 둘러보기', exact: true });
+  await expect(viewer).toBeVisible();
+  await viewer.getByRole('button', { name: 'After', exact: true }).click();
+  await page.waitForTimeout(1500);
+  await expect(viewer.getByText('제품이 방 밖으로 나가요', { exact: false })).toHaveCount(0);
+  await viewer.screenshot({ path: `${shots}/side-pair-viewer.png` });
 });
