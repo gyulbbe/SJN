@@ -198,17 +198,28 @@ function reprojectFixture(room: RoomDefinition, fixture: FixtureInstance, aspect
 }
 /**
  * Read migration when the scene's materials arrive: draws every room product again with today's
- * rules (a floor photo on the floor, a product kept against its wall there). Not a change of its own:
- * the next ordinary edit saves it, as with the material usage.
+ * rules (a floor photo on the floor, a product kept against its wall there, a photo product saved
+ * half through a wall whole inside the room, as the 3D room and the AI input already stand it). Not
+ * a change of its own: the next ordinary edit saves it, as with the material usage. A product inside
+ * the room, a standard model and one whose material is not read yet keep their place (insidePlace).
  */
 export function reprojectRoomScene(scene: Scene, materials: Depths): void {
   if (!scene.room) return;
   for (const fixture of scene.fixtures) {
     if (hasParentGlassSupport(fixture.reconstruction?.support)) continue;
+    const saved = fixture.roomPlacement && { u: fixture.roomPlacement.u, v: fixture.roomPlacement.v };
     try {
+      if (fixture.roomPlacement && !fixture.reconstruction) {
+        const inside = insidePlace(scene.room, fixture, materials);
+        if (inside) {
+          fixture.roomPlacement.u = inside.u;
+          fixture.roomPlacement.v = inside.v;
+        }
+      }
       reprojectFixture(scene.room, fixture, scene.imageWidth / scene.imageHeight, materials);
     } catch {
-      // A product too big for its room keeps its last drawing; editing it reports the problem.
+      // A product too big for its room keeps its last drawing and place; editing it reports the problem.
+      if (saved) Object.assign(fixture.roomPlacement!, saved);
     }
   }
   syncBathRimAttachments(scene);

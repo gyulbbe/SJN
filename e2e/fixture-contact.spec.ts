@@ -3,6 +3,7 @@ import { test, expect, type Page } from '@playwright/test';
 import sharp from 'sharp';
 import { authenticatedApp, type AuthenticatedApp } from './helpers/authenticated-app';
 import { getActiveDesign } from '../src/lib/designs';
+import { handleD1Request } from '../src/lib/d1';
 
 /**
  * A floor toilet stands on the floor and against the wall behind it (docs/size-order-and-contact-
@@ -262,4 +263,102 @@ test('변기를 왼쪽 벽 너머로 끌어도 제품 전체가 방 안에서 �
   await page.waitForTimeout(1500);
   await expect(viewer.getByText('제품이 방 밖으로 나가요', { exact: false })).toHaveCount(0);
   await viewer.screenshot({ path: `${shots}/viewer-left-wall.png` });
+});
+
+test('벽에 걸쳐 저장된 변기는 설계를 열면 방 안에 보이고, 여는 동안 저장 없음, 다음 편집 때 저장(12번)', async ({
+  page,
+}) => {
+  app = await authenticatedApp(page);
+  await seedToilet(app);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: '새 프로젝트', exact: true })).toBeEnabled({
+    timeout: 30000,
+  });
+  await page.getByRole('button', { name: '기본 공간으로 시작', exact: true }).click();
+  await page.getByRole('button', { name: '공간 만들기', exact: true }).click();
+  await expect(page.getByTestId('editor-canvas')).toBeVisible({ timeout: 45000 });
+  await expect(page.locator('.canvas-loading')).toHaveCount(0, { timeout: 30000 });
+  const panel = page.locator('aside.catalog-panel');
+  await panel.getByRole('button', { name: '위생도기', exact: true }).click();
+  await panel.locator('button.material-tile').filter({ hasText: NAME }).click();
+  await expect(page.getByLabel('제품 배율', { exact: true })).toBeVisible();
+  await savedStatus(page);
+  const projectId = page.url().split('/').at(-1)!;
+  const fixture = async () => getActiveDesign(await app!.project(projectId))!.scene.fixtures.at(-1)!;
+  await expect.poll(async () => !!(await fixture())).toBe(true);
+  // Saved the way designs were before 11-16: the anchor on the left wall, half the toilet beyond it.
+  const document = await app.project(projectId);
+  const stored = getActiveDesign(document)!.scene.fixtures.at(-1)!;
+  stored.roomPlacement!.u = 0;
+  stored.roomPlacement!.v = 0.55;
+  delete stored.roomPlacement!.againstWall;
+  const written = await handleD1Request(
+    'projects',
+    new Request('http://127.0.0.1:3000/api/d1/projects', {
+      method: 'POST',
+      body: JSON.stringify({
+        operation: 'save',
+        document,
+        expectedStorageRevision: document.storageRevision,
+      }),
+      headers: { 'Content-Type': 'application/json' },
+    }),
+    app.env,
+    app.actor,
+  );
+  expect(written.ok).toBe(true);
+  const old = await fixture();
+  expect(old.roomPlacement!.u).toBe(0);
+  const room = getActiveDesign(await app.project(projectId))!.scene.room!;
+  // Opened: no save while it is open and looked at.
+  const saves: number[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/d1/projects' && request.postData()?.includes('"save"'))
+      saves.push(Date.now());
+  });
+  await page.reload();
+  await expect(page.getByTestId('editor-canvas')).toBeVisible({ timeout: 45000 });
+  await expect(page.locator('.canvas-loading')).toHaveCount(0, { timeout: 30000 });
+  await expect(page.getByTestId('save-status')).toHaveText('클라우드에 저장됨', { timeout: 30000 });
+  await page.waitForTimeout(3000);
+  expect(saves).toHaveLength(0);
+  expect((await fixture()).roomPlacement!.u).toBe(0);
+  await page.screenshot({ path: `${shots}/opened-at-wall.png` });
+  // The space viewer (the 3D room the AI input is drawn from): inside, no "outside the room" notice.
+  await page.getByRole('button', { name: '공간 둘러보기', exact: true }).click();
+  const viewer = page.getByRole('dialog', { name: '공간 둘러보기', exact: true });
+  await expect(viewer).toBeVisible();
+  await viewer.getByRole('button', { name: 'After', exact: true }).click();
+  await page.waitForTimeout(1500);
+  await expect(viewer.getByText('제품이 방 밖으로 나가요', { exact: false })).toHaveCount(0);
+  await viewer.screenshot({ path: `${shots}/opened-at-wall-viewer.png` });
+  await viewer.getByRole('button', { name: '공간 둘러보기 닫기', exact: true }).click();
+  expect(saves).toHaveLength(0);
+  // The next ordinary edit (the exposure) saves the place inside, and the 2D drawing that goes with it.
+  const exposure = page.getByRole('slider', { name: '노출', exact: true });
+  await exposure.focus();
+  await exposure.press('ArrowRight');
+  await exposure.blur();
+  await savedStatus(page);
+  expect(saves.length).toBeGreaterThan(0);
+  const saved = await fixture();
+  expect(saved.roomPlacement!.u * room.widthMm).toBeGreaterThanOrEqual(
+    (370 * saved.roomPlacement!.scale) / 2 - 1,
+  );
+  expect(saved.roomPlacement!.u).toBeLessThan(0.2);
+  expect(saved.roomPlacement!.v).toBe(0.55);
+  // Its 2D drawing went with it: from the middle (where it was placed) to the left wall, not left there.
+  expect(saved.position.x).toBeLessThan(old.position.x - 0.1);
+  // Reopened: the same, and no save.
+  const count = saves.length;
+  await page.reload();
+  await expect(page.getByTestId('editor-canvas')).toBeVisible({ timeout: 45000 });
+  await expect(page.locator('.canvas-loading')).toHaveCount(0, { timeout: 30000 });
+  await page.waitForTimeout(3000);
+  expect(saves).toHaveLength(count);
+  const reopened = await fixture();
+  expect(reopened.roomPlacement).toEqual(saved.roomPlacement);
+  expect(reopened.position).toEqual(saved.position);
+  await page.screenshot({ path: `${shots}/opened-after-edit.png` });
 });
