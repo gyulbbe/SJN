@@ -18,6 +18,18 @@
   - `list-thumbnails` 관리자 버튼 1개는 단독 재실행에서 통과했다.
   - `service-limit`의 "실사 변환이 AI 하루 한도…"는 내보내기 창이 변환할 이미지를 준비하는 단계에서 멈춘다. 이번 변경이 없는 `origin/main`(`9aef49a`) 깨끗한 폴더에서도 같은 자리에서 실패해 원래 있던 실패다.
 
+## 2026-11-27 — 방 밖 제품의 남은 한계 2개
+
+- 무엇:
+  - `room-editing.ts` `reprojectRoomScene`(설계를 열 때 읽기 이주)가 사진 제품을 `insidePlace`로 방 안에 넣는다. 메모리에서만이고, 다음 편집 때 저장한다.
+  - `room-slot.ts` `fixtureSlotBox`가 바닥의 옆을 보는 사진 제품을 돌려 잰다. 새 제품(`editor.tsx`)·자동 배치(`fixture-layouts.ts`)도 이 상자를 쓴다.
+  - AI 입력·저장 형식·API·SQL은 그대로다.
+- 확인:
+  - 단위 `room-keep-inside-rest` 15(재현 `it.fails` 2 → 통과, 한계 2 새 시험 6개는 고치기 전 실패), 관련 32파일 434, typecheck, lint
+  - e2e `fixture-contact` 새 2개: 열기 저장 0회·다음 편집 때 저장, 로컬 등록 사진 옆 변기 둘 450mm(고치기 전 750mm 실패). 묶음 14/14
+  - 남은 것: 정면 사진 화면 폭 ≠ 등록 가로(로컬 24개 중 9개 20% 넘게), 고치지 않음
+- 결과: [남은 한계](keep-inside-rest-20261127.md).
+
 ## 2026-11-26 — 다듬기: 컷아웃에 딸린 떨어진 조각 되돌리기(DETACHED_CARRY)
 
 - 무엇: `ai-export/fixture-shape.ts` `trimCarried`를 `current-refine.ts`가 기본으로 부른다. 쓰는 도기 컷아웃에서 렌더 제품과 3px 안에 닿지 않는 200px·6px 이상 조각(변기 옆 변기솔)을 빼서 벽·바닥으로 되돌린다. AI에 보내는 그림·문장·호출 수·저장 형식·API·SQL은 그대로다.
