@@ -272,8 +272,14 @@ test('변기를 왼쪽 벽 너머로 끌어도 제품 전체가 방 안에서 �
   await page.mouse.up();
   await savedStatus(page);
   const moved = (await fixture()).roomPlacement!;
-  // The anchor is the photo's middle across: half of the 370 mm width is left of it.
-  expect(moved.u * room.widthMm).toBeGreaterThanOrEqual((370 * moved.scale) / 2 - 1);
+  // It stops with what its photo shows on the wall: the part of the shown width left of the anchor
+  // (since 12-01, item 18: the width the photo shows, about 337 mm here, not the registered 370).
+  const b = moved.contentBounds;
+  const shownMm =
+    ((moved.heightMm * moved.imageAspect) / (b.bottom - b.top)) * (b.right - b.left) * moved.scale;
+  const leftOfAnchor = ((0.5 - b.left) / (b.right - b.left)) * shownMm;
+  expect(moved.u * room.widthMm).toBeGreaterThanOrEqual(leftOfAnchor - 1);
+  expect(moved.u * room.widthMm).toBeLessThan(leftOfAnchor + 1);
   expect(moved.u).toBeLessThan(0.2);
   // The space viewer from the front: no "outside the room" notice.
   await page.getByRole('button', { name: '공간 둘러보기', exact: true }).click();
