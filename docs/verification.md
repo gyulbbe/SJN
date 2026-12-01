@@ -2,6 +2,16 @@
 
 검증일: 2026-09-06. 작업 환경: Windows, Node.js 22.13.1, npm 10.9.2. 외부 서버 연결·배포 없이 `127.0.0.1:3000`의 로컬 모드를 검증했습니다. 사용자가 입력한 실제 Supabase 자격 증명은 없습니다.
 
+## 2026-12-01 — 사진 제품의 화면 폭으로 빈자리 재기
+
+- 무엇: `room-slot.ts` `shownWidthMm`·`fixtureSlotBox`(기본 `'shown'`), `room-wall-contact.ts` 재기 `'shown' | 'kept' | 'registered'`, `room-editing.ts`(옮긴 제품만 `'shown'`), `fixture-layouts.ts`(`'registered'`). 2D·3D 그리기, 저장 형식, AI 입력·문장, API·SQL은 그대로다.
+- 확인:
+  - 단위 `front-photo-width` 12(재현 `it.fails` 2 → 통과, 열기·다른 편집·3D 자리 그대로), 관련 39파일 517, typecheck, lint
+  - e2e `front-photo-width` 2(로컬 등록 사진, 고치기 전 코드 실패 확인), room-fixtures·fixture-contact·wall-contact·fixture-layouts·editor-four-view 15/15, test:webgl
+  - 전후: 변기 둘 틈 11 → 61mm, 욕조 옆 변기 406 → 약 56mm
+  - 남은 것: 기본 배치는 등록 가로, 비스듬한 사진은 3D에서 더 붙어 보일 수 있음
+- 결과: [사진 폭](front-photo-width-20261201.md).
+
 ## 2026-11-28 — D1 사용 줄이기 3차: 역할 확인 탭당 하나, 공개 배치 이미지 확인, 공개 이미지 캐시 5분, 준비 검사 재사용 5분
 
 - 무엇: [결과 문서](d1-efficiency-round3-results-20261128.md). 운영 통계(7일, 읽기만)와 화면별 요청 수·요청 1회 비용을 잰 뒤, 사용자 결정으로 A·I·C·D를 바꿨다. B·F는 하지 않았다. 새 migration은 없다.
