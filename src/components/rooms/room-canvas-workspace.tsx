@@ -476,7 +476,7 @@ export default function RoomCanvasWorkspace({
       const distance = draft.room && wallDistanceMm(draft.room, fixture, materials);
       if (distance !== undefined && distance <= WALL_SNAP_MM) {
         fixture.roomPlacement.againstWall = true;
-        applyWallContact(draft.room!, fixture, materials);
+        applyWallContact(draft.room!, fixture, materials, 'shown');
       } else delete fixture.roomPlacement.againstWall;
     });
   }

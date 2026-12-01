@@ -15,7 +15,14 @@ import {
   shownDirection,
   wallDrawnAt,
 } from './room-fixtures';
-import { applyWallContact, behindWall, insidePlace, WALL_SNAP_MM, wallDistanceMm } from './room-wall-contact';
+import {
+  applyWallContact,
+  behindWall,
+  insidePlace,
+  WALL_SNAP_MM,
+  wallDistanceMm,
+  type InsideMeasure,
+} from './room-wall-contact';
 import { validateWallFeatures, validateWallFeatureResize } from './wall-features';
 import type { ProjectDocument } from './types';
 
@@ -121,15 +128,20 @@ export function normalizeRoomScene(
     }
     // A photo product whose place, size or angle changed (dragged, typed, scaled, turned, new, or
     // the room resized) stays whole inside the room, not half through a wall at its anchor's limit.
-    if (!fixture.reconstruction && (!sameRoom || movedOrResized(before, fixture))) {
-      const inside = insidePlace(next.room, fixture, materials);
+    // One the user moved is measured with the width its photo shows. A new one keeps the place its
+    // placing chose (the free place by the shown width, 기본 배치 by the registered width), and the
+    // room resized keeps every place inside by either width (room-wall-contact.ts 'kept').
+    const moved = !fixture.reconstruction && (!sameRoom || movedOrResized(before, fixture));
+    const measure: InsideMeasure = moved && before && sameRoom ? 'shown' : 'kept';
+    if (moved) {
+      const inside = insidePlace(next.room, fixture, materials, undefined, measure);
       if (inside) {
         fixture.roomPlacement.u = inside.u;
         fixture.roomPlacement.v = inside.v;
       }
     }
     syncReconstructionHeight(next.room, fixture, before);
-    reprojectFixture(next.room, fixture, aspect, materials);
+    reprojectFixture(next.room, fixture, aspect, materials, measure);
   }
   syncBathRimAttachments(next);
 }
@@ -177,7 +189,13 @@ function drawnAt(room: RoomDefinition, fixture: FixtureInstance, aspect: number,
  * material is not read yet keeps the place it was drawn at (its depth and angle are unknown), as does
  * a picture drawn on its wall (its photo's direction is unknown).
  */
-function reprojectFixture(room: RoomDefinition, fixture: FixtureInstance, aspect: number, materials: Depths) {
+function reprojectFixture(
+  room: RoomDefinition,
+  fixture: FixtureInstance,
+  aspect: number,
+  materials: Depths,
+  measure: InsideMeasure = 'kept',
+) {
   const placement = fixture.roomPlacement;
   if (!placement) return;
   if (
@@ -186,7 +204,7 @@ function reprojectFixture(room: RoomDefinition, fixture: FixtureInstance, aspect
     !materials[fixture.materialVersionId]
   )
     return;
-  applyWallContact(room, fixture, materials);
+  applyWallContact(room, fixture, materials, measure);
   projectRoomFixture(
     room,
     fixture,
@@ -210,7 +228,8 @@ export function reprojectRoomScene(scene: Scene, materials: Depths): void {
     const saved = fixture.roomPlacement && { u: fixture.roomPlacement.u, v: fixture.roomPlacement.v };
     try {
       if (fixture.roomPlacement && !fixture.reconstruction) {
-        const inside = insidePlace(scene.room, fixture, materials);
+        // Kept: a place inside by the registered or the shown width is not moved (room-wall-contact.ts).
+        const inside = insidePlace(scene.room, fixture, materials, undefined, 'kept');
         if (inside) {
           fixture.roomPlacement.u = inside.u;
           fixture.roomPlacement.v = inside.v;

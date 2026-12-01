@@ -6,6 +6,7 @@ import {
   boxesClose,
   findFreeSlot,
   fixtureSlotBox,
+  shownWidthMm,
   slotBox,
   slotObstacles,
   type PlacedBox,
@@ -49,11 +50,18 @@ function floorToilet(view: keyof typeof VIEW, u: number, v = 0.55, id = 'f'): Fi
   const fixture = contactFixture(toilet, u, v);
   fixture.id = id;
   fixture.viewIndex = VIEW[view];
+  // Placed with that photo: its visible area, aspect and anchor (as createRoomPlacement reads them).
+  const photo = toilet.photos[VIEW[view]];
+  fixture.anchor = { ...photo.anchor };
+  Object.assign(fixture.roomPlacement!, { contentBounds: { ...photo.bounds }, imageAspect: photo.aspect });
   return fixture;
 }
-/** The footprint's left edge across the room (mm from the left wall), as the slot box has it. */
+/**
+ * The footprint's left edge across the room (mm from the left wall), by the registered width: what
+ * opening a design keeps (room-wall-contact.ts 'kept', item 18 leaves opening as it was).
+ */
 function leftEdge(fixture: FixtureInstance) {
-  const box = fixtureSlotBox(fixture, materials)!;
+  const box = fixtureSlotBox(fixture, materials, 'registered')!;
   const share =
     (fixture.anchor.x - box.contentBounds.left) / (box.contentBounds.right - box.contentBounds.left);
   return fixture.roomPlacement!.u * room.widthMm - share * box.widthMm;
@@ -237,13 +245,15 @@ describe('limit 2: the free place of a product is measured with the box the room
   // not for a box 640 across (320 + 185 + 50 = 555).
   const neighbour = () => floorToilet('정면', 0.5 + 480 / room.widthMm, 0.55, 'other');
   /** The footprint as the 3D room stands it: a side-facing photo has its depth across, centred. */
-  function drawn(fixture: FixtureInstance): PlacedBox {
+  function drawn(fixture: FixtureInstance, measure: 'shown' | 'registered' = 'shown'): PlacedBox {
     const box = slotBox(fixture.roomPlacement!, fixture.anchor, toilet.depthMm);
     const p = fixture.roomPlacement!;
-    if (fixture.viewIndex % 3 === 0) return { ...box, u: p.u, v: p.v };
+    // Across: as wide as its photo shows (item 18), or the registered width (depth for a side photo).
+    const shown = measure === 'shown' ? shownWidthMm(p)! : undefined;
+    if (fixture.viewIndex % 3 === 0) return { ...box, widthMm: shown ?? box.widthMm, u: p.u, v: p.v };
     return {
       ...box,
-      widthMm: box.depthMm,
+      widthMm: shown ?? box.depthMm,
       depthMm: box.widthMm,
       anchor: { x: 0.5, y: 0.5 },
       contentBounds: { left: 0, top: 0, right: 1, bottom: 1 },
@@ -259,20 +269,38 @@ describe('limit 2: the free place of a product is measured with the box the room
     expect(boxesClose(room, 'floor', { ...box, u: slot.u, v: slot.v }, obstacles[0])).toBe(false);
   });
 
-  it('a toilet facing a side wall is boxed 640 across and 370 front to back; 정면·뒤 as registered', () => {
+  it('a toilet facing a side wall is boxed across as its side photo shows, 370 front to back', () => {
+    // Registered (before item 18): its 640 depth across.
     for (const view of ['오른쪽', '왼쪽'] as const) {
-      const box = fixtureSlotBox(floorToilet(view, 0.5), materials)!;
+      const box = fixtureSlotBox(floorToilet(view, 0.5), materials, 'registered')!;
       expect([box.widthMm, box.depthMm]).toEqual([toilet.depthMm, toilet.widthMm]);
       expect(box.anchor).toEqual({ x: 0.5, y: 0.5 });
     }
-    for (const view of ['정면', '뒤'] as const) {
+    // Shown (item 18, the default): its side photo drawn 660 mm tall shows 612 (오른쪽) and 614 (왼쪽).
+    for (const [view, across] of [
+      ['오른쪽', 612.3],
+      ['왼쪽', 613.8],
+    ] as const) {
       const box = fixtureSlotBox(floorToilet(view, 0.5), materials)!;
-      expect([box.widthMm, box.depthMm]).toEqual([toilet.widthMm, toilet.depthMm]);
+      expect(box.widthMm).toBeCloseTo(across, 1);
+      expect(box.depthMm).toBe(toilet.widthMm);
+      expect(box.anchor).toEqual({ x: 0.5, y: 0.5 });
     }
-    // insidePlace keeps its answer: at the left wall its anchor stops 320 mm (half its depth) in.
+    // 정면·뒤: as wide as they show (387, 388), the registered depth front to back.
+    for (const [view, across] of [
+      ['정면', 387.0],
+      ['뒤', 388.3],
+    ] as const) {
+      const box = fixtureSlotBox(floorToilet(view, 0.5), materials)!;
+      expect(box.widthMm).toBeCloseTo(across, 1);
+      expect(box.depthMm).toBe(toilet.depthMm);
+    }
+    // Kept places (opening) at the left wall: 320 mm (half its depth) in; moved by the user: 306.
     expect(insidePlace(room, floorToilet('오른쪽', 0), materials)!.u * room.widthMm).toBeCloseTo(320, 6);
-    // A product whose material is not read yet is boxed as registered (its photo's angle unknown).
-    expect(fixtureSlotBox(floorToilet('오른쪽', 0.5), {})!.widthMm).toBe(toilet.widthMm);
+    const shown = insidePlace(room, floorToilet('오른쪽', 0), materials, undefined, 'shown')!;
+    expect(shown.u * room.widthMm).toBeCloseTo(612.3 / 2, 1);
+    // A product whose material is not read yet is not turned (its photo's angle unknown).
+    expect(fixtureSlotBox(floorToilet('오른쪽', 0.5), {})!.depthMm).toBe(toilet.widthMm / 2);
   });
 
   it('a new toilet facing a side wall keeps 50 mm from the neighbour with its depth across', () => {
@@ -334,7 +362,8 @@ describe('limit 2: the free place of a product is measured with the box the room
     });
     const placed = result.fixtures[0]!;
     expect(placed.roomPlacement!.u).not.toBe(0.5 + 480 / room.widthMm);
-    expect(boxesClose(room, 'floor', drawn(placed), drawn(side))).toBe(false);
+    // 기본 배치 keeps the registered width (item 18: the registered layouts were made with it).
+    expect(boxesClose(room, 'floor', drawn(placed, 'registered'), drawn(side, 'registered'))).toBe(false);
   });
 
   it('벽 붙이기: side toilets along the left wall are spaced by their 370 mm front to back', () => {

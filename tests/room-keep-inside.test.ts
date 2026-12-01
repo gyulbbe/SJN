@@ -19,9 +19,12 @@ function floorToilet(view: keyof typeof VIEW = '정면', u = 0.5, v = 0.55): Fix
   fixture.viewIndex = VIEW[view];
   return fixture;
 }
-/** The footprint's left and right edges across the room (mm from the left wall), as the slot box has it. */
-function across(fixture: FixtureInstance) {
-  const box = fixtureSlotBox(fixture, materials)!;
+/**
+ * The footprint's left and right edges across the room (mm from the left wall), as the slot box has
+ * it: as wide as the photo shows (a product the user moves), or registered (a place kept).
+ */
+function across(fixture: FixtureInstance, measure: 'shown' | 'registered' = 'shown') {
+  const box = fixtureSlotBox(fixture, materials, measure)!;
   const share =
     (fixture.anchor.x - box.contentBounds.left) / (box.contentBounds.right - box.contentBounds.left);
   const at = fixture.roomPlacement!.u * room.widthMm;
@@ -102,6 +105,7 @@ describe('a photo product stays whole inside the room', () => {
     expect(place.u * room.widthMm).toBeGreaterThan(0);
     const moved = structuredClone(fixture);
     moved.roomPlacement!.u = place.u;
-    expect(across(moved).left).toBeGreaterThanOrEqual(-1e-6);
+    // A kept place (wallContactPlace 'kept', drawn again on every edit): inside by the registered width.
+    expect(across(moved, 'registered').left).toBeGreaterThanOrEqual(-1e-6);
   });
 });

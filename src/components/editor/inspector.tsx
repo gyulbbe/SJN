@@ -888,7 +888,7 @@ export default function Inspector({
                       if (!v.roomPlacement) return;
                       if (on) {
                         v.roomPlacement.againstWall = true;
-                        if (s.room) applyWallContact(s.room, v, materials);
+                        if (s.room) applyWallContact(s.room, v, materials, 'shown');
                       } else delete v.roomPlacement.againstWall;
                     })
                   }

@@ -1,4 +1,5 @@
 import { viewDirectionAngle } from './product-direction';
+import { fitPhotoWidth } from './product-photo-size';
 import { roomFacePoint } from './room-geometry';
 import type { ProductBounds, RoomDimensions, RoomFace, RoomPlacement } from './room-types';
 import type { FixtureInstance, MaterialVersion, Point, Scene } from './types';
@@ -123,19 +124,56 @@ export type SlotMaterials = Record<
 >;
 
 /**
+ * How a photo product's box is measured across its face: `'shown'` with the width its photo shows
+ * (drawn at the registered height, fitPhotoWidth — the 2D editor, the 3D room and the AI input all
+ * show this), `'registered'` with the registered width (the rule before 2026-12-01). Placing a new
+ * product and the user moving one use the shown width; places saved before keep theirs (room-wall-
+ * contact.ts insidePlace 'kept').
+ */
+export type SlotMeasure = 'shown' | 'registered';
+
+/**
+ * The width a photo product shows (mm, with its scale): the visible part of its photo drawn at the
+ * registered height. Undefined when its placement cannot say (no visible area or aspect).
+ */
+export function shownWidthMm(placement: RoomPlacement): number | undefined {
+  const b = placement.contentBounds;
+  const scale = Number.isFinite(placement.scale) && placement.scale > 0 ? placement.scale : 1;
+  if (
+    !b ||
+    !(b.right > b.left && b.bottom > b.top) ||
+    !(placement.imageAspect > 0 && Number.isFinite(placement.imageAspect)) ||
+    !(placement.heightMm > 0 && Number.isFinite(placement.heightMm))
+  )
+    return undefined;
+  const width = fitPhotoWidth(placement.heightMm, b, placement.imageAspect) * (b.right - b.left) * scale;
+  return Number.isFinite(width) && width > 0 ? width : undefined;
+}
+
+/**
  * The box of a fixture on its face. A photo product is boxed by its placement and the anchor in its
- * picture; on the floor, one whose photo faces a side wall (오른쪽·왼쪽) stands its depth across the
- * room and its width front to back, centred on its place, as the 3D room draws it. A standard model (the switch "표준 모형으로 보기" on, or one a photo reconstruction made) is
+ * picture, as wide as its photo shows (`measure`); on the floor, one whose photo faces a side wall
+ * (오른쪽·왼쪽) stands across the room as wide as that photo shows (its depth when registered) and
+ * its registered width front to back, centred on its place, as the 3D room draws it. A standard model (the switch "표준 모형으로 보기" on, or one a photo reconstruction made) is
  * not placed by a picture: on the floor its centre is at (u, v) and a quarter turn swaps its width
  * and depth; on a wall (u, v) is its lower edge, so the box stands on it.
  */
-export function fixtureSlotBox(fixture: FixtureInstance, materials: SlotMaterials): SlotBox | undefined {
+export function fixtureSlotBox(
+  fixture: FixtureInstance,
+  materials: SlotMaterials,
+  measure: SlotMeasure = 'shown',
+): SlotBox | undefined {
   const placement = fixture.roomPlacement;
   if (!placement) return undefined;
   const model = fixture.reconstruction;
   if (model?.version !== 2) {
     const box = slotBox(placement, fixture.anchor, fixtureDepthMm(fixture, materials));
-    return placement.face === 'floor' && facesSideWall(fixture, materials) ? turnedBox(box) : box;
+    const shown = measure === 'shown' ? shownWidthMm(placement) : undefined;
+    if (placement.face === 'floor' && facesSideWall(fixture, materials)) {
+      const turned = turnedBox(box);
+      return shown === undefined ? turned : { ...turned, widthMm: shown };
+    }
+    return shown === undefined ? box : { ...box, widthMm: shown };
   }
   const scale = Number.isFinite(placement.scale) && placement.scale > 0 ? placement.scale : 1;
   const floor = placement.face === 'floor';
@@ -178,11 +216,12 @@ export function slotObstacles(
   face: RoomFace,
   materials: SlotMaterials,
   except: readonly string[] = [],
+  measure: SlotMeasure = 'shown',
 ): PlacedBox[] {
   return scene.fixtures.flatMap((fixture) => {
     const placement = fixture.roomPlacement;
     if (!placement || placement.face !== face || except.includes(fixture.id)) return [];
-    const box = fixtureSlotBox(fixture, materials);
+    const box = fixtureSlotBox(fixture, materials, measure);
     return box ? [{ ...box, u: placement.u, v: placement.v }] : [];
   });
 }

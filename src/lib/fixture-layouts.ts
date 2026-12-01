@@ -174,7 +174,9 @@ export function placeLayout(input: {
     fixture.color = { ...item.color };
     fixture.shadow = { ...item.shadow };
     // The box the room draws (a photo facing a side wall has its depth across), as the kept products'.
-    const box = fixtureSlotBox(fixture, versions)!;
+    // Measured with the registered width: the registered layouts were made with it, and the width a
+    // photo shows would change where an existing layout's products go (2026-12-01, item 18).
+    const box = fixtureSlotBox(fixture, versions, 'registered')!;
     return { entry, order, fixture, box };
   });
   // Biggest first; the registered order settles a tie.
@@ -193,7 +195,7 @@ export function placeLayout(input: {
       continue;
     }
     const wall = entry.item.againstWall ? behindWall(fixture, versions) : undefined;
-    const contact = wall && wallContactPlace(room, fixture, versions, wall);
+    const contact = wall && wallContactPlace(room, fixture, versions, wall, 'registered');
     if (contact) Object.assign(placement, contact, { againstWall: true as const });
     // Products registered touching stay touching.
     const others = placed.filter(
@@ -202,7 +204,7 @@ export function placeLayout(input: {
         !boxesClose(registeredRoom, face, registeredBox(product), registeredBox(other)),
     );
     const obstacles: PlacedBox[] = [
-      ...slotObstacles({ fixtures: [...kept] }, face, versions),
+      ...slotObstacles({ fixtures: [...kept] }, face, versions, [], 'registered'),
       ...others.map((other) => ({
         ...other.box,
         u: other.fixture.roomPlacement!.u,
@@ -211,7 +213,7 @@ export function placeLayout(input: {
     ];
     if (!(unchanged && !obstacles.length)) {
       let slot: FreeSlot | undefined = contact
-        ? freeWallSlot(room, fixture, versions, box, obstacles)
+        ? freeWallSlot(room, fixture, versions, box, obstacles, 'registered')
         : undefined;
       if (contact && !slot) delete placement.againstWall;
       slot ??= findFreeSlot(room, face, box, obstacles, {

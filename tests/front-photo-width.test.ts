@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Box3, Mesh, Texture, Vector3 } from 'three';
 import { DEFAULT_ROOM } from '../src/lib/room-geometry';
-import { reprojectRoomScene } from '../src/lib/room-editing';
-import { fixtureSlotBox, slotObstacles } from '../src/lib/room-slot';
-import { freeWallSlot, wallContactPlace } from '../src/lib/room-wall-contact';
+import { normalizeRoomScene, reprojectRoomScene } from '../src/lib/room-editing';
+import { fixtureSlotBox, shownWidthMm, slotObstacles } from '../src/lib/room-slot';
+import { freeWallSlot, insidePlace, wallContactPlace } from '../src/lib/room-wall-contact';
 import { fitPhotoWidth } from '../src/lib/product-photo-size';
 import { buildViewerFixtures, ProductAssetCache } from '../src/lib/room-viewer/fixtures';
 import { contactFixture, contactMaterial, contactScene, type ContactCase } from './helpers/fixture-contact';
@@ -11,11 +11,12 @@ import type { FixtureInstance, MaterialVersion, Scene } from '../src/lib/types';
 import type { RoomDefinition } from '../src/lib/room-types';
 
 /**
- * Backlog item 18 (open issue 13), step 58: a front photo is drawn at its registered height, so the
- * width it shows is "height × the photo's visible width ÷ visible height", not the registered width.
- * The free place of a new product is measured with the registered width. The user's two pictures
- * (docs/plans/pictures/keep-inside-rest/step-56/) reproduced; the `it.fails` cases state the wanted
- * behaviour (user decision 12-01: measure with the width shown) and fail today.
+ * Backlog item 18 (open issue 13): a photo is drawn at its registered height, so the width it shows
+ * is "height × the photo's visible width ÷ visible height", not the registered width. Until step 59
+ * the free place of a new product was measured with the registered width: the user's two pictures
+ * (docs/plans/pictures/keep-inside-rest/step-56/), kept below with the measure 'registered'. Since
+ * step 59 (user decision 12-01) a new product and one the user moves are measured with the width shown;
+ * opening a design, another product edited and 기본 배치 keep places as they were.
  *
  * The products are the local catalog's registered photos, measured 2026-12-01 like
  * productContentBounds (longest side ≤ 1024, alpha > 8; both photos are 320 px, so the bounds are
@@ -73,10 +74,15 @@ function shownWidth(fixture: FixtureInstance) {
  * A new floor product as the editor places it (editor.tsx): against the wall behind it when that
  * wall has room, its box and the other products' boxes from fixtureSlotBox.
  */
-function placeNew(room: RoomDefinition, scene: Scene, fixture: FixtureInstance) {
-  const box = fixtureSlotBox(fixture, materials)!;
-  const obstacles = slotObstacles(scene, 'floor', materials);
-  const slot = freeWallSlot(room, fixture, materials, box, obstacles);
+function placeNew(
+  room: RoomDefinition,
+  scene: Scene,
+  fixture: FixtureInstance,
+  measure: 'shown' | 'registered' = 'shown',
+) {
+  const box = fixtureSlotBox(fixture, materials, measure)!;
+  const obstacles = slotObstacles(scene, 'floor', materials, [], measure);
+  const slot = freeWallSlot(room, fixture, materials, box, obstacles, measure);
   expect(slot).toBeDefined();
   Object.assign(fixture.roomPlacement!, { u: slot!.u, v: slot!.v, againstWall: true });
   scene.fixtures.push(fixture);
@@ -112,43 +118,46 @@ describe('the width a front photo shows is not its registered width', () => {
     }
   });
 
-  it('today: the free place is measured with the registered width (400, 1700)', () => {
-    expect(fixtureSlotBox(product(SMART, 'smart', 'a'), materials)!.widthMm).toBe(400);
-    expect(fixtureSlotBox(product(BATH, 'bath', 'a'), materials)!.widthMm).toBe(1700);
+  it('the free place is measured with the width shown (489, 899); before step 59 registered (400, 1700)', () => {
+    expect(fixtureSlotBox(product(SMART, 'smart', 'a'), materials)!.widthMm).toBeCloseTo(489, 0);
+    expect(fixtureSlotBox(product(BATH, 'bath', 'a'), materials)!.widthMm).toBeCloseTo(899, 0);
+    expect(fixtureSlotBox(product(SMART, 'smart', 'a'), materials, 'registered')!.widthMm).toBe(400);
+    expect(fixtureSlotBox(product(BATH, 'bath', 'a'), materials, 'registered')!.widthMm).toBe(1700);
   });
 });
 
 describe('picture 1: two 스마트 변기 placed one after the other (2.4 m room)', () => {
-  function two() {
+  function two(measure: 'shown' | 'registered' = 'shown') {
     const a = first(room2400, SMART, 'smart', 'a');
     const scene = contactScene([a], room2400);
-    const b = placeNew(room2400, scene, product(SMART, 'smart', 'b'));
+    const b = placeNew(room2400, scene, product(SMART, 'smart', 'b'), measure);
     return { a, b, scene };
   }
-  it('today: 500 mm apart centre to centre, about 11 mm between them as shown', () => {
-    const { a, b } = two();
+  it('before step 59 (registered): 500 mm apart centre to centre, about 11 mm between them as shown', () => {
+    const { a, b } = two('registered');
     expect(Math.abs(a.roomPlacement!.u - b.roomPlacement!.u) * room2400.widthMm).toBeCloseTo(500, 0);
     expect(shownGap(room2400, a, b)).toBeCloseTo(11, 0);
   });
-  it.fails('wanted: at least 50 mm between them as shown', () => {
+  it('now: at least 50 mm between them as shown (550 mm apart, 61 mm between)', () => {
     const { a, b } = two();
     expect(shownGap(room2400, a, b)).toBeGreaterThanOrEqual(50 - 1e-6);
+    expect(Math.abs(a.roomPlacement!.u - b.roomPlacement!.u) * room2400.widthMm).toBeCloseTo(550, 0);
   });
 });
 
 describe('picture 2: a 스마트 변기 placed next to a 사각 욕조 (3.6 m room)', () => {
-  function pair() {
+  function pair(measure: 'shown' | 'registered' = 'shown') {
     const bath = first(room3600, BATH, 'bath', 'bath');
     const scene = contactScene([bath], room3600);
-    const toilet = placeNew(room3600, scene, product(SMART, 'smart', 'toilet'));
+    const toilet = placeNew(room3600, scene, product(SMART, 'smart', 'toilet'), measure);
     return { bath, toilet };
   }
-  it('today: 1100 mm apart centre to centre, about 406 mm between them as shown', () => {
-    const { bath, toilet } = pair();
+  it('before step 59 (registered): 1100 mm apart centre to centre, about 406 mm between them as shown', () => {
+    const { bath, toilet } = pair('registered');
     expect(Math.abs(bath.roomPlacement!.u - toilet.roomPlacement!.u) * room3600.widthMm).toBeCloseTo(1100, 0);
     expect(shownGap(room3600, bath, toilet)).toBeCloseTo(406, 0);
   });
-  it.fails('wanted: the nearest free place, at most 50 mm + one 50 mm step between them as shown', () => {
+  it('now: the nearest free place, at most 50 mm + one 50 mm step between them as shown', () => {
     const { bath, toilet } = pair();
     const gap = shownGap(room3600, bath, toilet);
     expect(gap).toBeGreaterThanOrEqual(50 - 1e-6);
@@ -157,7 +166,8 @@ describe('picture 2: a 스마트 변기 placed next to a 사각 욕조 (3.6 m ro
 });
 
 describe('what must not change', () => {
-  it('opening a design keeps both products where they were saved (even 11 mm apart)', () => {
+  /** Two 스마트 변기 against the back wall saved 500 mm apart (11 mm as shown), one at the left wall. */
+  function saved() {
     const a = first(room2400, SMART, 'smart', 'a');
     const b = product(SMART, 'smart', 'b');
     Object.assign(b.roomPlacement!, {
@@ -165,10 +175,67 @@ describe('what must not change', () => {
       v: a.roomPlacement!.v,
       againstWall: true,
     });
-    const scene = contactScene([a, b], room2400);
-    const before = scene.fixtures.map((f) => ({ ...f.roomPlacement! }));
+    // At the left wall by the registered width: 200 mm in, its shown width (489) reaches 44 mm past it.
+    const c = product(SMART, 'smart', 'c');
+    Object.assign(c.roomPlacement!, { u: 0, v: 0.6 });
+    Object.assign(c.roomPlacement!, insidePlace(room2400, c, materials, undefined, 'registered'));
+    return contactScene([a, b, c], room2400);
+  }
+  const places = (s: Scene) => s.fixtures.map((f) => ({ ...f.roomPlacement! }));
+
+  it('another product edited keeps every saved place (the drawing again on each edit)', () => {
+    const scene = saved();
+    const before = places(scene);
+    const next = structuredClone(scene);
+    next.color.exposure = 0.3;
+    normalizeRoomScene(scene, next, materials);
+    expect(places(next)).toEqual(before);
+  });
+
+  it('a product the user moves to the left wall stops as its photo shows (212 mm in, not 174)', () => {
+    const scene = saved();
+    const next = structuredClone(scene);
+    next.fixtures[2].roomPlacement!.u = 0;
+    normalizeRoomScene(scene, next, materials);
+    const c = next.fixtures[2];
+    const share =
+      (c.anchor.x - c.roomPlacement!.contentBounds.left) /
+      (c.roomPlacement!.contentBounds.right - c.roomPlacement!.contentBounds.left);
+    expect(c.roomPlacement!.u * room2400.widthMm).toBeCloseTo(share * shownWidth(c), 6);
+    // The others stay.
+    expect(places(next).slice(0, 2)).toEqual(places(scene).slice(0, 2));
+  });
+
+  it('the 3D room draws a product kept against its wall where it was (wallContactPlace kept)', () => {
+    const scene = saved();
+    for (const f of scene.fixtures) {
+      const kept = wallContactPlace(room2400, f, materials);
+      if (kept) expect(kept).toEqual({ u: f.roomPlacement!.u, v: kept.v });
+    }
+  });
+
+  it('a standard model and a product without a readable photo area keep the registered box', () => {
+    const model = product(SMART, 'smart', 'm');
+    model.reconstruction = {
+      version: 2,
+      kind: 'toilet',
+      color: '#fff',
+      widthMm: 400,
+      heightMm: 520,
+      depthMm: 700,
+    };
+    expect(fixtureSlotBox(model, materials)).toEqual(fixtureSlotBox(model, materials, 'registered'));
+    const blank = product(SMART, 'smart', 'x');
+    blank.roomPlacement!.contentBounds = { left: 0.5, top: 0.5, right: 0.5, bottom: 0.5 };
+    expect(fixtureSlotBox(blank, materials)!.widthMm).toBe(400);
+    expect(shownWidthMm({ ...blank.roomPlacement!, imageAspect: 0 })).toBeUndefined();
+  });
+
+  it('opening a design keeps every product where it was saved (11 mm apart, 44 mm past a wall as shown)', () => {
+    const scene = saved();
+    const before = places(scene);
     reprojectRoomScene(scene, materials);
-    expect(scene.fixtures.map((f) => ({ ...f.roomPlacement! }))).toEqual(before);
+    expect(places(scene)).toEqual(before);
   });
 });
 

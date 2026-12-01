@@ -8,7 +8,18 @@ import {
   type FreeSlot,
   type PlacedBox,
   type SlotBox,
+  type SlotMeasure,
 } from './room-slot';
+
+/**
+ * How insidePlace measures a photo product: `'shown'` (a new product, or one the user moves: the
+ * width its photo shows, room-slot.ts) or `'kept'` (a place saved before, opening a design, another
+ * product edited, the 3D drawing): a place inside the room by either the shown or the registered
+ * width stays exactly as it is, and one outside both is put inside by the registered width, as
+ * before 2026-12-01. Opening a design never moves a product inside by either. `'registered'` is the
+ * rule before 2026-12-01 alone (기본 배치 keeps it: its registered layouts were made with it).
+ */
+export type InsideMeasure = 'shown' | 'kept' | 'registered';
 
 /**
  * A floor product against the wall behind it (docs/size-order-and-contact-results-20261024.md): the
@@ -64,6 +75,7 @@ export function wallContactPlace(
   fixture: FixtureInstance,
   materials: Depths,
   wall = behindWall(fixture, materials),
+  measure: InsideMeasure = 'kept',
 ): { u: number; v: number } | undefined {
   const placement = fixture.roomPlacement;
   if (!placement || !wall) return undefined;
@@ -71,9 +83,15 @@ export function wallContactPlace(
   const half = productDepthMm(fixture, materials) / 2;
   // Along the wall it stays the user's place, kept inside the room (not into the side walls).
   if (wall === 'back')
-    return insidePlace(room, fixture, materials, { u: placement.u, v: clamp01(half / room.depthMm) });
+    return insidePlace(
+      room,
+      fixture,
+      materials,
+      { u: placement.u, v: clamp01(half / room.depthMm) },
+      measure,
+    );
   const u = clamp01(half / room.widthMm);
-  return insidePlace(room, fixture, materials, { u: wall === 'left' ? u : 1 - u, v: placement.v });
+  return insidePlace(room, fixture, materials, { u: wall === 'left' ? u : 1 - u, v: placement.v }, measure);
 }
 
 /**
@@ -87,15 +105,22 @@ export function insidePlace(
   fixture: FixtureInstance,
   materials: Depths,
   place?: { u: number; v: number },
+  measure: InsideMeasure = 'kept',
 ): { u: number; v: number } | undefined {
   const placement = fixture.roomPlacement;
   if (!placement) return undefined;
   const at = place ?? { u: placement.u, v: placement.v };
   if (fixture.reconstruction?.version === 2 || !materials[fixture.materialVersionId]) return at;
   // A product facing a side wall is boxed the other way round (fixtureSlotBox).
-  const box = fixtureSlotBox(fixture, materials);
-  if (!box) return at;
-  return keepBoxInside(room, placement.face, box, at);
+  const inside = (by: SlotMeasure) => {
+    const box = fixtureSlotBox(fixture, materials, by);
+    return box ? keepBoxInside(room, placement.face, box, at) : at;
+  };
+  if (measure !== 'kept') return inside(measure);
+  const registered = inside('registered');
+  if (registered.u === at.u && registered.v === at.v) return at;
+  const shown = inside('shown');
+  return shown.u === at.u && shown.v === at.v ? at : registered;
 }
 
 /** How far the back of a floor product's footprint is from the wall behind it (mm; none without one). */
@@ -113,12 +138,17 @@ export function wallDistanceMm(room: RoomDimensions, fixture: FixtureInstance, m
  * Keeps a fixture marked `againstWall` there (after a room resize, a new angle or scale): writes its
  * u/v. Returns whether it moved. One with no wall behind it any more is left where it is.
  */
-export function applyWallContact(room: RoomDimensions, fixture: FixtureInstance, materials: Depths): boolean {
+export function applyWallContact(
+  room: RoomDimensions,
+  fixture: FixtureInstance,
+  materials: Depths,
+  measure: InsideMeasure = 'kept',
+): boolean {
   const placement = fixture.roomPlacement;
   // Without its material (not read yet) the depth is unknown: leave it until it is.
   if (!placement?.againstWall || (!materials[fixture.materialVersionId] && !fixture.reconstruction))
     return false;
-  const place = wallContactPlace(room, fixture, materials);
+  const place = wallContactPlace(room, fixture, materials, undefined, measure);
   if (!place || (place.u === placement.u && place.v === placement.v)) return false;
   placement.u = place.u;
   placement.v = place.v;
@@ -136,9 +166,10 @@ export function freeWallSlot(
   materials: Depths,
   box: SlotBox,
   obstacles: readonly PlacedBox[],
+  measure: InsideMeasure = 'shown',
 ): FreeSlot | undefined {
   const wall = behindWall(fixture, materials);
-  const start = wall && wallContactPlace(room, fixture, materials, wall);
+  const start = wall && wallContactPlace(room, fixture, materials, wall, measure);
   if (!start) return undefined;
   const slot = findFreeSlot(room, 'floor', box, obstacles, {
     defaultSlot: start,
