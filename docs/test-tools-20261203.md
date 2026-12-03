@@ -71,7 +71,58 @@
 
 ## 6. 남은 것
 
-- `admin-projects` "rejects duplicate asset retries if the administrator is revoked…"가 때때로 실패한다. 지켜본다.
+- `admin-projects` "rejects duplicate asset retries if the administrator is revoked…"가 때때로 실패한다. → 7절(12-04, 19번)에서 제한 시간을 정리했다.
 - 배수 1.7은 하한(1.25~1.68)에 바탕한 값이다. 실제 값은 계정 사용량 화면으로만 확인된다.
 - `tile-mipmap-browser`는 수동 도구다. 쓰려면 비교할 코드에서 `baseline`을 먼저 찍는다.
 - 저장 관찰 시험 5개는 로컬 자료가 있는 작업 폴더에서만 돈다.
+
+## 7. 부하 시간 초과 정리 (19번, 2026-12-04)
+
+- 작업 줄기 `task/test-timeouts`(origin/main 5915678). 시험 내용과 기대값은 그대로이고, 제한 시간만 바꿨다.
+- 대상: 전체 실행에서 가끔 5초(기본 제한)를 넘던 시험
+  - `admin-projects` "rejects duplicate asset retries…"
+  - `d1-catalog` "rejects free text…"(12-04 반영 검증에서 5.16초로 실패)
+  - `fixture-outline` "is the render-outline result without cut-outs"(5초를 넘어 15초로 고쳤던 것)
+
+### 잰 값
+
+- 제한을 120초로 둔 전체 실행 한 번(`--testTimeout=120000`, JSON 보고서)과, 바꾼 뒤 전체 실행 세 번에서 잰 값이다.
+
+| 시험 | 혼자 | 전체 실행(잰 값) | 전에 실패한 값 | 새 제한 |
+| --- | --- | --- | --- | --- |
+| `admin-projects` "rejects duplicate asset retries…" | — | 2.03 · 2.03 · 2.04 · 2.04초 | 5초 넘음(16번 목록) | 15초(`local-d1` 기본) |
+| `d1-catalog` "rejects free text…" | 2.99~3.02초(3번) | 3.04 · 3.00 · 2.99 · 2.97초 | 5.16초 | 15초(`local-d1` 기본) |
+| `local-d1`에서 기본 제한을 쓰는 다른 시험 | — | 가장 긴 것 4.94초(`d1-catalog` "never resolves guessed private…") | — | 15초(`local-d1` 기본) |
+| `fixture-outline` "render-outline result…" | 약 3초 | 6.21 · 6.47 · 6.37 · 6.34초 | 5초 넘음 | 15 → 20초 |
+
+### 바꾼 것
+
+- `vitest.config.ts` `local-d1` 프로젝트에 `testTimeout: 15_000`을 넣었다.
+  - 근거: 기본 제한을 쓰는 `local-d1` 시험이 전체 실행에서 4.94초까지 걸렸고, 실패한 값은 5.16초였다. 15초는 그 약 3배다.
+  - 시험에 따로 적은 제한(10~120초)은 그대로 쓰인다.
+  - `unit` 프로젝트는 그대로 5초다.
+- `tests/fixture-outline.test.ts` 그 시험만 15 → 20초로 바꿨다. 전체 실행 6.2~6.5초의 약 3배다.
+
+### 전체 실행 (플래그 없는 `npx vitest run`)
+
+| 실행 | 파일 | 시험 | 실패 | 시간 |
+| --- | --- | --- | --- | --- |
+| 1 | 300 통과 · 5 건너뜀 | 4,120 통과 · 14 건너뜀 | **0** | 28.7분 |
+| 2 | 1 실패 · 299 통과 · 5 건너뜀 | 4,103 통과 · 31 건너뜀 | **1 파일(시간 초과 아님)** | 27.7분 |
+| 3 | 300 통과 · 5 건너뜀 | 4,120 통과 · 14 건너뜀 | **0** | 28.5분 |
+
+- 세 시험의 시간 초과는 세 번 모두 0이다.
+- 2번째 실행의 실패는 `d1-admin-users` 파일 준비 단계의 `TypeError: fetch failed`, 원인 `bad port`였다. 그래서 시험 17개를 건너뛰었다. 그 파일은 혼자 돌리면 17/17 통과한다.
+  - 원인: 로컬 Miniflare가 운영체제에서 받은 무작위 포트가 Node fetch(undici)가 막는 포트에 걸렸다. 막는 포트는 6000, 6665~6669, 10080 등이다.
+  - 이 PC의 Windows 임시 포트 범위는 1024~15000이다(`netsh int ipv4 show dynamicport tcp`). 그래서 막힌 포트가 뽑힐 수 있다. 보통 범위(49152~)에는 막힌 포트가 없다.
+  - 제한 시간과는 관계없는 별도 문제라 이번에는 고치지 않았다(아래 남은 것).
+
+### 남은 것
+
+- 로컬 D1 시험의 "bad port" 실패
+  - 이 PC에서 가끔 난다. 세 번 중 한 번, 파일 하나였다.
+  - 고치는 방법 후보
+    - 시험이 Miniflare 포트를 막히지 않은 범위에서 고른다.
+    - PC의 임시 포트 범위를 바꾼다(사용자 PC 설정).
+  - 감독이 판단한다.
+- `unit` 프로젝트에서 5초에 가까운 시험이 있다(`flux-composite` "flags a moved room…" 3.1~3.3초, `fixture-shape` "puts the render's pixels…" 3.1초). 지금은 실패하지 않아 그대로 두었다.

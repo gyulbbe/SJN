@@ -2,6 +2,20 @@
 
 검증일: 2026-09-06. 작업 환경: Windows, Node.js 22.13.1, npm 10.9.2. 외부 서버 연결·배포 없이 `127.0.0.1:3000`의 로컬 모드를 검증했습니다. 사용자가 입력한 실제 Supabase 자격 증명은 없습니다.
 
+## 2026-12-04 — 부하 시간 초과 정리 (19번)
+
+- 무엇: `vitest.config.ts` `local-d1` 프로젝트 기본 제한 5 → 15초(따로 적은 제한은 그대로), `fixture-outline` 한 시험 15 → 20초. 시험 내용·기대값은 그대로
+- 잰 값(전체 실행)
+  - `d1-catalog` "rejects free text" 약 3.0초(실패했을 때 5.16초)
+  - `admin-projects` "rejects duplicate asset retries" 약 2.0초
+  - 기본 제한을 쓰는 `local-d1` 시험은 가장 길게 4.94초
+  - `fixture-outline` 6.2~6.5초
+- 확인: 플래그 없는 `npx vitest run` 세 번
+  - 1·3번째: 305파일 중 300 통과 · 5 건너뜀, 4,120 통과, 실패 0
+  - 2번째: `d1-admin-users` 파일 준비 단계 "fetch failed(bad port)" 1건(시간 초과 아님, 혼자 17/17 통과)
+  - 세 시험의 시간 초과는 0
+- 결과: [시험 도구](test-tools-20261203.md) 7절.
+
 ## 2026-12-04 — 시험 도구 정리 (16번)
 
 - 무엇:
