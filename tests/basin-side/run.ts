@@ -1,10 +1,13 @@
 /**
- * The basin side-photo trial's AI calls (docs/basin-side-20261204.md): local FLUX (free) or, in a
- * later stage, Cloudflare (not here yet). Reads the sanitary-ware trial's prep (prepare.ts) and writes
+ * The basin side-photo trial's AI calls (docs/basin-side-20261204.md): local FLUX (free) or Cloudflare
+ * (billed) through the export-photoreal trial's caller (tests/export-photoreal/ai.ts: its ledger and
+ * budget in this checkout, the local temporary Worker of the signed-in account; a 429 or the daily
+ * limit stops the run, nothing is retried). Reads the sanitary-ware trial's prep (prepare.ts) and writes
  * every answer to <OUT>/runs/<engine>/<class>/<who>/<method>/<view>-<seed>.png with its prompt.
  *
- *   node tests/run-browser-test.mjs tests/basin-side/run.ts local <dev|holdout> <C0G2,G2,N1,N2,N4> [seeds]
+ *   node tests/run-browser-test.mjs tests/basin-side/run.ts <local|cf> <dev|holdout> <C0G2,G2,N1,N2,N4> [seeds] [--max N]
  *     seeds: default 1001,1002. N2 needs N1's answer of the same place and seed.
+ *     cf: EXPORT_PHOTOREAL_ROOT must be this checkout, EXPORT_PHOTOREAL_AI_URL the temporary Worker.
  *   DRY=1 counts the calls and sends nothing. ONLY=B17:left limits the places.
  *
  * At most 2 calls at a time, no retry; a finished answer is never asked again.
@@ -12,7 +15,12 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
+import { resolve } from 'node:path';
+import { FLUX_MODEL } from '../../src/lib/ai-export/contract';
 import { sendFlux } from '../direction-photo-methods/flux-send';
+import { fluxCall, StopRun } from '../export-photoreal/ai';
+import { fluxNeurons } from '../export-photoreal/budget';
+import { LEDGER as CF_LEDGER, ROOT as CF_ROOT } from '../export-photoreal/paths.mjs';
 import { CLASSES } from '../sanitary-guides/classes';
 import { PREP } from '../sanitary-guides/paths.mjs';
 import type { Manifest } from '../sanitary-guides/prepare';
@@ -21,8 +29,17 @@ import { LEDGER, OUT, RUNS } from './paths.mjs';
 import { DEV, holdout, type Place } from './sets';
 import { medianColour, swatchOf } from './swatch';
 
-const [engine, setName, methodList, seedList = '1001,1002'] = process.argv.slice(3);
-if (engine !== 'local') throw new Error('this stage is local FLUX only');
+const args = process.argv.slice(3).filter((a, i, all) => a !== '--max' && all[i - 1] !== '--max');
+const maxAt = process.argv.indexOf('--max');
+const MAX = maxAt > 0 ? Number(process.argv[maxAt + 1]) : Infinity;
+const [engine, setName, methodList, seedList = '1001,1002'] = args;
+if (engine !== 'local' && engine !== 'cf') throw new Error('engine: local or cf');
+if (engine === 'cf') {
+  const here = (p: string) => resolve(p).toLowerCase().replace(/\\/g, '/');
+  if (!process.env.EXPORT_PHOTOREAL_ROOT || here(process.env.EXPORT_PHOTOREAL_ROOT) !== here(process.cwd()))
+    throw new Error('EXPORT_PHOTOREAL_ROOT must be this checkout (the ledger must stay here)');
+  if (!here(CF_LEDGER as string).startsWith(here(CF_ROOT as string))) throw new Error('ledger outside');
+}
 if (setName !== 'dev' && setName !== 'holdout') throw new Error('set: dev or holdout');
 const methods = methodList.split(',') as Exclude<Method, 'N3'>[];
 for (const m of methods) if (!['C0G2', 'G2', 'N1', 'N2', 'N4'].includes(m)) throw new Error(`method ${m}?`);
@@ -90,8 +107,8 @@ for (const method of methods) {
   }
   let next = 0;
   await Promise.all(
-    Array.from({ length: 2 }, async () => {
-      while (next < jobs.length && !failed) {
+    Array.from({ length: engine === 'cf' ? 1 : 2 }, async () => {
+      while (next < jobs.length && !failed && calls < MAX) {
         const job = jobs[next++];
         calls++;
         if (DRY) continue;
@@ -102,6 +119,48 @@ for (const method of methods) {
         const started = Date.now();
         let status = 0,
           error: string | undefined;
+        if (engine === 'cf') {
+          const output = { width: meta.width! * 2, height: meta.height! * 2 };
+          if (job.out) [output.width, output.height] = job.out;
+          const inputs = [job.image0, ...job.refs];
+          const sizes = await Promise.all(
+            inputs.map(async (b) => {
+              const m = await sharp(b).metadata();
+              return { width: m.width!, height: m.height! };
+            }),
+          );
+          try {
+            const { image, ms } = await fluxCall(
+              {
+                round: 'basin-side',
+                method: method,
+                scene: `${job.p.id}-${who}-${job.p.view}`,
+                seed: job.seed,
+                model: FLUX_MODEL,
+                estimate: fluxNeurons(sizes, output),
+                sizes: { inputs: inputs.length, output: [output.width, output.height] },
+              },
+              {
+                images: inputs,
+                prompt: job.prompt,
+                width: output.width,
+                height: output.height,
+                seed: job.seed,
+              },
+            );
+            await sharp(image).png().toFile(out);
+            appendFileSync(
+              path.join(path.dirname(out), 'prompts.jsonl'),
+              JSON.stringify({ view: job.p.view, seed: job.seed, prompt: job.prompt, ms }) + '\n',
+            );
+            process.stdout.write('.');
+          } catch (e) {
+            console.error(`\n${job.p.id} ${job.p.view} ${method}:`, e instanceof Error ? e.message : e);
+            failed = true;
+            if (!(e instanceof StopRun)) throw e;
+          }
+          continue;
+        }
         try {
           const answer = await sendFlux(
             'local',
