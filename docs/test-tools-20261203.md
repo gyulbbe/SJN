@@ -121,8 +121,47 @@
 
 - 로컬 D1 시험의 "bad port" 실패
   - 이 PC에서 가끔 난다. 세 번 중 한 번, 파일 하나였다.
-  - 고치는 방법 후보
-    - 시험이 Miniflare 포트를 막히지 않은 범위에서 고른다.
-    - PC의 임시 포트 범위를 바꾼다(사용자 PC 설정).
-  - 감독이 판단한다.
+  - → 8절(20번)에서 고쳤다.
 - `unit` 프로젝트에서 5초에 가까운 시험이 있다(`flux-composite` "flags a moved room…" 3.1~3.3초, `fixture-shape` "puts the render's pixels…" 3.1초). 지금은 실패하지 않아 그대로 두었다.
+
+## 8. 로컬 D1 시험의 bad port 막기 (20번, 2026-12-04)
+
+- 작업 줄기 `task/test-ports`(origin/main bc04023), 커밋 a2995b8. 시험 내용·기대값은 그대로이고, PC 설정(포트 범위)은 바꾸지 않았다.
+- 원인(7절)
+  - Miniflare의 D1·R2 바인딩은 Node의 fetch(undici)로 실행기 입구 포트에 요청한다.
+  - 운영체제가 준 입구 포트가 Fetch 표준의 "bad port"(6000, 6665~6669, 10080 등 82개)면 그 fetch가 `TypeError: fetch failed`(cause `bad port`)로 거절된다.
+  - 이 PC는 임시 포트 범위가 1024~15000이라 그런 포트가 뽑힐 수 있다.
+
+### 고친 것
+
+- 새 도우미 `tests/helpers/miniflare.ts` `startMiniflare(options)`
+  - 운영체제에서 빈 포트를 받는다.
+  - 막는 포트(`FETCH_BLOCKED_PORTS`, undici 7.29 `badPorts`와 같은 목록)면 건너뛰고, 아니면 그 포트로 Miniflare를 띄운다.
+  - 띄운 뒤에도 입구 포트가 막는 포트이거나 시작에 실패하면(그 사이 포트를 남이 가져감), 닫고 다음 포트로 다시 띄운다(최대 5번).
+- 로컬 D1·R2를 띄우는 시험 22곳과 e2e 도우미 `e2e/helpers/authenticated-app.ts`가 `new Miniflare(...)` 대신 `await startMiniflare(...)`를 쓴다.
+- 새 시험 `tests/miniflare-port.test.ts`(3개)를 `local-d1` 목록에 넣었다. 이제 로컬 D1 목록은 24파일이다.
+  1. 목록이 undici `badPorts`와 같다.
+  2. 막는 포트(이 PC에서 비어 있는 첫 번째, 6000)를 일부러 준 Miniflare에서 D1 쿼리가 "fetch failed / bad port"로 실패한다. 원래 실패를 재현하는 시험이다.
+  3. `startMiniflare`에 막는 포트를 먼저 주면 건너뛰고 다른 포트에서 D1 쿼리 `SELECT 1`이 된다.
+
+### 고치기 전후 (막는 포트를 일부러 준 시험 3)
+
+| | 결과 |
+| --- | --- |
+| 고치기 전(받은 포트를 그대로 쓰는 도우미) | **실패**: 입구 포트가 막는 포트 그대로(`expected true to be false`) |
+| 고친 뒤 | **통과**: 다른 포트에서 `SELECT 1` → `{ one: 1 }` |
+
+### 전체 실행 (플래그 없는 `npx vitest run`)
+
+| 실행 | 파일 | 시험 | 실패 | 시간 |
+| --- | --- | --- | --- | --- |
+| 1 | 301 통과 · 5 건너뜀 (306) | 4,123 통과 · 14 건너뜀 | **0** | 28.6분 |
+| 2 | 301 통과 · 5 건너뜀 (306) | 4,123 통과 · 14 건너뜀 | **0** | 28.6분 |
+
+- 도우미를 쓰는 e2e 두 개(`admin-ai-usage`, `admin-management`): 8 통과
+- tsc, eslint, prettier: 바꾼 파일 통과
+
+### 남은 것
+
+- 원래 실패는 세 번에 한 번꼴로 드물었다. 전체 두 번 실패 0이 고침의 직접 증거는 아니다. 고침의 증거는 위 시험 3의 고치기 전후다.
+- 시험이 아닌 개발 서버(`npm run dev`, wrangler)는 이 도우미를 쓰지 않는다. 그쪽에서 같은 일이 생기면 따로 본다.

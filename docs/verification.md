@@ -2,6 +2,19 @@
 
 검증일: 2026-09-06. 작업 환경: Windows, Node.js 22.13.1, npm 10.9.2. 외부 서버 연결·배포 없이 `127.0.0.1:3000`의 로컬 모드를 검증했습니다. 사용자가 입력한 실제 Supabase 자격 증명은 없습니다.
 
+## 2026-12-04 — 로컬 D1 시험의 bad port 막기 (20번)
+
+- 무엇: `tests/helpers/miniflare.ts` `startMiniflare`
+  - Node fetch가 막는 포트(undici `badPorts`와 같은 목록)를 건너뛰고 빈 포트로 Miniflare를 띄운다.
+  - 그래도 막는 포트이거나 시작에 실패하면 다시 띄운다.
+  - 로컬 D1 시험 22곳과 e2e `authenticated-app`이 이것을 쓴다.
+  - 새 시험 `miniflare-port`(3)를 넣었다. 시험 내용·기대값은 그대로다(a2995b8).
+- 확인
+  - 막는 포트를 일부러 준 시험: 고치기 전 실패 → 고친 뒤 통과. 원래 실패 "fetch failed / bad port"도 재현했다.
+  - 플래그 없는 `npx vitest run` 두 번: 306파일 중 301 통과 · 5 건너뜀, 4,123 통과, 실패 0 · 0
+  - e2e `admin-ai-usage`·`admin-management` 8 통과
+- 결과: [시험 도구](test-tools-20261203.md) 8절.
+
 ## 2026-12-04 — 부하 시간 초과 정리 (19번)
 
 - 무엇: `vitest.config.ts` `local-d1` 프로젝트 기본 제한 5 → 15초(따로 적은 제한은 그대로), `fixture-outline` 한 시험 15 → 20초. 시험 내용·기대값은 그대로
