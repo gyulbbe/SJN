@@ -16,6 +16,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { startMiniflare } from './helpers/miniflare';
 import { applyD1Migrations, allD1Migrations } from './helpers/d1-migrations';
 import {
   legacyAdminProjectList,
@@ -89,7 +90,7 @@ let mf: Miniflare;
 let db: D1DatabaseLike;
 let env: D1Bindings;
 beforeAll(async () => {
-  mf = new Miniflare(
+  mf = await startMiniflare(
     convertV4MiniflareOptions({
       modules: true,
       script: 'export default { fetch() { return new Response(null, { status: 404 }); } };',

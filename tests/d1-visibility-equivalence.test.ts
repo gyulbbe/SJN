@@ -11,6 +11,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { startMiniflare } from './helpers/miniflare';
 import { applyD1Migrations, allD1Migrations } from './helpers/d1-migrations';
 import { legacyAssets, legacyVersions, LEGACY_PUBLICLY_DISPLAYED } from './helpers/d1-visibility-legacy';
 import {
@@ -296,7 +297,7 @@ const asserted = (statement: D1Statement) =>
 const sorted = (values: string[]) => [...values].sort();
 
 beforeAll(async () => {
-  mf = new Miniflare(
+  mf = await startMiniflare(
     convertV4MiniflareOptions({
       modules: true,
       script: 'export default { fetch() { return new Response(null, { status: 404 }); } };',

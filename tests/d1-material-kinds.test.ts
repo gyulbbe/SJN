@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { startMiniflare } from './helpers/miniflare';
 import sharp from 'sharp';
 import { handleD1Request, checkD1Storage } from '../src/lib/d1';
 import type { D1Bindings, D1DatabaseLike, D1Resource } from '../src/lib/d1/types';
@@ -88,7 +89,7 @@ async function material(category: string, name = '종류 자재'): Promise<Mater
 const createMaterial = (input: MaterialInput) => call('materials', { operation: 'create', input });
 
 beforeAll(async () => {
-  mf = new Miniflare(
+  mf = await startMiniflare(
     convertV4MiniflareOptions({
       modules: true,
       script: 'export default {fetch(){return new Response("local test")}};',

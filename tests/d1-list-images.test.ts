@@ -6,6 +6,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { startMiniflare } from './helpers/miniflare';
 import sharp from 'sharp';
 import { handleD1Request } from '../src/lib/d1';
 import { cleanup } from '../src/lib/d1/cleanup';
@@ -27,7 +28,7 @@ const other = { id: crypto.randomUUID(), isAdmin: false };
 const stamp = '2026-10-23T00:00:00.000Z';
 
 beforeAll(async () => {
-  mf = new Miniflare(
+  mf = await startMiniflare(
     convertV4MiniflareOptions({
       modules: true,
       script: 'export default {fetch(){return new Response("local test")}};',

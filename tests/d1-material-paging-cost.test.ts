@@ -14,6 +14,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { afterAll, describe, expect, it } from 'vitest';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { startMiniflare } from './helpers/miniflare';
 import { applyD1Migrations, allD1Migrations, migrationStatements } from './helpers/d1-migrations';
 import { meterD1, type D1QueryRecord } from './helpers/d1-meter';
 import { materials } from '../src/lib/d1/materials';
@@ -73,7 +74,7 @@ function catalogue(
 let mf: Miniflare | undefined;
 afterAll(async () => mf?.dispose());
 async function database(name: string, scale: number, migrations = allD1Migrations): Promise<D1DatabaseLike> {
-  mf ??= new Miniflare(
+  mf ??= await startMiniflare(
     convertV4MiniflareOptions({
       modules: true,
       script: 'export default { fetch() { return new Response(null, { status: 404 }); } };',

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { startMiniflare } from './helpers/miniflare';
 import { applyD1Migrations, allD1Migrations } from './helpers/d1-migrations';
 import type { D1DatabaseLike } from '../src/lib/d1/types';
 
@@ -90,7 +91,7 @@ async function expectLimit(response: Response, service = 'db-read') {
 }
 
 beforeAll(async () => {
-  mf = new Miniflare(
+  mf = await startMiniflare(
     convertV4MiniflareOptions({
       modules: true,
       script: 'export default { fetch() { return new Response("service-limit-test"); } }',

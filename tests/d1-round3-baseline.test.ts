@@ -8,6 +8,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { startMiniflare } from './helpers/miniflare';
 import sharp from 'sharp';
 import { allD1Migrations, applyD1Migrations } from './helpers/d1-migrations';
 import { meterD1, type D1QueryRecord } from './helpers/d1-meter';
@@ -132,7 +133,7 @@ async function anyCatalogueAsset() {
 
 describe.skipIf(!process.env.SJN_D1_COST)('D1 3차 0단계: 요청 1회 비용', () => {
   beforeAll(async () => {
-    mf = new Miniflare(
+    mf = await startMiniflare(
       convertV4MiniflareOptions({
         modules: true,
         script: 'export default { fetch() { return new Response("round3") } }',

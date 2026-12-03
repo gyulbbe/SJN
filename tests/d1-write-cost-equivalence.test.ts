@@ -10,6 +10,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { startMiniflare } from './helpers/miniflare';
 import sharp from 'sharp';
 import { allD1Migrations, applyD1Migrations } from './helpers/d1-migrations';
 import { handleD1Request } from '../src/lib/d1';
@@ -30,7 +31,7 @@ const before = allD1Migrations.filter((name) => name !== '0014_write_cost.sql');
 let mf: Miniflare, png: Uint8Array<ArrayBuffer>;
 const envs: Record<'old' | 'new', D1Bindings> = {} as never;
 beforeAll(async () => {
-  mf = new Miniflare(
+  mf = await startMiniflare(
     convertV4MiniflareOptions({
       modules: true,
       script: 'export default {fetch(){return new Response("isolated")}};',

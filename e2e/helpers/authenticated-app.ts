@@ -4,7 +4,8 @@ import { readAiUsage } from '../../src/lib/admin/ai-usage';
 import { diagnosticArchiveRequest } from '../../src/lib/reconstruction/diagnostic-archive-server';
 import { serverError } from '../../src/lib/storage/server';
 import type { Page, Route } from '@playwright/test';
-import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { convertV4MiniflareOptions } from 'miniflare';
+import { startMiniflare } from '../../tests/helpers/miniflare';
 import { applyD1Migrations, allD1Migrations } from '../../tests/helpers/d1-migrations';
 import { handleD1Request } from '../../src/lib/d1';
 import { publicMaterials, publicImage, publicPlacement } from '../../src/lib/catalog/public';
@@ -18,7 +19,7 @@ export async function authenticatedApp(
   options: { admin?: boolean; allowModelDownloads?: boolean; signedIn?: boolean } = {},
 ) {
   const id = crypto.randomUUID();
-  const worker = new Miniflare(
+  const worker = await startMiniflare(
     convertV4MiniflareOptions({
       modules: true,
       script: 'export default { fetch() { return new Response("test only"); } }',

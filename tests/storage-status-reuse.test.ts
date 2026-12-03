@@ -6,6 +6,7 @@
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { startMiniflare } from './helpers/miniflare';
 import { allD1Migrations, applyD1Migrations } from './helpers/d1-migrations';
 import { meterD1 } from './helpers/d1-meter';
 import type { D1DatabaseLike } from '../src/lib/d1/types';
@@ -22,7 +23,7 @@ const origin = 'https://ready-reuse.test';
 const READ_LIMIT = "D1_ERROR: Your account has exceeded D1's free tier daily row read limit.";
 let mf: Miniflare, db: D1DatabaseLike, base: Record<string, unknown>;
 beforeAll(async () => {
-  mf = new Miniflare(
+  mf = await startMiniflare(
     convertV4MiniflareOptions({
       modules: true,
       script: 'export default { fetch() { return new Response("ready") } }',

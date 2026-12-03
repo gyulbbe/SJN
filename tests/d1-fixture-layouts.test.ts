@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { startMiniflare } from './helpers/miniflare';
 import sharp from 'sharp';
 import { checkD1Storage, handleD1Request } from '../src/lib/d1';
 import type { D1Bindings, D1DatabaseLike } from '../src/lib/d1/types';
@@ -108,7 +109,7 @@ const created = async (name: string, items: LayoutItem[], sortOrder: number | nu
 const clear = () => env.DB.prepare('DELETE FROM d1_fixture_layouts').run();
 
 beforeAll(async () => {
-  mf = new Miniflare(
+  mf = await startMiniflare(
     convertV4MiniflareOptions({
       modules: true,
       script: 'export default {fetch(){return new Response("local test")}};',

@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { allD1Migrations, applyD1Migrations } from './helpers/d1-migrations';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { startMiniflare } from './helpers/miniflare';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 import {
   assertD1RequestOrigin,
@@ -105,7 +106,7 @@ async function completeLogin() {
 }
 
 beforeAll(async () => {
-  mf = new Miniflare(
+  mf = await startMiniflare(
     convertV4MiniflareOptions({
       modules: true,
       script: 'export default { fetch() { return new Response("test"); } }',
@@ -446,7 +447,9 @@ describe('ID/password members', () => {
     const first = await getD1Actor(request('/api/d1/projects', 'GET', cookies(created)), env);
     expect(first.isAdmin).toBe(false);
     expect(
-      await env.DB.prepare('SELECT name,email,emailVerified,image,username,displayUsername FROM user').first(),
+      await env.DB.prepare(
+        'SELECT name,email,emailVerified,image,username,displayUsername FROM user',
+      ).first(),
     ).toEqual({
       name: 'Gildong_01',
       email: 'gildong_01@users.sjn.invalid',
@@ -527,7 +530,9 @@ describe('ID/password members', () => {
       expect((await signIn({ username: 'limited', password: 'wrong-password' }, '203.0.113.50')).status).toBe(
         401,
       );
-    expect((await signIn({ username: 'limited', password: 'password-one' }, '203.0.113.50')).status).toBe(429);
+    expect((await signIn({ username: 'limited', password: 'password-one' }, '203.0.113.50')).status).toBe(
+      429,
+    );
   }, 30_000);
 
   it('keeps IDs fixed after sign-up, including for Google members without one', async () => {
@@ -552,7 +557,11 @@ describe('ID/password members', () => {
 
   it('signs members up without any Google configuration', async () => {
     const withoutGoogle = { ...env, GOOGLE_CLIENT_ID: undefined, GOOGLE_CLIENT_SECRET: undefined };
-    const created = await signUp({ username: 'no_google', password: 'password-one' }, undefined, withoutGoogle);
+    const created = await signUp(
+      { username: 'no_google', password: 'password-one' },
+      undefined,
+      withoutGoogle,
+    );
     expect(created.status).toBe(200);
     const actor = await getD1Actor(request('/api/d1/projects', 'GET', cookies(created)), withoutGoogle);
     expect(actor.isAdmin).toBe(false);

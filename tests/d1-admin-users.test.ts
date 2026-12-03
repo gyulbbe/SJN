@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { startMiniflare } from './helpers/miniflare';
 import { handleAdminUsers } from '@/lib/admin/users';
 import { adminAuditStatement, adminBatch, requireActiveAdmin } from '@/lib/admin/access';
 import type { AdminPage, AdminUser } from '@/lib/admin/contracts';
@@ -63,7 +64,7 @@ async function count(table: string) {
   return (await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>())!.n;
 }
 const makeWorker = (name: string) =>
-  new Miniflare(
+  startMiniflare(
     convertV4MiniflareOptions({
       modules: true,
       script: 'export default { fetch() { return new Response("test") } }',
@@ -73,7 +74,7 @@ const makeWorker = (name: string) =>
     }),
   );
 beforeAll(async () => {
-  worker = makeWorker('admin-users-tests');
+  worker = await makeWorker('admin-users-tests');
   env = {
     DB: await worker.getD1Database('DB'),
     ASSET_BUCKET: await worker.getR2Bucket('ASSET_BUCKET'),
@@ -92,7 +93,7 @@ afterAll(async () => {
 
 describe('admin membership in real isolated D1', () => {
   it('upgrades existing auth rows and sessions without granting a role, and provisions new users', async () => {
-    const upgrade = makeWorker('admin-upgrade-test');
+    const upgrade = await makeWorker('admin-upgrade-test');
     try {
       const db = (await upgrade.getD1Database('DB')) as unknown as D1Bindings['DB'];
       await applyD1Migrations(db, allD1Migrations.slice(0, 4));

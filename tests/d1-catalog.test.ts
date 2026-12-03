@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { startMiniflare } from './helpers/miniflare';
 import sharp from 'sharp';
 import { handleD1Request, checkD1Storage } from '../src/lib/d1';
 import type { D1Bindings, D1DatabaseLike, D1Resource, D1Statement } from '../src/lib/d1/types';
@@ -107,7 +108,7 @@ async function listPublic() {
 }
 
 beforeAll(async () => {
-  mf = new Miniflare(
+  mf = await startMiniflare(
     convertV4MiniflareOptions({
       modules: true,
       script: 'export default {fetch(){return new Response("local test")}};',

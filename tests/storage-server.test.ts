@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { applyD1Migrations, allD1Migrations } from './helpers/d1-migrations';
 import type { D1DatabaseLike } from '../src/lib/d1/types';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { startMiniflare } from './helpers/miniflare';
 
 const runtime = vi.hoisted(() => ({ value: { platform: 'node' } as Record<string, unknown> }));
 vi.mock('@/lib/platform/runtime', () => ({ getRuntimeEnvironment: () => runtime.value }));
@@ -11,7 +12,7 @@ import { GET as statusRoute } from '@/app/api/storage/status/route';
 let mf: Miniflare;
 let ready: Record<string, unknown>;
 beforeAll(async () => {
-  mf = new Miniflare(
+  mf = await startMiniflare(
     convertV4MiniflareOptions({
       modules: true,
       script: 'export default { fetch() { return new Response("isolated-storage-status-test"); } }',

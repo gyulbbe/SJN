@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { startMiniflare } from './helpers/miniflare';
 import sharp from 'sharp';
 import { allD1Migrations, applyD1Migrations } from './helpers/d1-migrations';
 import { adminProjects, adminProjectAssets, adminProjectMaterials } from '../src/lib/admin/projects';
@@ -19,7 +20,7 @@ import {
 let mf: Miniflare, env: D1Bindings, png: Uint8Array<ArrayBuffer>;
 const now = '2026-09-17T00:00:00.000Z';
 beforeAll(async () => {
-  mf = new Miniflare(
+  mf = await startMiniflare(
     convertV4MiniflareOptions({
       modules: true,
       script: 'export default {fetch(){return new Response("isolated")}};',

@@ -6,6 +6,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { startMiniflare } from './helpers/miniflare';
 import { allD1Migrations, applyD1Migrations } from './helpers/d1-migrations';
 import { facetKeys, facetValues, type Facetable } from '../src/lib/catalog/facets';
 import { isBuiltInExampleMaterial } from '../src/lib/catalog-visibility';
@@ -18,8 +19,8 @@ import type { MaterialVersion } from '../src/lib/types';
 
 let mf: Miniflare;
 afterAll(async () => mf?.dispose());
-beforeAll(() => {
-  mf = new Miniflare(
+beforeAll(async () => {
+  mf = await startMiniflare(
     convertV4MiniflareOptions({
       modules: true,
       script: 'export default { fetch() { return new Response(null, { status: 404 }); } };',

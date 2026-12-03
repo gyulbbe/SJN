@@ -6,6 +6,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { startMiniflare } from './helpers/miniflare';
 import { allD1Migrations, applyD1Migrations } from './helpers/d1-migrations';
 import { meterD1 } from './helpers/d1-meter';
 import { publicImageRows, publiclyDisplayed } from '../src/lib/catalog/public';
@@ -20,7 +21,7 @@ const legacySql = `SELECT a.id,a.metadata_json FROM d1_assets a WHERE a.deleting
 
 let mf: Miniflare, db: D1DatabaseLike, env: D1Bindings;
 beforeAll(async () => {
-  mf = new Miniflare(
+  mf = await startMiniflare(
     convertV4MiniflareOptions({
       modules: true,
       script: 'export default {fetch(){return new Response("isolated")}};',

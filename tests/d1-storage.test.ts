@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { startMiniflare } from './helpers/miniflare';
 import { applyD1Migrations, allD1Migrations } from './helpers/d1-migrations';
 import { build } from 'esbuild';
 import sharp from 'sharp';
@@ -156,7 +157,7 @@ beforeAll(async () => {
     platform: 'browser',
     target: 'es2022',
   });
-  worker = new Miniflare(
+  worker = await startMiniflare(
     convertV4MiniflareOptions({
       modules: true,
       script: bundle.outputFiles[0].text,

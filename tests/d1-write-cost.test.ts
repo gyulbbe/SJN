@@ -9,6 +9,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { startMiniflare } from './helpers/miniflare';
 import sharp from 'sharp';
 import { readFile } from 'node:fs/promises';
 import { allD1Migrations, applyD1Migrations, migrationStatements } from './helpers/d1-migrations';
@@ -31,7 +32,7 @@ const now = '2026-11-04T00:00:00.000Z';
 const TILES = Number(process.env.SJN_D1_WRITE_TILES ?? 200);
 
 beforeAll(async () => {
-  mf = new Miniflare(
+  mf = await startMiniflare(
     convertV4MiniflareOptions({
       modules: true,
       script: 'export default {fetch(){return new Response("isolated")}};',

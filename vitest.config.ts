@@ -9,6 +9,7 @@ import path from 'node:path';
 const LOCAL_D1 = [
   'tests/d1-*.test.ts',
   'tests/admin-projects.test.ts',
+  'tests/miniflare-port.test.ts',
   'tests/reconstruction-cloud-gemma.test.ts',
   'tests/service-limit-server.test.ts',
   'tests/storage-server.test.ts',

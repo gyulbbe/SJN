@@ -7,6 +7,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { startMiniflare } from './helpers/miniflare';
 import { handleD1Request, checkD1Storage } from '../src/lib/d1';
 import { publicMaterials, type PublicMaterial } from '../src/lib/catalog/public';
 import { readCatalog } from '../src/lib/catalog/server';
@@ -133,7 +134,7 @@ async function names(
 }
 
 beforeAll(async () => {
-  mf = new Miniflare(
+  mf = await startMiniflare(
     convertV4MiniflareOptions({
       modules: true,
       script: 'export default {fetch(){return new Response("local test")}};',

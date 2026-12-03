@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { startMiniflare } from './helpers/miniflare';
 import { diagnosticArchiveRequest } from '../src/lib/reconstruction/diagnostic-archive-server';
 import {
   DIAGNOSTIC_RETENTION,
@@ -11,7 +12,7 @@ import { allD1Migrations, applyD1Migrations } from './helpers/d1-migrations';
 let mf: Miniflare;
 let env: D1Bindings;
 beforeAll(async () => {
-  mf = new Miniflare(
+  mf = await startMiniflare(
     convertV4MiniflareOptions({
       modules: true,
       script: 'export default {fetch(){return new Response("test")}}',
