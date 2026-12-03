@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homography, transformPoint } from '../src/lib/render/math';
 import { DEFAULT_ROOM } from '../src/lib/room-geometry';
 import { estimateCandidateFixture } from '../src/lib/reconstruction';
@@ -261,27 +261,29 @@ describe('declared source plane coordinate contract', () => {
   );
 });
 
-describe('saved actual observations, no new AI inference', () => {
-  it.each(['user-01', 'user-02', 'user-03', 'user-04', 'prospective-03'])(
-    'records the unconfirmed source-floor cause without changing %s',
-    (id) => {
-      const data = JSON.parse(
-        readFileSync(
-          `test-results/reconstruction-product-color-20260914/actual-baseline/${id}/baseline.json`,
-          'utf8',
-        ),
-      );
-      const r = data.rawReview as ReconstructionReview;
-      const before = JSON.stringify(r);
-      const candidates = r.candidates.filter((c) => !c.requiresReview && c.installation?.mode === 'floor');
-      expect(candidates.length).toBeGreaterThan(0);
-      for (const c of candidates) {
-        const result = inspectReconstructionCandidateMapping(c, r);
-        expect(result.placement).toBeUndefined();
-        expect(result.provisionalPlacement).toBeDefined();
-        expect(result.reasons.join(' ')).toContain('대응 범위는 미확정');
-      }
-      expect(JSON.stringify(r)).toBe(before);
-    },
+// Saved answers of real photographs, kept out of git (test-results, local to the checkout that made
+// them). A checkout without them skips these with the reason instead of failing (item 16, 2026-12-03).
+const ACTUAL = 'test-results/reconstruction-product-color-20260914/actual-baseline';
+const ACTUAL_IDS = ['user-01', 'user-02', 'user-03', 'user-04', 'prospective-03'];
+const actualMissing = ACTUAL_IDS.filter((id) => !existsSync(`${ACTUAL}/${id}/baseline.json`));
+if (actualMissing.length)
+  console.log(
+    `건너뜀: git 밖 로컬 자료가 없어요(${ACTUAL}/{${actualMissing.join(',')}}/baseline.json). 저장 관찰 시험 ${ACTUAL_IDS.length}개를 건너뛰어요.`,
   );
+
+describe.skipIf(actualMissing.length > 0)('saved actual observations, no new AI inference', () => {
+  it.each(ACTUAL_IDS)('records the unconfirmed source-floor cause without changing %s', (id) => {
+    const data = JSON.parse(readFileSync(`${ACTUAL}/${id}/baseline.json`, 'utf8'));
+    const r = data.rawReview as ReconstructionReview;
+    const before = JSON.stringify(r);
+    const candidates = r.candidates.filter((c) => !c.requiresReview && c.installation?.mode === 'floor');
+    expect(candidates.length).toBeGreaterThan(0);
+    for (const c of candidates) {
+      const result = inspectReconstructionCandidateMapping(c, r);
+      expect(result.placement).toBeUndefined();
+      expect(result.provisionalPlacement).toBeDefined();
+      expect(result.reasons.join(' ')).toContain('대응 범위는 미확정');
+    }
+    expect(JSON.stringify(r)).toBe(before);
+  });
 });

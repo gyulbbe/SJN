@@ -35,6 +35,15 @@ const root = 'test-results/tile-mipmap';
 const suffix = gpu ? '-gpu' : '';
 const output = `${root}/${label}${suffix}`;
 const baselineDir = `${root}/baseline${suffix}`;
+// A manual comparison tool (the 11-05 mipmap change): without a baseline there is nothing to compare
+// against, so it says so and stops without failing. Run `baseline` first on the code to compare to.
+if (label !== 'baseline' && !existsSync(`${baselineDir}/metrics.json`)) {
+  console.log(
+    `건너뜀: 기준이 없어요(${baselineDir}/metrics.json). 비교할 코드에서 먼저 ` +
+      `\`node tests/run-browser-test.mjs tests/tile-mipmap-browser.ts baseline${gpu ? ' --gpu' : ''}\`을 돌려 주세요.`,
+  );
+  process.exit(0);
+}
 await mkdir(output, { recursive: true });
 
 type CaseResult = {

@@ -182,14 +182,24 @@ try {
       const empty = () => ({ polygon: [], strokes: [] });
       const color = { exposure: 0, contrast: 1, saturation: 1, warmth: 0 };
       const reader = async (id: string) => assets[id];
-      // What the viewer shows: planes of the other photos of a product stay in the group, hidden.
-      const shownBounds = (root: import('three').Object3D) => {
+      // What shows of the shown photo plane in world space: its visible area's four corners.
+      const shownContent = (
+        root: import('three').Object3D,
+        b: { left: number; top: number; right: number; bottom: number },
+      ) => {
         const box = new lib.Box3();
         root.updateWorldMatrix(true, true);
         root.traverse((o) => {
-          if (!(o as import('three').Mesh).isMesh) return;
+          const mesh = o as import('three').Mesh;
+          if (!mesh.isMesh || mesh.userData.viewIndex === undefined) return;
           for (let n: import('three').Object3D | null = o; n; n = n.parent) if (!n.visible) return;
-          box.union(new lib.Box3().setFromObject(o, true));
+          mesh.geometry.computeBoundingBox();
+          const local = mesh.geometry.boundingBox!;
+          const w = local.max.x - local.min.x,
+            h = local.max.y - local.min.y;
+          for (const x of [local.min.x + b.left * w, local.min.x + b.right * w])
+            for (const y of [local.max.y - b.top * h, local.max.y - b.bottom * h])
+              box.expandByPoint(new lib.Vector3(x, y, local.min.z).applyMatrix4(mesh.matrixWorld));
         });
         return box;
       };
@@ -267,15 +277,17 @@ try {
           scene.fixtures = [structuredClone(base)];
           lib.projectRoomFixture(room, scene.fixtures[0], aspect);
         }
-        // The product as built: how far its edge is from the wall it stands on, and the farthest it
-        // reaches into the room along the wall's normal.
+        // The product as built: how far what shows of it is from the wall it stands on, and how far it
+        // reaches into the room along that wall's normal (x on the left wall, z on the back wall).
+        // What shows: the shown photo plane cut to the photo's visible area, not its transparent margin
+        // nor its wall shadow (d637a0c, 2026-10-24: the visible edge stands 1 mm in front of the wall).
         const built = await lib.buildViewerFixtures(next.scene, next.materials, reader);
-        const solid = shownBounds(built.group);
+        const solid = shownContent(built.group, bounds);
         const half = lib.DEFAULT_ROOM.widthMm / 2;
-        const contact = {
-          edge: item.face === 'left' ? Math.abs(solid.min.x + half) : Math.abs(solid.min.z - 1),
-          reach: solid.max.z - solid.min.z,
-        };
+        const contact =
+          item.face === 'left'
+            ? { edge: solid.min.x + half, reach: solid.max.x - solid.min.x }
+            : { edge: solid.min.z, reach: solid.max.z - solid.min.z };
         built.dispose();
         // viewer-front: the space viewer; ai-*: the export (white backdrop, export photo choice).
         const modes = [
@@ -320,7 +332,9 @@ try {
     );
   }
   for (const id of photoCases.map((c) => c.id))
-    for (const view of ['viewer-front', 'ai-front']) {
+    // A 정면 photo on a side wall lies on that wall (d637a0c, 2026-10-24): seen from the front it is
+    // foreshortened, so its width:height and tap are read where it faces the camera, from the right.
+    for (const view of id === 'left-정면' ? ['ai-right'] : ['viewer-front', 'ai-front']) {
       const r = photoRows.find((x) => x.id === id && x.view === view)!;
       check(
         Math.abs(r.box.aspect / r.photo.aspect - 1) < 0.06,
@@ -331,11 +345,21 @@ try {
         `${id} ${view}: the tap sits where the photo has it (${r.box.tap.toFixed(2)} vs ${r.photo.tap.toFixed(2)})`,
       );
     }
-  // The plane stands on its wall, perpendicular to it only as far as the photo is thick (none).
+  // What shows of it stands 1 mm in front of its wall (d637a0c, 2026-10-24: a click picks the product,
+  // not the wall; before, the check wanted 0 and measured the whole plane with its transparent margin).
+  // A photo lying on its wall (정면 on a side wall, 정면 on the back wall) has no depth into the room;
+  // one standing by its wall side (오른쪽 on the left wall) reaches in by its own width.
   for (const id of photoCases.map((c) => c.id)) {
     const r = photoRows.find((x) => x.id === id && x.view === 'viewer-front')!;
-    check(r.contact.edge < 0.01, `${id}: it touches its wall (${r.contact.edge.toFixed(3)} mm off)`);
-    check(r.contact.reach < 0.01, `${id}: a flat photo has no depth (${r.contact.reach.toFixed(3)} mm)`);
+    check(
+      Math.abs(r.contact.edge - 1) < 0.01,
+      `${id}: what shows of it is 1 mm in front of its wall (${r.contact.edge.toFixed(3)} mm)`,
+    );
+    if (id !== 'left-오른쪽')
+      check(
+        r.contact.reach < 0.01,
+        `${id}: a photo lying on its wall has no depth (${r.contact.reach.toFixed(3)} mm)`,
+      );
   }
   // From the right the plane is a fixed room object, now edge-on (it does not follow the camera).
   for (const id of photoCases.map((c) => c.id)) {

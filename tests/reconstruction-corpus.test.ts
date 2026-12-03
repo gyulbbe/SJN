@@ -42,7 +42,10 @@ const validBounds = (bounds: number[]) =>
 describe('frozen licensed reconstruction corpus', () => {
   it('keeps the source-only annotation seal intact', () => {
     const expected = fs.readFileSync(manifestPath.replace('.json', '.sha256'), 'utf8').split(/\s+/)[0];
-    expect(crypto.createHash('sha256').update(bytes).digest('hex')).toBe(expected);
+    // The seal is of the file as committed (LF). A Windows checkout may write it with CRLF (core.autocrlf):
+    // the same text, so the line ends are made LF before hashing.
+    const committed = Buffer.from(bytes.toString('utf8').replace(/\r\n/g, '\n'), 'utf8');
+    expect(crypto.createHash('sha256').update(committed).digest('hex')).toBe(expected);
     expect(manifest.schemaVersion).toBe(1);
     expect(manifest.annotationBasis).toContain('Not human-adjudicated');
   });

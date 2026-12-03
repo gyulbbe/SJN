@@ -826,7 +826,9 @@ test('the AI input is the outside view turned in the live 3D preview, its white 
   await expect(result).toHaveCount(0);
   // Turning is locked only while converting.
   await expect(button('오른쪽으로 90° 돌리기')).toBeDisabled();
-  await expect(warning).toContainText('배치한 제품이 바뀌었을 수 있어요', { timeout: 30000 });
+  // 90 s: after the conversion the 3D capture, the cut-out model and the refine can take over 30 s on a
+  // loaded machine (item 16, 2026-12-03: this wait failed at 30 s now and then).
+  await expect(warning).toContainText('배치한 제품이 바뀌었을 수 있어요', { timeout: 90000 });
   await expect(warning).toContainText(/세면대가 .+에서 .+ 옮겨졌을 수 있어요\./);
   await expect(source).toBeVisible();
   await expect(button('오른쪽으로 90° 돌리기')).toBeEnabled();
@@ -1014,8 +1016,9 @@ test('composite export (chosen in the dialog): the room goes out empty, our prod
   await methods.getByText('실험 C · 제품별 다듬기', { exact: true }).click();
   await expect(dialog.getByTestId('flux-composite-note')).toContainText('다듬을 제품이 없어요');
   await dialog.getByRole('button', { name: 'AI 변환 · flux-2-klein-4b', exact: true }).click();
+  // 90 s, as above (item 16, 2026-12-03: this wait failed at 30 s now and then).
   await expect(dialog.getByTestId('flux-refine-note')).toContainText('AI가 다듬은 제품이 없어', {
-    timeout: 30000,
+    timeout: 90000,
   });
   expect(sent[3].scene).toMatchObject({ fixtures: [], mode: 'empty-room' });
   expect(productCalls).toBe(0);
