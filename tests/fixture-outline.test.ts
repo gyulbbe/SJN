@@ -186,6 +186,8 @@ describe('the finishing steps of today\x27s method', () => {
   ]);
   const base = { raw, capture, mask: captureMask, layout, fixtures: [basin] };
 
+  // 15 s: two full refines of a 496 × 336 picture take about 3 s alone but passed 5 s under a full
+  // parallel run (item 16, 2026-12-03).
   it('is the render-outline result without cut-outs (a failed cut-out changes nothing)', () => {
     const plain = refineCurrentResult(base);
     const failed = refineCurrentResult({ ...base, behind: { image: behindImage, mask: behind } });
@@ -212,7 +214,7 @@ describe('the finishing steps of today\x27s method', () => {
         frame: review.framing,
       }).image ?? review.corrected;
     expect(plain.shown!.data).toEqual(before!.data);
-  });
+  }, 15000);
 
   it('corrects the wall the model drew where the render has its basin', () => {
     const size = { width: raw.width, height: raw.height };

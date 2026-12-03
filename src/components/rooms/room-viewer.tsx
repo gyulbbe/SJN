@@ -40,6 +40,7 @@ import {
 } from '@/lib/room-viewer/view-state';
 import styles from './room-viewer.module.css';
 import { LoginRequiredIcon, useEditingCapabilities } from '../editor/editing-capabilities';
+import { nextExportProgress, type ExportProgress } from '@/lib/room-viewer/export-progress';
 
 type Mode = 'before' | 'after' | 'split' | 'compare';
 type Props = {
@@ -124,7 +125,7 @@ export default function RoomViewer({
   const [retry, setRetry] = useState(0);
   const [exporting, setExporting] = useState(false);
   /** Samples averaged so far for a high-quality download. */
-  const [exportProgress, setExportProgress] = useState<{ done: number; total: number } | null>(null);
+  const [exportProgress, setExportProgress] = useState<ExportProgress | null>(null);
   const exportAbort = useRef<AbortController | null>(null);
   const [photoEffects, setPhotoEffects] = usePhotoEffectsPreference();
   const [format, setFormat] = useState<'png' | 'jpeg'>('png');
@@ -342,7 +343,8 @@ export default function RoomViewer({
         quality: ROOM_PHOTO_EXPORT_QUALITY,
         ...(photoEffects ? { effects: PHOTO_EFFECTS } : {}),
         onProgress: (done, total) => {
-          if (live.current) setExportProgress({ done, total });
+          // The shown percent never steps back when the renderer revises its sample count.
+          if (live.current) setExportProgress((previous) => nextExportProgress(previous, done, total));
         },
         signal: controller.signal,
       });
@@ -746,8 +748,8 @@ export default function RoomViewer({
               compact
               title="고화질로 만드는 중"
               label="고화질 이미지 만들기"
-              percent={(exportProgress.done / exportProgress.total) * 100}
-              valueText={`고화질 이미지 ${Math.floor(exportProgress.done)}/${exportProgress.total}장, ${Math.floor((exportProgress.done / exportProgress.total) * 100)}%`}
+              percent={exportProgress.percent}
+              valueText={`고화질 이미지 ${Math.floor(exportProgress.done)}/${exportProgress.total}장, ${Math.floor(exportProgress.percent)}%`}
               message="여러 장을 겹쳐 부드러운 그림자와 윤곽을 만들어요."
               detail={`${Math.floor(exportProgress.done)}/${exportProgress.total}장`}
               testId="room-export-progress"

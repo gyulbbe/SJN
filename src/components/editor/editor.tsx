@@ -121,6 +121,7 @@ import { detectSurfaces } from '@/lib/render/auto-surfaces';
 import type { RoomSegmentation } from '@/lib/segmentation';
 import { analyzeWallGeometry, applyWallGeometry } from '@/lib/render/wall-geometry';
 import './editor-studio.css';
+import { nextExportProgress, type ExportProgress } from '@/lib/room-viewer/export-progress';
 const pendingProjectSaves = new Map<string, Promise<boolean>>();
 const drawerCardId = (card: MaterialCard) => card.materialId;
 export type AdminEditorContext = { actorUserId: string; owner: { id: string; name: string; email: string } };
@@ -240,7 +241,7 @@ function EditorWorkspace({ id, adminContext, guestContext, layoutStudio }: Edito
     [drawerReload, setDrawerReload] = useState(0),
     [picking, setPicking] = useState('');
   /** Samples averaged so far while a 3D download is made in high quality. */
-  const [exportProgress, setExportProgress] = useState<{ done: number; total: number } | null>(null);
+  const [exportProgress, setExportProgress] = useState<ExportProgress | null>(null);
   const exportAbort = useRef<AbortController | null>(null);
   const [photoEffects, setPhotoEffects] = usePhotoEffectsPreference();
   const [recoveryStatus, setRecoveryStatus] = useState('');
@@ -1667,7 +1668,9 @@ function EditorWorkspace({ id, adminContext, guestContext, layoutStudio }: Edito
     exportAbort.current = controller;
     try {
       const blob = await captureExport(format, compare, undefined, undefined, {
-        onProgress: (done, total) => setExportProgress({ done, total }),
+        // The shown percent never steps back when the renderer revises its sample count.
+        onProgress: (done, total) =>
+          setExportProgress((previous) => nextExportProgress(previous, done, total)),
         signal: controller.signal,
         effects: photoEffects,
       });
@@ -2998,8 +3001,8 @@ function EditorWorkspace({ id, adminContext, guestContext, layoutStudio }: Edito
                   compact
                   title="고화질로 만드는 중"
                   label="고화질 이미지 만들기"
-                  percent={(exportProgress.done / exportProgress.total) * 100}
-                  valueText={`고화질 이미지 ${Math.floor(exportProgress.done)}/${exportProgress.total}장, ${Math.floor((exportProgress.done / exportProgress.total) * 100)}%`}
+                  percent={exportProgress.percent}
+                  valueText={`고화질 이미지 ${Math.floor(exportProgress.done)}/${exportProgress.total}장, ${Math.floor(exportProgress.percent)}%`}
                   message="여러 장을 겹쳐 부드러운 그림자와 윤곽을 만들어요."
                   detail={`${Math.floor(exportProgress.done)}/${exportProgress.total}장`}
                   testId="editor-export-progress"
