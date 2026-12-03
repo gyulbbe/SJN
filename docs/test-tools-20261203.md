@@ -1,0 +1,77 @@
+# 시험 도구 문제 정리 (2026-12-03~04)
+
+- 백로그 16번, [열린 문제](open-issues-20261116.md) 12번
+- 작업 줄기 `task/test-tools`(origin/main 61f5687): 목록 71(커밋 없음) → 시험 고침 2f29c49 → 앱 진행률 51ff3da → AI 사용량 보정 5509479
+- Cloudflare 0회. 앱 동작 변경은 다운로드 진행률 표시 하나다.
+
+## 1. 71 표 10줄의 최종 처리
+
+| # | 시험 | 원인 | 처리 | 결과 |
+| --- | --- | --- | --- | --- |
+| 1 | `tests/product-direction-browser.ts`(늘 실패 5) | 10-24 벽 붙이기 전 기대값, 그리고 사진 판 전체(투명 여백 포함)·늘 z축으로 잰 것 | **고침**(2절) | 실패 5 → 0 |
+| 2 | `tests/tile-mipmap-browser.ts` | 11-05 밉맵 변경 전 코드로 찍는 기준(`baseline`)이 없음 | **건너뜀**: 기준이 없으면 이유를 출력하고 실패 없이 끝냄. 수동 비교 도구로는 그대로 | exit 0, 이유 출력 |
+| 3 | `tests/reconstruction-corpus.test.ts`(1) | git은 LF, Windows 작업 폴더는 CRLF라 SHA가 다름 | **고침**: SHA 전에 CRLF → LF(저장소 `.gitattributes` 그대로) | 실패 1 → 0 |
+| 4 | `tests/reconstruction-source-plane-mapping.test.ts`(5) | git 밖 로컬 자료 `test-results/reconstruction-product-color-20260914/actual-baseline/`가 없음 | **건너뜀**: 자료가 없으면 이유를 출력하고 5개를 건너뜀 | 21 통과 · 5 건너뜀 |
+| 5 | 로컬 D1 23파일 | 파일마다 로컬 Miniflare/workerd를 동시에 띄워 연결이 부딪힘(fetch failed, EADDRINUSE, 저장 503) | **고침**: vitest 설정(3절) | 함께 돌리면 15파일·25개 실패 → 23/23 통과 |
+| 6 | `tests/admin-projects.test.ts` 1개 | 짐작: 앞 파일 상태나 시간 차에 따른 경쟁 | **지켜봄**(변경 없음) | 순서 실행 중 1번 실패, 혼자 3/3 통과 |
+| 7 | e2e `flux-export.spec.ts:844`(1019행) | 변환 뒤 30초 대기를 부하 중에 넘음 | **고침**: 90초 | flux-export 10/10 |
+| 8 | e2e `flux-export.spec.ts:523`(829행) | 같음 | **고침**: 90초 | 같음 |
+| 9 | e2e `room-viewer.spec.ts:867` | 내보내기 장 수를 다시 정해 진행률이 실제로 뒤로 감(앱) | **앱 고침**(4절) | 고치기 전 3번 중 2번 실패 → 고친 뒤 3/3 통과 |
+| 10 | AI 사용량(뉴런) 추정 | 요금표 추정이 실제보다 적음 | **고침**: 배수 1.7(5절) | 단위 23 |
+
+- 덧붙여 고친 것: `tests/fixture-outline.test.ts` "is the render-outline result without cut-outs" 하나만 제한 시간 15초(혼자 약 3초, 전체 병렬에서 5초를 넘음, 감독 승인).
+
+## 2. 바뀐 기대값과 근거 커밋 (제품 방향 브라우저)
+
+- 근거: **d637a0c(2026-10-24)** "벽 제품은 항상 벽에: 보이는 영역의 벽 쪽 끝을 벽 1mm 앞에(투명 여백 아님), 정면·뒤 사진은 벽면에 붙고(옆벽 2D는 벽면 원근 사각형)"
+
+| 기대값 | 전 | 후 |
+| --- | --- | --- |
+| 재는 것 | 사진 판 전체(투명 여백 포함)의 상자 | 보이는 사진 판의 보이는 영역 네 모서리 |
+| 깊이 방향 | 늘 z | 그 벽의 법선(왼벽 x, 뒤벽 z) |
+| 벽까지 | 0mm | 1mm(세 경우 모두 1.000mm) |
+| 옆벽 정면 사진의 가로:세로·수도꼭지 | 정면 시점 | 오른쪽 시점(벽면에 누운 사진을 마주 봄) |
+| 깊이 0 검사 | 모든 사진 | 벽에 누운 사진만(서 있는 왼벽 오른쪽 사진은 제외) |
+
+- 각 기대값 옆 주석에 커밋과 날짜를 적었다. 오늘 동작은 규칙과 같았다(앱 의심 없음).
+
+## 3. 로컬 D1 순서 실행 설정 (`vitest.config.ts`)
+
+- 프로젝트 둘
+  - `unit`: 나머지 파일, 지금처럼 병렬
+  - `local-d1`: `tests/d1-*.test.ts`, `admin-projects`, `reconstruction-cloud-gemma`, `service-limit-server`, `storage-server`, `storage-status-reuse`. 한 포크에서 하나씩(`poolOptions.forks.singleFork`), `sequence.groupOrder: 1`로 나머지 뒤에 돈다.
+- 루트 `include`는 뺐다. 확장 프로젝트에 합쳐져 파일이 두 번 돌았다(583파일).
+- 이제 플래그 없는 `npx vitest run`이 통과한다: 304파일, 4,111 통과, 1 실패(그 뒤 15초로 고친 fixture-outline), 14 건너뜀, 약 29분. 예전의 `--no-file-parallelism`은 필요 없다.
+
+## 4. e2e 대기와 진행률
+
+- `e2e/flux-export.spec.ts` 829·1019행: 변환 뒤 기다림 30 → 90초(두 곳만, 이유 주석). flux-export 10/10
+- 다운로드 진행률(앱): `src/lib/room-viewer/export-progress.ts` `nextExportProgress`
+  - 표시 %는 줄지 않고 다 끝나면 100이다.
+  - 공간 둘러보기·편집기 다운로드에 쓴다. 렌더러 작업·결과는 그대로다.
+  - `room-viewer:867` 고치기 전 3번 중 2번 실패(기록 0,8,18,31,31… / 0,2,14,27,30…) → 고친 뒤 3/3 통과
+  - 단위 `tests/export-progress.test.ts` 4
+
+## 5. AI 사용량 배수 1.7
+
+- `tests/export-photoreal/budget.ts` `NEURON_CORRECTION = 1.7`(한 곳)
+- 근거: 하루 무료 10,000이 다 된 날(429)의 장부 추정 합계. 그날 다른 사용이 없다는 가정에서 나온 하한이다.
+
+| 날짜(UTC) | 장부 추정 | 실제/추정 |
+| --- | --- | --- |
+| 11-05 | 5,959 | ≥ 1.68 |
+| 11-13 | 7,910 | ≥ 1.25 |
+| 11-14 | 6,163 | ≥ 1.62 |
+
+- 쓰는 곳
+  - 예산 판단(`budgetCheck`: 호출과 장부 행 모두 보정값)
+  - 표시(`formatNeurons` "110 (보정 187)")
+  - 새 장부 행의 `neuronsCorrected`·`correction`
+- 지난 장부 행은 고치지 않고 읽을 때 보정한다. 하루 150회 판단과 감독 허용 횟수 규칙은 그대로다.
+
+## 6. 남은 것
+
+- `admin-projects` "rejects duplicate asset retries if the administrator is revoked…"가 때때로 실패한다. 지켜본다.
+- 배수 1.7은 하한(1.25~1.68)에 바탕한 값이다. 실제 값은 계정 사용량 화면으로만 확인된다.
+- `tile-mipmap-browser`는 수동 도구다. 쓰려면 비교할 코드에서 `baseline`을 먼저 찍는다.
+- 저장 관찰 시험 5개는 로컬 자료가 있는 작업 폴더에서만 돈다.
