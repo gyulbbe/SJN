@@ -214,7 +214,7 @@ export async function renderModelGuides(
     if (look) {
       pmrem = new PMREMGenerator(renderer);
       scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-      scene.environmentIntensity = 0.85;
+      scene.environmentIntensity = 0.7;
     }
     const guides: { direction: ProductDirection; blob: Blob; width: number; height: number }[] = [];
     for (const direction of directions) {
@@ -273,6 +273,20 @@ export async function renderModelGuides(
           Math.PI * 2,
         );
         context.fill();
+        context.restore();
+      }
+      if (look) {
+        // 2026-12-04 (step 84): white on white read flat and faint, so the outline gets a soft drop
+        // shadow below and a thin grey rim, drawn from the render's own alpha (the shape is unchanged).
+        context.save();
+        context.shadowColor = 'rgba(0, 0, 0, 0.16)';
+        context.shadowBlur = 18 * ratio;
+        context.shadowOffsetY = 8 * ratio;
+        context.drawImage(renderer.domElement, 0, 0, size.width, size.height);
+        context.shadowColor = 'rgba(0, 0, 0, 0.45)';
+        context.shadowBlur = 2.5 * ratio;
+        context.shadowOffsetY = 0;
+        context.drawImage(renderer.domElement, 0, 0, size.width, size.height);
         context.restore();
       }
       context.drawImage(renderer.domElement, 0, 0, size.width, size.height);
