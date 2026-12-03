@@ -113,4 +113,11 @@
 
 ## 6. 결과
 
-(1단계 뒤에 적는다.)
+### 1단계 무료 (2026-12-04 06:01~06:17 KST, 로컬 FLUX klein 4B, Cloudflare 0회)
+
+- 만든 것: 개발 묶음 14곳 × seed 1001·1002 × C0G2·G2·N1·N2·N4 = 140장, 모두 성공(한 장 평균 13초). N3 렌더 14장.
+  - 그림: SJN-dev `test-results/basin-side-20261204/runs/local/<종류>/rep/<방법>/<곳>-<seed>.png`, N3는 `runs/n3/…`. 장부는 `ledger.jsonl`이다.
+  - 개발 묶음 10제품의 사진 색은 모두 "white"였다(중앙값 213~247).
+- 가린 쌍 24개: `docs/plans/pictures/11/blind-step-83/pair-01~24.png`, `key.json`.
+  - 후보가 A인 쌍 13, B인 쌍 11이다. N1만 A 1·B 5로 치우쳤다.
+- 판정: 감독의 가린 평가를 기다린다. 4절 기준으로 떨어뜨릴 후보를 정한다. 나는 승패를 고르지 않았다.
