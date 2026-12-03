@@ -5,6 +5,7 @@
  */
 import type { SceneSpec } from '../export-photoreal/scene-builder';
 import { TILES, TOILETS } from './needed.mjs';
+import { basinPhotoSpecs } from '../basin-photo/specs';
 
 const ROOM = { widthMm: 2400, depthMm: 2400, heightMm: 2400 };
 const toilet = (prefix: string) => ({ id: 'photo-toilet', prefix, face: 'floor' as const, u: 0.72, v: 0.2 });
@@ -182,7 +183,7 @@ export function heldOutSpecs(materialIds: readonly string[]): SceneSpec[] {
     },
   ];
 }
-/** The scene set the trial tools draw: SIDE_TILE_SPECS=big (item 6), photo (item 9), held (item 10), else the side-tile scenes. */
+/** The scene set the trial tools draw: SIDE_TILE_SPECS=big (item 6), photo (item 9), held (item 10), basin (item 7, tests/basin-photo/specs.ts), else the side-tile scenes. */
 export const sceneSpecs = (materialIds: readonly string[]) =>
   process.env.SIDE_TILE_SPECS === 'big'
     ? bigFixtureSpecs(materialIds)
@@ -190,4 +191,6 @@ export const sceneSpecs = (materialIds: readonly string[]) =>
       ? photoColourSpecs(materialIds)
       : process.env.SIDE_TILE_SPECS === 'held'
         ? heldOutSpecs(materialIds)
-        : trialSpecs(materialIds);
+        : process.env.SIDE_TILE_SPECS === 'basin'
+          ? basinPhotoSpecs(materialIds)
+          : trialSpecs(materialIds);
