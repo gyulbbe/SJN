@@ -18,7 +18,7 @@ import { join, resolve } from 'node:path';
 import sharp from 'sharp';
 import { FLUX_MODEL } from '../../src/lib/ai-export/contract';
 import { fluxCall, StopRun } from '../export-photoreal/ai';
-import { fluxNeurons } from '../export-photoreal/budget';
+import { fluxNeurons, formatNeurons } from '../export-photoreal/budget';
 import { LEDGER } from '../export-photoreal/paths.mjs';
 import { ROOT } from '../side-tile-ai/paths.mjs';
 
@@ -62,7 +62,7 @@ for (const job of jobs) {
     console.log(
       job.tree,
       job.scene,
-      `would send (${job.prompt} prompt, estimate ${estimate.toFixed(1)} neurons)`,
+      `would send (${job.prompt} prompt, estimate ${formatNeurons(estimate)} neurons)`,
     );
     sent++;
     continue;

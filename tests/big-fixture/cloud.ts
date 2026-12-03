@@ -17,7 +17,7 @@ import { join, resolve } from 'node:path';
 import sharp from 'sharp';
 import { FLUX_MODEL } from '../../src/lib/ai-export/contract';
 import { fluxCall, StopRun } from '../export-photoreal/ai';
-import { fluxNeurons } from '../export-photoreal/budget';
+import { fluxNeurons, formatNeurons } from '../export-photoreal/budget';
 import { LEDGER } from '../export-photoreal/paths.mjs';
 import { ROOT } from '../side-tile-ai/paths.mjs';
 
@@ -56,7 +56,7 @@ for (const scene of scenes) {
   const output = { width: width! * 2, height: height! * 2 };
   const estimate = fluxNeurons([{ width: width!, height: height! }], output);
   if (dry) {
-    console.log(scene, `would send (estimate ${estimate.toFixed(1)} neurons)`);
+    console.log(scene, `would send (estimate ${formatNeurons(estimate)} neurons)`);
     sent++;
     continue;
   }

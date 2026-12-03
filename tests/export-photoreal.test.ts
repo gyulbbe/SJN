@@ -16,7 +16,11 @@ import {
 import type { FluxFixture, FluxFixtureKind } from '../src/lib/ai-export/scene-contract';
 import {
   budgetCheck,
+  correctedNeurons,
   fluxNeurons,
+  formatNeurons,
+  NEURON_CORRECTION,
+  rowNeurons,
   spearman,
   tokenNeurons,
   PRICES,
@@ -65,11 +69,40 @@ describe('export-photoreal neurons', () => {
   });
 });
 
+describe('export-photoreal neuron correction (item 16, 2026-12-04)', () => {
+  it('is one factor, 1.7, applied to a price-list estimate', () => {
+    expect(NEURON_CORRECTION).toBe(1.7);
+    expect(correctedNeurons(109.57)).toBeCloseTo(186.27, 2);
+  });
+  it('reads an earlier row (price list only) corrected, and a new row by its own corrected value', () => {
+    const earlier = row(110);
+    const copy = structuredClone(earlier);
+    expect(rowNeurons(earlier)).toBeCloseTo(187, 6);
+    expect(earlier).toEqual(copy); // the ledger row itself is not changed
+    expect(rowNeurons({ ...row(110), neuronsCorrected: 200 })).toBe(200);
+  });
+  it('shows both numbers: "110 (보정 187)"', () => {
+    expect(formatNeurons(109.57)).toBe('110 (보정 186)');
+    expect(formatNeurons(0)).toBe('0 (보정 0)');
+  });
+  it('says the corrected amount when it refuses', () => {
+    const today = Array.from({ length: 30 }, () => row(110));
+    const check = budgetCheck(today, { at, model: 'x', cost: 110 }, new Set(), {
+      budget: 100_000,
+      daily: 5_000,
+    });
+    expect(check).toEqual({ ok: false, reason: '2026-11-04 5797 (corrected ×1.7) > 5000' });
+  });
+});
+
 describe('export-photoreal ledger', () => {
-  it('refuses past 90% of the budget', () => {
+  it('refuses past 90% of the budget, counted corrected (×1.7 since item 16)', () => {
+    // 110 price-list neurons count 187: 9,000 (90% of 10,000) holds 47 such calls with one more.
     const rows = Array.from({ length: 81 }, () => row(110, undefined, '2026-11-03T10:00:00.000Z'));
     expect(budgetCheck(rows, { at, model: 'x', cost: 110 }).ok).toBe(false);
-    expect(budgetCheck(rows.slice(0, 70), { at, model: 'x', cost: 110 }).ok).toBe(true);
+    expect(budgetCheck(rows.slice(0, 47), { at, model: 'x', cost: 110 }).ok).toBe(true);
+    // 70 calls passed before the correction (7,700 + 110) and are refused now (13,277).
+    expect(budgetCheck(rows.slice(0, 70), { at, model: 'x', cost: 110 }).ok).toBe(false);
   });
   it('refuses past the day share, and counts only that UTC day', () => {
     const today = Array.from({ length: 54 }, () => row(110));

@@ -8,7 +8,16 @@
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { budgetCheck, PRICES, tokenNeurons, UNPRICED, type LedgerRow } from './budget';
+import {
+  budgetCheck,
+  correctedNeurons,
+  NEURON_CORRECTION,
+  PRICES,
+  rowNeurons,
+  tokenNeurons,
+  UNPRICED,
+  type LedgerRow,
+} from './budget';
 import { LEDGER, OUT } from './paths.mjs';
 
 export const WORKER_URL = process.env.EXPORT_PHOTOREAL_AI_URL ?? 'http://127.0.0.1:8805';
@@ -28,10 +37,11 @@ function confirmedModels(): Set<string> {
   const file = join(OUT as string, 'usage', 'confirmed.json');
   return new Set(existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as string[]) : []);
 }
+/** The ledger's neurons so far, corrected (NEURON_CORRECTION; budget.ts rowNeurons). */
 export const spent = () =>
   ledgerRows()
     .filter((row) => row.status !== 'refused')
-    .reduce((sum, row) => sum + (row.neurons ?? 0), 0);
+    .reduce((sum, row) => sum + rowNeurons(row), 0);
 
 export type Call = {
   round: string;
@@ -63,7 +73,13 @@ function admit(call: Call) {
     throw new StopRun(`${call.model} stopped: ${stoppedModels.get(call.model)}`);
   const check = budgetCheck(ledgerRows(), { at, model: call.model, cost: call.estimate }, confirmedModels());
   if (!check.ok) {
-    write({ ...base, status: 'refused', reason: check.reason, estimate: call.estimate });
+    write({
+      ...base,
+      status: 'refused',
+      reason: check.reason,
+      estimate: call.estimate,
+      estimateCorrected: Number(correctedNeurons(call.estimate).toFixed(2)),
+    });
     throw new StopRun(`refused: ${check.reason}`);
   }
   return base;
@@ -85,6 +101,9 @@ function settle(
     status: outcome.error ? outcome.status || 'error' : outcome.status,
     neurons: Number(outcome.neurons.toFixed(2)),
     neuronsFrom: outcome.from,
+    // The price-list number above and the corrected one beside it (budget.ts NEURON_CORRECTION).
+    neuronsCorrected: Number(correctedNeurons(outcome.neurons).toFixed(2)),
+    correction: NEURON_CORRECTION,
     estimate: call.estimate,
     ms: outcome.ms,
     ...(outcome.tokens ? { tokens: outcome.tokens } : {}),

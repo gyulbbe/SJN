@@ -17,6 +17,22 @@ export const DAILY = 9_000;
 export const BUDGET_SHARE = 0.9;
 
 /**
+ * The price list's neurons are below what the account is billed. On the days the free 10,000 ran out
+ * (429) the ledger said 5,959 (2026-11-05), 7,910 (2026-11-13) and 6,163 (2026-11-14): the account
+ * counted at least 1.68, 1.25 and 1.62 times as much (item 16, step 71, 2026-12-03). The budget check
+ * and the neurons shown use this factor; the ledger keeps the price-list number and, from 2026-12-04,
+ * records the corrected one beside it (earlier rows are not rewritten: they are corrected when read).
+ */
+export const NEURON_CORRECTION = 1.7;
+export const correctedNeurons = (neurons: number) => neurons * NEURON_CORRECTION;
+/** "110 (보정 187)": the price-list neurons and the corrected ones, for the tools' messages. */
+export const formatNeurons = (neurons: number) =>
+  `${Math.round(neurons)} (보정 ${Math.round(correctedNeurons(neurons))})`;
+/** A ledger row's corrected neurons: its own when it has them, else its price-list ones × the factor. */
+export const rowNeurons = (row: { neurons?: number; neuronsCorrected?: number }) =>
+  row.neuronsCorrected ?? correctedNeurons(row.neurons ?? 0);
+
+/**
  * FLUX.2 klein 4B, Cloudflare's price list of 2026-10-20 in neurons: each 512 × 512 tile of an input
  * image (a reference counts as one more input) and of the output. 9B and dev are not in this trial.
  */
@@ -55,16 +71,20 @@ export const UNPRICED = new Set([
 export type LedgerRow = {
   at: string;
   model: string;
+  /** The price-list estimate (or the tokens' price). */
   neurons?: number;
+  /** × NEURON_CORRECTION, written since 2026-12-04. */
+  neuronsCorrected?: number;
   status: number | string;
 };
 /** UTC day of an ISO time (the free allowance resets at 00:00 UTC). */
 export const utcDay = (iso: string) => iso.slice(0, 10);
 
 /**
- * Whether a call estimated at `cost` may go out: refused when the trial would pass 90% of the budget,
- * when this UTC day's calls would pass the daily share, or when an unpriced model already made a call
- * whose cost the account's analytics have not confirmed (`confirmed` holds those models).
+ * Whether a call estimated at `cost` (price list) may go out: refused when the trial would pass 90% of
+ * the budget, when this UTC day's calls would pass the daily share, or when an unpriced model already
+ * made a call whose cost the account's analytics have not confirmed (`confirmed` holds those models).
+ * Every amount is counted corrected (NEURON_CORRECTION): the call's cost and the ledger's rows.
  */
 export function budgetCheck(
   rows: readonly LedgerRow[],
@@ -73,17 +93,21 @@ export function budgetCheck(
   limits = { budget: BUDGET, daily: DAILY },
 ): { ok: true } | { ok: false; reason: string } {
   const spent = rows.filter((row) => row.status !== 'refused');
-  const total = spent.reduce((sum, row) => sum + (row.neurons ?? 0), 0);
-  if (total + call.cost > limits.budget * BUDGET_SHARE)
+  const cost = correctedNeurons(call.cost);
+  const total = spent.reduce((sum, row) => sum + rowNeurons(row), 0);
+  if (total + cost > limits.budget * BUDGET_SHARE)
     return {
       ok: false,
-      reason: `trial total ${Math.round(total + call.cost)} > ${BUDGET_SHARE * 100}% of ${limits.budget}`,
+      reason: `trial total ${Math.round(total + cost)} (corrected ×${NEURON_CORRECTION}) > ${BUDGET_SHARE * 100}% of ${limits.budget}`,
     };
   const today = spent
     .filter((row) => utcDay(row.at) === utcDay(call.at))
-    .reduce((sum, row) => sum + (row.neurons ?? 0), 0);
-  if (today + call.cost > limits.daily)
-    return { ok: false, reason: `${utcDay(call.at)} ${Math.round(today + call.cost)} > ${limits.daily}` };
+    .reduce((sum, row) => sum + rowNeurons(row), 0);
+  if (today + cost > limits.daily)
+    return {
+      ok: false,
+      reason: `${utcDay(call.at)} ${Math.round(today + cost)} (corrected ×${NEURON_CORRECTION}) > ${limits.daily}`,
+    };
   if (UNPRICED.has(call.model) && !confirmed.has(call.model) && spent.some((row) => row.model === call.model))
     return { ok: false, reason: `${call.model}: one call made, its cost not yet read from the account` };
   return { ok: true };
