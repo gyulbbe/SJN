@@ -1,17 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { FIXTURE_REGION, type Pixels, type RegionMask } from '../src/lib/ai-export/color';
-import { fluxInputLayout } from '../src/lib/ai-export/contract';
-import { clearRimObjects } from '../src/lib/ai-export/fixture-shape';
+import { BASIN_RESHAPE } from '../src/lib/ai-export/current-refine';
 import { buildFluxPrompt, FLUX_PROMPT_MAX_CHARS } from '../src/lib/ai-export/prompt';
 import { describeFixture } from '../src/lib/ai-export/scene';
-import type { FluxFixture, FluxScene } from '../src/lib/ai-export/scene-contract';
+import type { FluxScene } from '../src/lib/ai-export/scene-contract';
 import type { FixtureInstance, MaterialVersion } from '../src/lib/types';
 
 /**
  * Backlog item 7, step 67 (docs/basin-photo-20261203.md): the trial options are off by default and
  * leave the app as it is. C1: a photo basin on the floor said "floor-standing", fixture detail kept
- * before the tile sentences. C3: what the model drew on the faces just outside a basin whose cut-out
- * was not used goes back to the design's face.
+ * before the tile sentences. (C3, the basin rim cleared, lost its blind pairs 0 / 2 and was dropped.)
  */
 const fixture: FixtureInstance = {
   id: 'f',
@@ -162,55 +159,8 @@ describe('C1: fixture detail before the tile sentences (prompt.ts, off by defaul
   });
 });
 
-describe('C3: what the model drew just outside a basin goes back to the design face', () => {
-  const W = 200,
-    H = 160;
-  const layout = fluxInputLayout(W, H);
-  const inBasin = (x: number, y: number) => x >= 80 && x < 120 && y >= 40 && y < 120;
-  const regions = [{ key: 'face:back', kind: 'wall' as const }];
-  const data = new Uint8Array(W * H);
-  for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++) data[y * W + x] = inBasin(x, y) ? FIXTURE_REGION : 1;
-  const mask: RegionMask = { width: W, height: H, regions, data };
-  const fact: FluxFixture = {
-    kind: 'basin',
-    forms: ['wall-hung'],
-    face: 'back',
-    color: '#ffffff',
-    finish: 'glossy',
-    sizeMm: [450, 380, 450],
-    box: [80 / W, 40 / H, 120 / W, 120 / H],
-  };
-  const image = (value: (x: number, y: number) => number): Pixels => {
-    const out = new Uint8ClampedArray(W * H * 4);
-    for (let y = 0; y < H; y++)
-      for (let x = 0; x < W; x++) {
-        const v = value(x, y);
-        out.set([v, v, v, 255], (y * W + x) * 4);
-      }
-    return { width: W, height: H, data: out };
-  };
-  const capture = image((x, y) => (inBasin(x, y) ? 240 : 180));
-  // The model drew a dark trap right under the basin (y 120–126) and the light step left it grey.
-  const trap = (x: number, y: number) => x >= 95 && x < 105 && y >= 120 && y < 127;
-  const raw = image((x, y) => (trap(x, y) ? 50 : inBasin(x, y) ? 235 : 170));
-  const shown = image((x, y) => (trap(x, y) ? 110 : inBasin(x, y) ? 236 : 172));
-  const input = { shown, raw, capture, mask, layout, fixtures: [fact], dx: 0, dy: 0 };
-
-  it("puts the trap back as the wall in the ring's light, and nothing else", () => {
-    const { image: out, cleared } = clearRimObjects({ ...input, used: new Set() });
-    expect(cleared).toEqual([{ fixture: 0, pixels: 70 }]);
-    const at = (x: number, y: number) => out.data[(y * W + x) * 4];
-    expect(at(100, 123)).toBeGreaterThan(165);
-    expect(at(100, 123)).toBeLessThan(178);
-    expect(at(100, 80)).toBe(236);
-    expect(at(30, 30)).toBe(172);
-  });
-
-  it('leaves a basin whose cut-out was used, and a rim the model did not draw on', () => {
-    expect(clearRimObjects({ ...input, used: new Set([0]) }).cleared).toEqual([]);
-    const clean = clearRimObjects({ ...input, raw: shown, shown, used: new Set() });
-    expect(clean.cleared).toEqual([]);
-    expect(clean.image.data).toEqual(shown.data);
+describe('C2: a basin the model redrew goes back as the render (the app since item 7)', () => {
+  it('is on by default: outline score under 0.85, also when the cut-out was not used', () => {
+    expect(BASIN_RESHAPE).toEqual({ below: 0.85, fallback: true });
   });
 });

@@ -305,10 +305,9 @@ try {
         refined: !!shown,
         // Pieces T1, T2 and the item-8 trial took off the cut-outs.
         trimmed: refined.trimmed ?? [],
-        // Ceramics put back as the render's (P1, S2) and basin rims cleared (item 7 trial C3).
+        // Ceramics put back as the render's (P1, and S2: the basins the model redrew, item 7).
         ...(refined.metal?.length ? { metal: refined.metal } : {}),
         ...(refined.reshaped?.length ? { reshaped: refined.reshaped } : {}),
-        ...(refined.rimCleared?.length ? { rimCleared: refined.rimCleared } : {}),
         // Each cut-out's overlap with the render's fixture and whether it was used (item 10).
         verdicts: (refined.outline?.verdicts ?? []).map((v) => ({
           fixture: v.fixture,

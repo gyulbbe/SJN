@@ -42,7 +42,6 @@ import { finishFixtureEdges } from './fixture-edge';
 import { restoreFixtureLightness } from './fixture-light';
 import { BATH_WALL_LIKE, CUT_RESCUE, cutoutMask, type Cut, type FixtureOutline } from './fixture-outline';
 import {
-  clearRimObjects,
   metalCeramics,
   metalScores,
   outlineScores,
@@ -90,8 +89,6 @@ export type CurrentRefine = {
   metal?: number[];
   /** Of those, the basins put back for the shape the model drew (S2). */
   reshaped?: number[];
-  /** Item 7 trial (C3): face pixels just outside basins put back as the design's. */
-  rimCleared?: { fixture: number; pixels: number }[];
 };
 
 /**
@@ -142,17 +139,12 @@ export type RefineTuning = {
   rescueGuard?: { recall: number; top: number; ratio: number };
   /**
    * docs/photo-shape-20261121.md (S2): a basin whose outline score (fixture-shape.ts outlineScores)
-   * is under this goes back as the render's, as P1 does (absent: none). `shapeFallback`: also when
-   * its cut-out was not used (the render's outline).
+   * is under this goes back as the render's, as P1 does. `shapeFallback`: also when its cut-out was
+   * not used (the render's outline). Absent: BASIN_RESHAPE (the app since item 7, 2026-12-03);
+   * `shapeBelow: false`: none (the app before).
    */
-  shapeBelow?: number;
+  shapeBelow?: number | false;
   shapeFallback?: boolean;
-  /**
-   * Item 7 trial (C3, docs/basin-photo-20261203.md): what the model drew on the faces just outside a
-   * basin whose cut-out was not used goes back to the design's face (fixture-shape.ts clearRimObjects;
-   * true: its RIM_CLEAR defaults). Absent: none, the app as it is.
-   */
-  rimClear?: boolean | { ring?: number; ai?: number; left?: number };
   /**
    * docs/photo-shape-20261121.md (T2): taps the model drew on a basin leave its cut-out with their
    * stem (fixture-shape.ts trimBasinTaps); absent: TAP_RISE / TAP_THIN, false: T1 only.
@@ -190,24 +182,15 @@ type RefineInput = {
   tuning?: RefineTuning;
 };
 
-export function refineCurrentResult(input: RefineInput): CurrentRefine {
-  const result = refineWithShapes(input);
-  const rim = input.tuning?.rimClear;
-  if (!rim || !result.shown || !result.outline || !result.review.framing.aligned) return result;
-  const { dx, dy } = result.review.framing;
-  const used = new Set(result.outline.verdicts.filter((v) => v.used).map((v) => v.fixture));
-  const cleared = clearRimObjects({
-    ...input,
-    shown: result.shown,
-    used,
-    dx,
-    dy,
-    ...(rim === true ? {} : rim),
-  });
-  return cleared.cleared.length ? { ...result, shown: cleared.image, rimCleared: cleared.cleared } : result;
-}
+/**
+ * A basin the model redrew as another shape goes back as the render's (S2, 11-21 a trial; the app since
+ * item 7, 2026-12-03, docs/basin-photo-20261203.md): its outline score under 0.85, also when its cut-out
+ * was not used. The 11-21 trial's 0.92 / 0.88 changed most basins and read as pasted in; 0.85 takes only
+ * the strongly redrawn ones (a round pedestal for an angled stand, invented taps): blind 8 / 0 / 0.
+ */
+export const BASIN_RESHAPE = { below: 0.85, fallback: true } as const;
 
-function refineWithShapes(input: RefineInput): CurrentRefine {
+export function refineCurrentResult(input: RefineInput): CurrentRefine {
   const first = refineSteps(input);
   if (!first.outline || !first.shown || !input.cuts) return first;
   const metal = metalCeramics(
@@ -217,7 +200,9 @@ function refineWithShapes(input: RefineInput): CurrentRefine {
   for (const k of recolouredCeramics({ ...input, colourMask: first.outline.colourMask })) metal.add(k);
   // A basin the model redrew as another shape goes back the same way (trial, S2).
   const reshaped = new Set<number>();
-  const below = input.tuning?.shapeBelow;
+  const below =
+    input.tuning?.shapeBelow === false ? undefined : (input.tuning?.shapeBelow ?? BASIN_RESHAPE.below);
+  const fallback = input.tuning?.shapeFallback ?? BASIN_RESHAPE.fallback;
   if (below !== undefined && first.review.framing.aligned) {
     const { width, height } = input.raw;
     const { dx, dy } = first.review.framing;
@@ -225,11 +210,7 @@ function refineWithShapes(input: RefineInput): CurrentRefine {
     const { cuts } = trimProtrusions({ cuts: input.cuts, renderMask, fixtures: input.fixtures });
     const used = new Set(first.outline.verdicts.filter((v) => v.used).map((v) => v.fixture));
     for (const score of outlineScores({ cuts, renderMask, fixtures: input.fixtures }))
-      if (
-        score.kind === 'basin' &&
-        score.shape < below &&
-        (used.has(score.fixture) || input.tuning?.shapeFallback)
-      )
+      if (score.kind === 'basin' && score.shape < below && (used.has(score.fixture) || fallback))
         reshaped.add(score.fixture);
     for (const k of reshaped) metal.add(k);
   }
