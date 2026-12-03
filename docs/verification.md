@@ -2,6 +2,21 @@
 
 검증일: 2026-09-06. 작업 환경: Windows, Node.js 22.13.1, npm 10.9.2. 외부 서버 연결·배포 없이 `127.0.0.1:3000`의 로컬 모드를 검증했습니다. 사용자가 입력한 실제 Supabase 자격 증명은 없습니다.
 
+## 2026-12-03 — 세면대를 다른 모양으로 그린 AI 답 (7번)
+
+- 무엇:
+  - `current-refine.ts` `BASIN_RESHAPE`: 윤곽 점수 0.85 아래 세면대는 렌더로(컷아웃 안 쓴 것도)
+  - `scene.ts`: 바닥 사진 세면대는 "floor-standing"
+  - `prompt.ts` `hasFloorPhotoBasin`: 그런 장면에서만 제품 위치·크기 먼저
+  - 다른 장면의 문장·다듬기는 그대로다.
+- 확인:
+  - 재현: 화신 사진으로 로컬 등록한 Z01L·LL-802, 로컬 FLUX 16 + 후보 16
+  - 가린 평가: C2 로컬 8/0/0, Cloudflare(6회) C2 1/0/3·C1+C2 2/0/1
+  - 대조(욕조·변기 22장) 픽셀 같음
+  - 단위 `basin-photo-candidates`·관련, e2e flux-export·flux-refine·simple-editor·room-fixtures(숫자는 `docs/plans/reports/step-69.md`)
+  - 남은 것: 옆벽 얇은 세면대 금속 끝·번짐(로컬만), 수건 재현 안 됨
+- 결과: [등록 사진 세면대](basin-photo-20261203.md).
+
 ## 2026-12-01 — 사진 제품의 화면 폭으로 빈자리 재기
 
 - 무엇: `room-slot.ts` `shownWidthMm`·`fixtureSlotBox`(기본 `'shown'`), `room-wall-contact.ts` 재기 `'shown' | 'kept' | 'registered'`, `room-editing.ts`(옮긴 제품만 `'shown'`), `fixture-layouts.ts`(`'registered'`). 2D·3D 그리기, 저장 형식, AI 입력·문장, API·SQL은 그대로다.

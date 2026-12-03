@@ -1,9 +1,9 @@
-# AI가 세면대를 다른 모양·물건으로 그림 — 등록 사진 세면대 (2026-12-03, 진행 중)
+# AI가 세면대를 다른 모양·물건으로 그림 — 등록 사진 세면대 (2026-12-03)
 
 - 백로그 7번, [열린 문제](open-issues-20261116.md) 2번
-- 작업 줄기 `task/basin-photo`(origin/main 15b51bd). 재현 f0abd56, 원인 단계 측정 도구 `tests/basin-photo/stages.mjs`
+- 작업 줄기 `task/basin-photo`(origin/main 15b51bd). 재현 f0abd56, 원인 f48481a, 후보 314c512, C2 앱 기본 fc9ac2b, C1 앱 기본 41fd2be
 - 시험 제품: 화신 사이트 사진(2026-11-06 수집, 감독이 사용자 허락으로 SJN-dev `test-results/위생도기-화신-20261106`에 복사)으로 로컬 D1에만 등록한 탑볼스탠드 Z01L·위니 LL-802(정면만, 앱 배경 제거)
-- Cloudflare 0회, 로컬 FLUX 16회(65단계)
+- Cloudflare 6회(68단계), 로컬 FLUX 32회(65단계 16, 67단계 C1 16)
 
 ## 1. 재현 (65단계)
 
@@ -80,3 +80,35 @@
   - Z01L 90°: AI가 받침을 지켰다. C2도 렌더로 바꾸지만 거의 같아 보인다.
   - LL-802 0°: Cloudflare 답은 얇은 옆모습을 지켰다(사례 3이 나지 않음). C2가 렌더로 바꾸나 거의 같다.
 - 바뀐 장의 가린 쌍 7개: `docs/plans/pictures/7/blind-step-68/`(seed 20261206)
+
+## 5. 결정과 앱 기본 (69단계)
+
+- 68 가린 평가(감독, `docs/plans/pictures/7/blind-step-68/verdict.md`)
+  - C2 대 오늘 1승 0패 3같음: 둥근 기둥이 Cloudflare에서도 설계 모양으로 돌아옴. AI가 모양을 지킨 장은 렌더로 바뀌어도 거의 같음.
+  - C1+C2 대 오늘 2승 0패 1같음
+- 앱 기본
+  - **C2**(`current-refine.ts` `BASIN_RESHAPE`): 윤곽 점수 0.85 아래 세면대는 렌더로, 컷아웃을 안 쓴 것도.
+  - **C1**
+    - `scene.ts`: 바닥에 놓인 **사진** 세면대는 "floor-standing"이다. 표준 모형은 "pedestal" 그대로다.
+    - `prompt.ts` `hasFloorPhotoBasin`: 그런 세면대가 있는 장면에서만 타일 문장을 먼저 줄여 제품 위치·크기를 지킨다.
+    - 다른 장면의 문장은 글자까지 예전과 같다(단위 시험).
+  - 확인
+    - 65단계 장면으로 다시 만든 앱 문장은 Z01L 4장면에서 시험한 C1 문장과 같다.
+    - LL-802(벽걸이) 4장면에서는 예전 문장과 같다.
+    - 68 가린 쌍 05(LL-802 C1+C2)는 벽걸이 장면에도 detailFirst를 쓴 시험이었다. 채택한 규칙은 벽걸이 장면에 쓰지 않으므로, LL-802 장면의 앱 = C2(쌍 04 같음).
+- 끄는 법: `tuning.shapeBelow: false`(C2), `photoFloorBasin: 'pedestal'`·`detailFirst: false`(C1)
+
+## 6. 시험
+
+- 단위
+  - `tests/basin-photo-candidates.test.ts` 5: C1 기본·끄기, 표준 모형·벽걸이 그대로, 바닥 사진 세면대 없는 장면 문장 같음, 있는 장면 위치·크기, C2 기본값
+  - 관련 파일들(프롬프트·장면·도기 모양·윤곽·다듬기·export-photoreal): 숫자는 `docs/plans/reports/step-69.md`
+- e2e flux-export·flux-refine·simple-editor·room-fixtures: 숫자는 같은 보고서
+
+## 7. 남은 한계
+
+- **옆벽 얇은 세면대의 금속 끝과 흰 번짐**(사례 3): 로컬 FLUX에서만 확인됐고(최종 금속 자국 3/4, 번짐 2/4), Cloudflare 답에서는 나지 않았다. C3(둘레 지우기)는 조각이 생겨 버렸다.
+- **수건 사례**(사례 2): 재현되지 않았다. 기록만 한다.
+- **C2는 AI가 지킨 세면대도 바꾼다**: 점수가 0.85 아래면 렌더로 바꾼다(Z01L 90°, LL-802 0°, 표준 얇은 벽걸이). 보기엔 거의 같지만 AI 질감이 렌더의 평평한 그림으로 바뀐다.
+- C1만의 효과는 작다(로컬 2/0, Cloudflare에서 C2와 함께 2/0/1).
+- 운영 카탈로그의 다른 세면대(사진 각도·모양)는 보지 않았다. 시험 제품은 로컬에 등록한 Z01L·LL-802 두 개다.
