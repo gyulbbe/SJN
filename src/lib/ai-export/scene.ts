@@ -114,6 +114,12 @@ export type FixtureDraft = Omit<FluxFixture, 'color'> & {
   photoAssetId?: string;
 };
 
+/** Trial options of the scene description (item 7); absent: the app as it is. */
+export type FluxSceneTuning = {
+  /** The form word of a photo basin standing on the floor, instead of "pedestal". */
+  photoFloorBasin?: Extract<FluxFixtureForm, 'floor-standing'>;
+};
+
 /** Enum-only description of one placed fixture; undefined when it is not a known fixture kind. */
 export function describeFixture(
   fixture: FixtureInstance,
@@ -121,6 +127,7 @@ export function describeFixture(
   captureBox: Box,
   /** Which side the camera looks from (0 the front, 90 the right, 180 the back, −90 the left). */
   azimuth = 0,
+  options: FluxSceneTuning = {},
 ): FixtureDraft | undefined {
   const r = fixture.reconstruction;
   const kind = (
@@ -140,7 +147,11 @@ export function describeFixture(
         : r?.basinVariant === 'vanity'
           ? 'countertop'
           : face === 'floor'
-            ? 'pedestal'
+            ? // A photo basin on the floor: "pedestal" made the model draw a round pedestal for a basin on
+              // an angled stand (item 7, docs/basin-photo-20261203.md); the trial says "floor-standing".
+              !r && options.photoFloorBasin
+              ? options.photoFloorBasin
+              : 'pedestal'
             : 'wall-hung',
     );
     if (r?.basinShape) forms.push(r.basinShape);
@@ -438,6 +449,8 @@ export async function buildFluxGrounding(input: {
   cutaway?: boolean;
   /** Which side the view looks from (see describeFixture); the front when absent. */
   azimuth?: number;
+  /** Trial options (FluxSceneTuning); absent: the app as it is. */
+  tuning?: FluxSceneTuning;
 }): Promise<FluxGrounding> {
   const { snapshot, reader, capture, layout, boxes } = input;
   const scene = snapshot.scene;
@@ -452,6 +465,7 @@ export async function buildFluxGrounding(input: {
       snapshot.materials[fixture.materialVersionId],
       box,
       input.azimuth ?? 0,
+      input.tuning,
     );
     if (draft && draft.area >= MIN_AREA) drafts.push(draft);
   }

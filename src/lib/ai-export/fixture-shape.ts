@@ -744,3 +744,104 @@ export function pasteRenderFixtures(input: {
   }
   return { width, height, data: out };
 }
+
+/** Trial defaults of clearRimObjects (item 7, C3): ring width (px), AI change and leftover thresholds. */
+export const RIM_CLEAR = { ring: 10, ai: 70, left: 40 } as const;
+
+/**
+ * Item 7 trial (C3, off by default): what the model drew on the wall or floor just outside a basin
+ * whose cut-out was not used (a chrome trap, a tap, a grey smudge around a thin side view: the render
+ * outline kept the basin, the faces' light step carried the model's object as a stain). A face pixel
+ * within `ring` px outside such a basin, where the answer differs from the design by more than `ai`
+ * and the shown picture still differs from the design by more than `left`, goes back to the design's
+ * face, lit like the untouched ring around it (as pasteRenderFixtures lights a render fixture). Basins
+ * whose cut-out was used (`used`) are left to the cut-out rules (CUT_RESCUE, DETACHED_CARRY).
+ */
+export function clearRimObjects(input: {
+  shown: Pixels;
+  raw: Pixels;
+  capture: Pixels;
+  mask: RegionMask;
+  layout: FluxInputLayout;
+  fixtures: readonly FluxFixture[];
+  used: ReadonlySet<number>;
+  dx: number;
+  dy: number;
+  ring?: number;
+  ai?: number;
+  left?: number;
+}): { image: Pixels; cleared: { fixture: number; pixels: number }[] } {
+  const { shown, raw, fixtures, used, dx, dy } = input;
+  const ring = input.ring ?? RIM_CLEAR.ring,
+    ai = input.ai ?? RIM_CLEAR.ai,
+    left = input.left ?? RIM_CLEAR.left;
+  const { width, height } = shown;
+  const n = width * height;
+  const size = { width, height };
+  const render = shiftMask(projectMask(input.mask, input.layout, size), dx, dy);
+  const own = fixtureMask(render, fixtures).mask.data;
+  const chosen = fixtures
+    .map((f, index) => ({ f, index }))
+    .filter(({ f }) => f.box && CERAMIC_KINDS.includes(f.kind));
+  const capture = projectCapture(input.capture, input.layout, size);
+  const from = (i: number) => {
+    const x = (i % width) - dx,
+      y = Math.floor(i / width) - dy;
+    return x < 0 || y < 0 || x >= width || y >= height ? -1 : y * width + x;
+  };
+  const differs = (a: Pixels, i: number, j: number, over: number) =>
+    Math.max(
+      Math.abs(a.data[i * 4] - capture.data[j * 4]),
+      Math.abs(a.data[i * 4 + 1] - capture.data[j * 4 + 1]),
+      Math.abs(a.data[i * 4 + 2] - capture.data[j * 4 + 2]),
+    ) > over;
+  const out = new Uint8ClampedArray(shown.data);
+  const cleared: { fixture: number; pixels: number }[] = [];
+  for (let k = 1; k <= chosen.length; k++) {
+    const { f, index } = chosen[k - 1];
+    if (f.kind !== 'basin' || used.has(index)) continue;
+    const dist = new Uint8Array(n).fill(255);
+    let front: number[] = [];
+    for (let i = 0; i < n; i++)
+      if (own[i] === k) {
+        dist[i] = 0;
+        front.push(i);
+      }
+    for (let step = 1; step <= ring && front.length; step++) {
+      const next: number[] = [];
+      for (const i of front)
+        for (const j of [i - 1, i + 1, i - width, i + width]) {
+          if (j < 0 || j >= n || dist[j] !== 255) continue;
+          // Over the faces only: never into another fixture.
+          if (!render.data[j] || render.data[j] === FIXTURE_REGION) continue;
+          dist[j] = step;
+          next.push(j);
+        }
+      front = next;
+    }
+    const target: number[] = [];
+    const model = [0, 0, 0],
+      ours = [0, 0, 0];
+    let count = 0;
+    for (let i = 0; i < n; i++) {
+      if (dist[i] < 1 || dist[i] > ring) continue;
+      const j = from(i);
+      if (j < 0) continue;
+      if (differs(raw, i, j, ai) && differs(shown, i, j, left)) target.push(i);
+      else
+        for (let c = 0; c < 3; c++) {
+          model[c] += linear(shown.data[i * 4 + c]);
+          ours[c] += linear(capture.data[j * 4 + c]);
+          if (c === 2) count++;
+        }
+    }
+    if (!target.length || !count) continue;
+    const gain = lightGain(model, ours, count);
+    for (const i of target) {
+      const j = from(i);
+      for (let c = 0; c < 3; c++) out[i * 4 + c] = toByte(linear(capture.data[j * 4 + c]) * gain[c]);
+    }
+    cleared.push({ fixture: index, pixels: target.length });
+  }
+  return { image: { width, height, data: out }, cleared };
+}

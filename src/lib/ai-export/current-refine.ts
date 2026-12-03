@@ -42,6 +42,7 @@ import { finishFixtureEdges } from './fixture-edge';
 import { restoreFixtureLightness } from './fixture-light';
 import { BATH_WALL_LIKE, CUT_RESCUE, cutoutMask, type Cut, type FixtureOutline } from './fixture-outline';
 import {
+  clearRimObjects,
   metalCeramics,
   metalScores,
   outlineScores,
@@ -89,6 +90,8 @@ export type CurrentRefine = {
   metal?: number[];
   /** Of those, the basins put back for the shape the model drew (S2). */
   reshaped?: number[];
+  /** Item 7 trial (C3): face pixels just outside basins put back as the design's. */
+  rimCleared?: { fixture: number; pixels: number }[];
 };
 
 /**
@@ -145,6 +148,12 @@ export type RefineTuning = {
   shapeBelow?: number;
   shapeFallback?: boolean;
   /**
+   * Item 7 trial (C3, docs/basin-photo-20261203.md): what the model drew on the faces just outside a
+   * basin whose cut-out was not used goes back to the design's face (fixture-shape.ts clearRimObjects;
+   * true: its RIM_CLEAR defaults). Absent: none, the app as it is.
+   */
+  rimClear?: boolean | { ring?: number; ai?: number; left?: number };
+  /**
    * docs/photo-shape-20261121.md (T2): taps the model drew on a basin leave its cut-out with their
    * stem (fixture-shape.ts trimBasinTaps); absent: TAP_RISE / TAP_THIN, false: T1 only.
    */
@@ -182,6 +191,23 @@ type RefineInput = {
 };
 
 export function refineCurrentResult(input: RefineInput): CurrentRefine {
+  const result = refineWithShapes(input);
+  const rim = input.tuning?.rimClear;
+  if (!rim || !result.shown || !result.outline || !result.review.framing.aligned) return result;
+  const { dx, dy } = result.review.framing;
+  const used = new Set(result.outline.verdicts.filter((v) => v.used).map((v) => v.fixture));
+  const cleared = clearRimObjects({
+    ...input,
+    shown: result.shown,
+    used,
+    dx,
+    dy,
+    ...(rim === true ? {} : rim),
+  });
+  return cleared.cleared.length ? { ...result, shown: cleared.image, rimCleared: cleared.cleared } : result;
+}
+
+function refineWithShapes(input: RefineInput): CurrentRefine {
   const first = refineSteps(input);
   if (!first.outline || !first.shown || !input.cuts) return first;
   const metal = metalCeramics(

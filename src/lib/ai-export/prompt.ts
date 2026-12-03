@@ -295,7 +295,16 @@ export function addedObjectsSentence(placed: readonly FluxFixtureKind[]): { full
  * before them), then the ceiling when shown, the fixtures in the order given, the count summary and,
  * with fixtures, the sentence naming the objects not to add.
  */
-export function buildFluxPrompt(scene: FluxScene | undefined): string {
+/** Trial options of the prompt (item 7); absent: the app as it is. */
+export type FluxPromptTuning = {
+  /**
+   * Shorten the tile sentences (their compact form) before any fixture loses its place and size: a
+   * basin said without them was redrawn as another shape (docs/basin-photo-20261203.md).
+   */
+  detailFirst?: boolean;
+};
+
+export function buildFluxPrompt(scene: FluxScene | undefined, tuning: FluxPromptTuning = {}): string {
   if (scene?.mode) return buildEmptyRoomPrompt(scene, scene.mode);
   const cutaway = scene?.view === 'cutaway' ? FLUX_CUTAWAY_SENTENCE : '';
   if (!scene || (!scene.fixtures.length && !scene.surfaces.length && !scene.ceiling))
@@ -324,7 +333,10 @@ export function buildFluxPrompt(scene: FluxScene | undefined): string {
   // fixtures, then only the tile colours. The summary with every count and the colours always stay.
   const all = scene.fixtures.length;
   const steps: Step[] = [];
-  for (let detailed = all; detailed >= 0; detailed--) steps.push([all, detailed, false]);
+  if (tuning.detailFirst) {
+    steps.push([all, all, false]);
+    for (let detailed = all; detailed >= 0; detailed--) steps.push([all, detailed, true]);
+  } else for (let detailed = all; detailed >= 0; detailed--) steps.push([all, detailed, false]);
   for (let listed = all - 1; listed >= 0; listed--) steps.push([listed, 0, false]);
   steps.push([0, 0, true]);
   const first = steps.findIndex((step) => fits(compose(step)));
