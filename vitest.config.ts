@@ -38,6 +38,10 @@ export default defineConfig({
           pool: 'forks',
           poolOptions: { forks: { singleFork: true } },
           sequence: { groupOrder: 1 },
+          // Tests without a limit of their own get 15 s, not 5 s (item 19, 2026-12-04): under a full run
+          // they took up to 4.94 s (d1-catalog), and d1-catalog "rejects free text" failed once at
+          // 5.16 s (3.0 s alone); 15 s is about three times that. Limits set in a test still apply.
+          testTimeout: 15_000,
         },
       },
     ],

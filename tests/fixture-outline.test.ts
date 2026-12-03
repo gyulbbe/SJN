@@ -214,7 +214,8 @@ describe('the finishing steps of today\x27s method', () => {
         frame: review.framing,
       }).image ?? review.corrected;
     expect(plain.shown!.data).toEqual(before!.data);
-  }, 15000);
+    // About 3 s alone, 6.2 s in a full run (2026-12-04); 20 s is about three times that.
+  }, 20000);
 
   it('corrects the wall the model drew where the render has its basin', () => {
     const size = { width: raw.width, height: raw.height };
