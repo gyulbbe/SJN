@@ -29,6 +29,10 @@ export type DrawOptions = {
   directions?: ProductDirection[];
   /** The camera's height in degrees above level; the app's is 10 (guide-variants.ts). */
   elevation?: number;
+  /** Drawn glazed in this linear RGB instead of matte grey (basin sides N3); the class's own shape only. */
+  ceramic?: [number, number, number];
+  /** The ceramic look's pixels per guide pixel (2: FLUX's answer size). */
+  scale?: number;
 };
 
 export async function drawClass(c: SanitaryClass, options: DrawOptions = {}) {
@@ -41,6 +45,7 @@ export async function drawClass(c: SanitaryClass, options: DrawOptions = {}) {
         ? { form: c.model.form, skirt: c.model.skirt }
         : undefined;
   const category = c.category === 'urinal' ? 'basin' : c.category;
+  if (app && options.ceramic) throw new Error('the ceramic look is for a class shape');
   const guides = app
     ? await renderVariantGuides(
         {
@@ -65,6 +70,7 @@ export async function drawClass(c: SanitaryClass, options: DrawOptions = {}) {
         c.installation,
         directions,
         options.elevation,
+        options.ceramic && { ceramic: options.ceramic, scale: options.scale },
       );
   return Promise.all(
     guides.map(async (g) => ({

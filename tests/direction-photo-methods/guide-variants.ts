@@ -6,6 +6,8 @@
  * - B0: the app's standard model (createTemplateModel with the form's options), for the equality check
  * - B2: a trial-only shape (shapes.ts)
  * - B4: another elevation (0° = a true side elevation)
+ * - a ceramic look (2026-12-04, basin sides N3, docs/basin-side-20261204.md): the same guide drawn as a
+ *   glazed product photo instead of matte grey, no AI
  *
  * A copy, not an import, because the app's function builds its model inside; trial only. Browser only.
  */
@@ -15,15 +17,19 @@ import {
   DoubleSide,
   type Group,
   Mesh,
+  MeshPhysicalMaterial,
   MeshStandardMaterial,
+  NeutralToneMapping,
   NoToneMapping,
   OrthographicCamera,
+  PMREMGenerator,
   Scene,
   SRGBColorSpace,
   Vector3,
   WebGLRenderer,
   type Material,
 } from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { canvasBlob } from '../../src/lib/images';
 import { createTemplateModel, disposeTemplateModel } from '../../src/lib/reconstruction/templates';
 import type { ReconstructionKind, ReconstructionStandardOptions } from '../../src/lib/reconstruction/types';
@@ -81,6 +87,37 @@ function matteGrey(model: Group) {
         replaced.set(material, grey);
       }
       return grey;
+    };
+    node.material = Array.isArray(node.material) ? node.material.map(swap) : swap(node.material);
+  });
+  for (const material of replaced.keys()) material.dispose();
+}
+
+/**
+ * A glazed look: every non-metal part glossy ceramic in `colour` (linear 0–1 RGB), metal parts chrome,
+ * lit by a soft room environment, so the guide reads as a white-background product photo.
+ */
+function glazed(model: Group, colour: [number, number, number]) {
+  const replaced = new Map<Material, MeshPhysicalMaterial>();
+  model.traverse((node) => {
+    if (!(node instanceof Mesh)) return;
+    const swap = (material: Material) => {
+      let glaze = replaced.get(material);
+      if (!glaze) {
+        const metal = ((material as MeshStandardMaterial).metalness ?? 0) >= 0.5;
+        glaze = metal
+          ? new MeshPhysicalMaterial({ color: '#d8d8d8', metalness: 1, roughness: 0.18, side: DoubleSide })
+          : new MeshPhysicalMaterial({
+              roughness: 0.32,
+              metalness: 0,
+              clearcoat: 0.7,
+              clearcoatRoughness: 0.12,
+              side: DoubleSide,
+            });
+        if (!metal) glaze.color.setRGB(...colour);
+        replaced.set(material, glaze);
+      }
+      return glaze;
     };
     node.material = Array.isArray(node.material) ? node.material.map(swap) : swap(node.material);
   });
@@ -159,18 +196,25 @@ export async function renderModelGuides(
   installation: GuideInput['installation'],
   directions: readonly ProductDirection[],
   elevation = 10,
+  look?: { ceramic: [number, number, number]; scale?: number },
 ): Promise<{ direction: ProductDirection; blob: Blob; width: number; height: number }[]> {
   const input = { installation };
-  matteGrey(model);
+  if (look) glazed(model, look.ceramic);
+  else matteGrey(model);
   const scene = new Scene();
-  scene.add(model, new AmbientLight('#ffffff', 1.6));
+  scene.add(model, new AmbientLight('#ffffff', look ? 0.35 : 1.6));
   let renderer: WebGLRenderer | undefined;
+  let pmrem: PMREMGenerator | undefined;
   try {
     renderer = new WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
     renderer.setPixelRatio(1);
     renderer.outputColorSpace = SRGBColorSpace;
-    renderer.toneMapping = NoToneMapping;
+    renderer.toneMapping = look ? NeutralToneMapping : NoToneMapping;
     renderer.setClearColor('#000000', 0);
+    if (look) {
+      pmrem = new PMREMGenerator(renderer);
+      scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    }
     const guides: { direction: ProductDirection; blob: Blob; width: number; height: number }[] = [];
     for (const direction of directions) {
       const outline = outlineOf(model, direction, elevation);
@@ -188,32 +232,34 @@ export async function renderModelGuides(
       camera.position.copy(centre.clone().add(along(view.toCamera, 20000)));
       camera.up.set(...view.up);
       camera.lookAt(centre);
-      const key = new DirectionalLight('#ffffff', 2.3);
+      const key = new DirectionalLight('#ffffff', look ? 1.2 : 2.3);
       key.position.copy(
         along(view.right, -0.45)
           .add(along(view.up, 0.75))
           .add(along(view.toCamera, 0.5))
           .multiplyScalar(10000),
       );
-      const fill = new DirectionalLight('#ffffff', 0.45);
+      const fill = new DirectionalLight('#ffffff', look ? 0.3 : 0.45);
       fill.position.copy(along(view.right, 0.8).add(along(view.toCamera, 0.6)).multiplyScalar(10000));
       scene.add(key, fill);
-      renderer.setSize(size.width, size.height, false);
+      const ratio = look?.scale ?? 1;
+      renderer.setSize(size.width * ratio, size.height * ratio, false);
       renderer.render(scene, camera);
       scene.remove(key, fill);
       key.dispose();
       fill.dispose();
       const canvas = document.createElement('canvas');
-      canvas.width = size.width;
-      canvas.height = size.height;
+      canvas.width = size.width * ratio;
+      canvas.height = size.height * ratio;
       const context = canvas.getContext('2d')!;
+      context.scale(ratio, ratio);
       context.fillStyle = '#ffffff';
       context.fillRect(0, 0, size.width, size.height);
       if (standsOnFloor(input.installation) && outline.foot.right > outline.foot.left) {
         const px = (x: number) => size.width / 2 + (x - cx) * scale,
           py = (y: number) => size.height / 2 - (y - cy) * scale;
         context.save();
-        context.filter = `blur(${Math.max(1, 10 * scale).toFixed(1)}px)`;
+        context.filter = `blur(${(Math.max(1, 10 * scale) * ratio).toFixed(1)}px)`;
         context.fillStyle = 'rgba(0, 0, 0, 0.13)';
         context.beginPath();
         context.ellipse(
@@ -228,11 +274,13 @@ export async function renderModelGuides(
         context.fill();
         context.restore();
       }
-      context.drawImage(renderer.domElement, 0, 0);
-      guides.push({ direction, blob: await canvasBlob(canvas), width: size.width, height: size.height });
+      context.drawImage(renderer.domElement, 0, 0, size.width, size.height);
+      guides.push({ direction, blob: await canvasBlob(canvas), width: canvas.width, height: canvas.height });
     }
     return guides;
   } finally {
+    scene.environment?.dispose();
+    pmrem?.dispose();
     renderer?.dispose();
     renderer?.forceContextLoss();
   }
