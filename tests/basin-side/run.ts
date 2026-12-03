@@ -1,8 +1,9 @@
 /**
  * The basin side-photo trial's AI calls (docs/basin-side-20261204.md): local FLUX (free) or Cloudflare
- * (billed) through the export-photoreal trial's caller (tests/export-photoreal/ai.ts: its ledger and
- * budget in this checkout, the local temporary Worker of the signed-in account; a 429 or the daily
- * limit stops the run, nothing is retried). Reads the sanitary-ware trial's prep (prepare.ts) and writes
+ * (billed) through the export-photoreal trial's caller (tests/export-photoreal/ai.ts) into item 11's
+ * own ledger (BASIN_SIDE_LEDGER: no trial total, the day's share summed with the export-photoreal
+ * ledger), the local temporary Worker of the signed-in account; a 429 or the daily limit stops the run,
+ * nothing is retried. Reads the sanitary-ware trial's prep (prepare.ts) and writes
  * every answer to <OUT>/runs/<engine>/<class>/<who>/<method>/<view>-<seed>.png with its prompt.
  *
  *   node tests/run-browser-test.mjs tests/basin-side/run.ts <local|cf> <dev|holdout> <C0G2,G2,N1,N2,N4> [seeds] [--max N]
@@ -20,7 +21,7 @@ import { FLUX_MODEL } from '../../src/lib/ai-export/contract';
 import { sendFlux } from '../direction-photo-methods/flux-send';
 import { fluxCall, StopRun } from '../export-photoreal/ai';
 import { fluxNeurons } from '../export-photoreal/budget';
-import { LEDGER as CF_LEDGER, ROOT as CF_ROOT } from '../export-photoreal/paths.mjs';
+import { BASIN_SIDE_LEDGER, ROOT as CF_ROOT } from '../export-photoreal/paths.mjs';
 import { CLASSES } from '../sanitary-guides/classes';
 import { PREP } from '../sanitary-guides/paths.mjs';
 import type { Manifest } from '../sanitary-guides/prepare';
@@ -38,7 +39,8 @@ if (engine === 'cf') {
   const here = (p: string) => resolve(p).toLowerCase().replace(/\\/g, '/');
   if (!process.env.EXPORT_PHOTOREAL_ROOT || here(process.env.EXPORT_PHOTOREAL_ROOT) !== here(process.cwd()))
     throw new Error('EXPORT_PHOTOREAL_ROOT must be this checkout (the ledger must stay here)');
-  if (!here(CF_LEDGER as string).startsWith(here(CF_ROOT as string))) throw new Error('ledger outside');
+  if (!here(BASIN_SIDE_LEDGER as string).startsWith(here(CF_ROOT as string)))
+    throw new Error('ledger outside');
 }
 if (setName !== 'dev' && setName !== 'holdout') throw new Error('set: dev or holdout');
 const methods = methodList.split(',') as Exclude<Method, 'N3'>[];
@@ -139,6 +141,7 @@ for (const method of methods) {
                 model: FLUX_MODEL,
                 estimate: fluxNeurons(sizes, output),
                 sizes: { inputs: inputs.length, output: [output.width, output.height] },
+                ledger: BASIN_SIDE_LEDGER as string,
               },
               {
                 images: inputs,

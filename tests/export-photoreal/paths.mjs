@@ -22,6 +22,13 @@ export const SCENES = join(OUT, 'scenes');
 export const HOLDOUT = join(OUT, 'holdout');
 export const RESULTS = join(OUT, 'results');
 export const LEDGER = join(OUT, 'ledger.jsonl');
+/**
+ * Item 11's own Cloudflare ledger (docs/basin-side-20261204.md, 2026-12-04 "11번만 따로 세기"): no trial
+ * total, each instruction's call count is its limit; it shares the day's share with this ledger.
+ */
+export const BASIN_SIDE_LEDGER = join(INPUTS, 'basin-side-20261204', 'cf-ledger.jsonl');
+/** Every ledger of calls on the signed-in account through this caller: the day's share is their sum. */
+export const DAY_LEDGERS = [LEDGER, BASIN_SIDE_LEDGER];
 export const MODELS = join(ROOT, 'tmp', 'export-photoreal', 'models');
 /** The public catalogue snapshot of 2026-11-02 (catalog-match), read only. */
 export const SNAPSHOT = join(INPUTS, 'catalog-match', 'snapshot');

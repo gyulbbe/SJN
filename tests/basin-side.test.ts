@@ -8,6 +8,8 @@ import {
 } from './basin-side/methods';
 import { BASINS, BLIND, DEV, holdout, isLong, sideViews } from './basin-side/sets';
 import { largestOpaqueSquare } from './basin-side/swatch';
+import { moveRound, MOVED_TO } from './basin-side/ledger';
+import { budgetCheck, counted, DAILY } from './export-photoreal/budget';
 import { CLASSES } from './sanitary-guides/classes';
 import { promptFor } from './sanitary-guides/prompts';
 
@@ -75,6 +77,62 @@ describe('basin side-photo trial prompts', () => {
   it('is only for a basin side or back', () => {
     expect(() => basinPrompt(b17, 'front', 'N1', size, 'white')).toThrow();
     expect(() => basinPrompt(cls('T1'), 'left', 'N1', size, 'white')).toThrow();
+  });
+});
+
+describe("item 11's own Cloudflare ledger (step 85)", () => {
+  const at = '2026-12-04T07:00:00.000Z';
+  const sent = (neurons: number, round = 'r', when = at) => ({
+    at: when,
+    model: 'x',
+    neurons,
+    round,
+    status: 200,
+  });
+
+  it('has no trial total but shares the day with the export-photoreal ledger', () => {
+    // 60 rows of 100 (corrected 170) already passed the export-photoreal total (90% of 10,000).
+    const exportRows = Array.from({ length: 60 }, () => sent(100, 'r', '2026-11-20T00:00:00.000Z'));
+    const own = Array.from({ length: 20 }, () => sent(100, 'basin-side'));
+    const ownLimits = { budget: Infinity, daily: DAILY };
+    expect(budgetCheck(exportRows, { at, model: 'x', cost: 100 }).ok).toBe(false);
+    expect(budgetCheck(own, { at, model: 'x', cost: 100 }, new Set(), ownLimits, exportRows).ok).toBe(true);
+    // Today: 30 rows here + 20 there = 50 × 170 = 8,500; one more (8,670) passes, four more do not.
+    const today = Array.from({ length: 30 }, () => sent(100));
+    expect(budgetCheck(own, { at, model: 'x', cost: 100 }, new Set(), ownLimits, today).ok).toBe(true);
+    expect(budgetCheck(own, { at, model: 'x', cost: 400 }, new Set(), ownLimits, today)).toEqual({
+      ok: false,
+      reason: '2026-12-04 9180 (corrected ×1.7) > 9000',
+    });
+    // The other side sees the same day: the export-photoreal ledger counts item 11's rows today.
+    expect(
+      budgetCheck(today, { at, model: 'x', cost: 400 }, new Set(), { budget: Infinity, daily: DAILY }, own)
+        .ok,
+    ).toBe(false);
+  });
+
+  it('moves step 84 rows once, keeps and marks the originals, and counts them once', () => {
+    const rows = [
+      sent(100, 'other'),
+      sent(96, 'basin-side'),
+      { ...sent(0, 'basin-side'), status: 'refused' },
+    ];
+    const { kept, moved } = moveRound(rows, 'basin-side');
+    expect(kept).toHaveLength(3);
+    expect(kept.map((row) => (row as { movedTo?: string }).movedTo)).toEqual([
+      undefined,
+      MOVED_TO,
+      undefined,
+    ]);
+    expect(moved).toEqual([{ ...sent(96, 'basin-side'), movedFrom: 'export-photoreal' }]);
+    expect(moveRound(kept, 'basin-side').moved).toEqual([]);
+    // Counted once for the day: the marked original is skipped, the copy counts.
+    expect(kept.filter(counted)).toHaveLength(1);
+    const day = (own: typeof rows, other: typeof rows, cost: number) =>
+      budgetCheck(own, { at, model: 'x', cost }, new Set(), { budget: Infinity, daily: DAILY }, other).ok;
+    // 96 × 1.7 = 163.2 and 100 × 1.7 = 170: 9,000 − 333.2 left, i.e. a cost up to 5,098 price-list.
+    expect(day(moved, kept, 5098)).toBe(true);
+    expect(day(moved, kept, 5099)).toBe(false);
   });
 });
 

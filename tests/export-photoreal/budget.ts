@@ -71,6 +71,11 @@ export const UNPRICED = new Set([
 export type LedgerRow = {
   at: string;
   model: string;
+  /**
+   * Set on a row copied to another trial's own ledger (item 11, 2026-12-04: "11번만 따로 세기"): the
+   * row stays here but is counted only there, for the trial total and the day's share alike.
+   */
+  movedTo?: string;
   /** The price-list estimate (or the tokens' price). */
   neurons?: number;
   /** × NEURON_CORRECTION, written since 2026-12-04. */
@@ -79,20 +84,25 @@ export type LedgerRow = {
 };
 /** UTC day of an ISO time (the free allowance resets at 00:00 UTC). */
 export const utcDay = (iso: string) => iso.slice(0, 10);
+/** A row that counts in this ledger: sent (not refused before sending) and not moved to another one. */
+export const counted = (row: LedgerRow) => row.status !== 'refused' && !row.movedTo;
 
 /**
  * Whether a call estimated at `cost` (price list) may go out: refused when the trial would pass 90% of
  * the budget, when this UTC day's calls would pass the daily share, or when an unpriced model already
  * made a call whose cost the account's analytics have not confirmed (`confirmed` holds those models).
  * Every amount is counted corrected (NEURON_CORRECTION): the call's cost and the ledger's rows.
+ * `otherRows` are the rows of the other ledgers on the same account (paths.mjs DAY_LEDGERS): they count
+ * towards the day's share only. A trial with its own ledger and no total budget passes `budget: Infinity`.
  */
 export function budgetCheck(
   rows: readonly LedgerRow[],
   call: { at: string; model: string; cost: number },
   confirmed: ReadonlySet<string> = new Set(),
   limits = { budget: BUDGET, daily: DAILY },
+  otherRows: readonly LedgerRow[] = [],
 ): { ok: true } | { ok: false; reason: string } {
-  const spent = rows.filter((row) => row.status !== 'refused');
+  const spent = rows.filter(counted);
   const cost = correctedNeurons(call.cost);
   const total = spent.reduce((sum, row) => sum + rowNeurons(row), 0);
   if (total + cost > limits.budget * BUDGET_SHARE)
@@ -100,7 +110,7 @@ export function budgetCheck(
       ok: false,
       reason: `trial total ${Math.round(total + cost)} (corrected ×${NEURON_CORRECTION}) > ${BUDGET_SHARE * 100}% of ${limits.budget}`,
     };
-  const today = spent
+  const today = [...spent, ...otherRows.filter(counted)]
     .filter((row) => utcDay(row.at) === utcDay(call.at))
     .reduce((sum, row) => sum + rowNeurons(row), 0);
   if (today + cost > limits.daily)

@@ -9,8 +9,11 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
+  BUDGET,
   budgetCheck,
   correctedNeurons,
+  counted,
+  DAILY,
   NEURON_CORRECTION,
   PRICES,
   rowNeurons,
@@ -18,16 +21,16 @@ import {
   UNPRICED,
   type LedgerRow,
 } from './budget';
-import { LEDGER, OUT } from './paths.mjs';
+import { DAY_LEDGERS, LEDGER, OUT } from './paths.mjs';
 
 export const WORKER_URL = process.env.EXPORT_PHOTOREAL_AI_URL ?? 'http://127.0.0.1:8805';
 export class StopRun extends Error {}
 const stoppedModels = new Map<string, string>();
 
 export type Row = LedgerRow & Record<string, unknown>;
-export function ledgerRows(): Row[] {
-  if (!existsSync(LEDGER as string)) return [];
-  return readFileSync(LEDGER as string, 'utf8')
+export function ledgerRows(file: string = LEDGER as string): Row[] {
+  if (!existsSync(file)) return [];
+  return readFileSync(file, 'utf8')
     .split('\n')
     .filter(Boolean)
     .map((line) => JSON.parse(line));
@@ -40,7 +43,7 @@ function confirmedModels(): Set<string> {
 /** The ledger's neurons so far, corrected (NEURON_CORRECTION; budget.ts rowNeurons). */
 export const spent = () =>
   ledgerRows()
-    .filter((row) => row.status !== 'refused')
+    .filter(counted)
     .reduce((sum, row) => sum + rowNeurons(row), 0);
 
 export type Call = {
@@ -53,12 +56,22 @@ export type Call = {
   estimate: number;
   /** Sizes only, for the ledger. */
   sizes?: Record<string, unknown>;
+  /**
+   * A trial's own ledger (one of paths.mjs DAY_LEDGERS, e.g. BASIN_SIDE_LEDGER) instead of this one:
+   * no trial total there (the instruction's call count is the limit), the day's share still summed
+   * over every ledger.
+   */
+  ledger?: string;
 };
-function write(row: Record<string, unknown>) {
-  mkdirSync(dirname(LEDGER as string), { recursive: true });
-  appendFileSync(LEDGER as string, JSON.stringify(row) + '\n');
+const ledgerOf = (call: Call) => call.ledger ?? (LEDGER as string);
+function write(call: Call, row: Record<string, unknown>) {
+  const file = ledgerOf(call);
+  mkdirSync(dirname(file), { recursive: true });
+  appendFileSync(file, JSON.stringify(row) + '\n');
 }
 function admit(call: Call) {
+  const own = ledgerOf(call);
+  if (!(DAY_LEDGERS as string[]).includes(own)) throw new Error(`${own}: not one of DAY_LEDGERS`);
   const at = new Date().toISOString();
   const base = {
     at,
@@ -71,9 +84,16 @@ function admit(call: Call) {
   };
   if (stoppedModels.has(call.model))
     throw new StopRun(`${call.model} stopped: ${stoppedModels.get(call.model)}`);
-  const check = budgetCheck(ledgerRows(), { at, model: call.model, cost: call.estimate }, confirmedModels());
+  const others = (DAY_LEDGERS as string[]).filter((file) => file !== own).flatMap((file) => ledgerRows(file));
+  const check = budgetCheck(
+    ledgerRows(own),
+    { at, model: call.model, cost: call.estimate },
+    confirmedModels(),
+    { budget: call.ledger ? Infinity : BUDGET, daily: DAILY },
+    others,
+  );
   if (!check.ok) {
-    write({
+    write(call, {
       ...base,
       status: 'refused',
       reason: check.reason,
@@ -96,7 +116,7 @@ function settle(
     tokens?: unknown;
   },
 ) {
-  write({
+  write(call, {
     ...base,
     status: outcome.error ? outcome.status || 'error' : outcome.status,
     neurons: Number(outcome.neurons.toFixed(2)),
