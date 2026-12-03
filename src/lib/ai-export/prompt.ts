@@ -295,14 +295,24 @@ export function addedObjectsSentence(placed: readonly FluxFixtureKind[]): { full
  * before them), then the ceiling when shown, the fixtures in the order given, the count summary and,
  * with fixtures, the sentence naming the objects not to add.
  */
-/** Trial options of the prompt (item 7); absent: the app as it is. */
+/** Options of the prompt (item 7); absent: the app's own. */
 export type FluxPromptTuning = {
   /**
    * Shorten the tile sentences (their compact form) before any fixture loses its place and size: a
-   * basin said without them was redrawn as another shape (docs/basin-photo-20261203.md).
+   * basin said without them was redrawn as another shape (docs/basin-photo-20261203.md). Absent: only
+   * in a scene with a photo basin standing on the floor (hasFloorPhotoBasin); every other scene's
+   * prompt is as before, to the letter.
    */
   detailFirst?: boolean;
 };
+
+/** A photo basin standing on the floor: scene.ts says it "floor-standing" (a standard model "pedestal"). */
+export function hasFloorPhotoBasin(scene: FluxScene): boolean {
+  return scene.fixtures.some(
+    (fixture) =>
+      fixture.kind === 'basin' && fixture.face === 'floor' && fixture.forms.includes('floor-standing'),
+  );
+}
 
 export function buildFluxPrompt(scene: FluxScene | undefined, tuning: FluxPromptTuning = {}): string {
   if (scene?.mode) return buildEmptyRoomPrompt(scene, scene.mode);
@@ -333,7 +343,7 @@ export function buildFluxPrompt(scene: FluxScene | undefined, tuning: FluxPrompt
   // fixtures, then only the tile colours. The summary with every count and the colours always stay.
   const all = scene.fixtures.length;
   const steps: Step[] = [];
-  if (tuning.detailFirst) {
+  if (tuning.detailFirst ?? hasFloorPhotoBasin(scene)) {
     steps.push([all, all, false]);
     for (let detailed = all; detailed >= 0; detailed--) steps.push([all, detailed, true]);
   } else for (let detailed = all; detailed >= 0; detailed--) steps.push([all, detailed, false]);

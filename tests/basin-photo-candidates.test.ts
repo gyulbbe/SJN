@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { BASIN_RESHAPE } from '../src/lib/ai-export/current-refine';
-import { buildFluxPrompt, FLUX_PROMPT_MAX_CHARS } from '../src/lib/ai-export/prompt';
+import { buildFluxPrompt, FLUX_PROMPT_MAX_CHARS, hasFloorPhotoBasin } from '../src/lib/ai-export/prompt';
 import { describeFixture } from '../src/lib/ai-export/scene';
 import type { FluxScene } from '../src/lib/ai-export/scene-contract';
 import type { FixtureInstance, MaterialVersion } from '../src/lib/types';
 
 /**
- * Backlog item 7, step 67 (docs/basin-photo-20261203.md): the trial options are off by default and
- * leave the app as it is. C1: a photo basin on the floor said "floor-standing", fixture detail kept
- * before the tile sentences. (C3, the basin rim cleared, lost its blind pairs 0 / 2 and was dropped.)
+ * Backlog item 7 (docs/basin-photo-20261203.md), the app since 2026-12-03: C1, a photo basin on the
+ * floor said "floor-standing" and, in such a scene only, fixture detail kept before the tile sentences;
+ * C2, a basin the model redrew goes back as the render. (C3, the basin rim cleared, lost its blind pairs
+ * 0 / 2 and was dropped.)
  */
 const fixture: FixtureInstance = {
   id: 'f',
@@ -61,12 +62,12 @@ const basin = {
 } as unknown as MaterialVersion;
 const box: [number, number, number, number] = [0.21, 0.59, 0.43, 0.91];
 
-describe('C1: the words of a photo basin on the floor (scene.ts, off by default)', () => {
-  it('says "pedestal" as the app does, and "floor-standing" only with the trial option', () => {
-    expect(describeFixture(fixture, basin, box)?.forms).toEqual(['pedestal']);
-    expect(describeFixture(fixture, basin, box, 0, {})?.forms).toEqual(['pedestal']);
-    expect(describeFixture(fixture, basin, box, 0, { photoFloorBasin: 'floor-standing' })?.forms).toEqual([
-      'floor-standing',
+describe('C1: the words of a photo basin on the floor (scene.ts, the app since item 7)', () => {
+  it('says "floor-standing" by default, "pedestal" only when asked (the app before)', () => {
+    expect(describeFixture(fixture, basin, box)?.forms).toEqual(['floor-standing']);
+    expect(describeFixture(fixture, basin, box, 0, {})?.forms).toEqual(['floor-standing']);
+    expect(describeFixture(fixture, basin, box, 0, { photoFloorBasin: 'pedestal' })?.forms).toEqual([
+      'pedestal',
     ]);
   });
 
@@ -83,15 +84,15 @@ describe('C1: the words of a photo basin on the floor (scene.ts, off by default)
         basinVariant: 'pedestal',
       },
     };
-    const option = { photoFloorBasin: 'floor-standing' as const };
-    expect(describeFixture(model, basin, box, 0, option)?.forms[0]).toBe('pedestal');
+    expect(describeFixture(model, basin, box)?.forms[0]).toBe('pedestal');
     const wall: FixtureInstance = { ...fixture, roomPlacement: { ...fixture.roomPlacement!, face: 'left' } };
-    expect(describeFixture(wall, basin, box, 0, option)?.forms).toEqual(['wall-hung']);
+    expect(describeFixture(wall, basin, box)?.forms).toEqual(['wall-hung']);
   });
 });
 
-describe('C1: fixture detail before the tile sentences (prompt.ts, off by default)', () => {
-  // The scene of z-white-0 (step 65): its prompt is at the length limit and the basin loses its place.
+describe('C1: fixture detail before the tile sentences (prompt.ts, only with a floor photo basin)', () => {
+  // The scene of z-white-0 (step 65) as saved then ("pedestal"): at the length limit, the basin loses
+  // its place. With the app's word since item 7 ("floor-standing") the scene has a floor photo basin.
   const scene: FluxScene = {
     version: 1,
     fixtures: [
@@ -139,18 +140,36 @@ describe('C1: fixture detail before the tile sentences (prompt.ts, off by defaul
     view: 'cutaway',
   } as FluxScene;
 
-  it('is the app as it is without the option', () => {
-    expect(buildFluxPrompt(scene, {})).toBe(buildFluxPrompt(scene));
+  const photo: FluxScene = {
+    ...scene,
+    fixtures: scene.fixtures.map((f) => (f.kind === 'basin' ? { ...f, forms: ['floor-standing'] } : f)),
+  };
+
+  it('leaves every scene without a floor photo basin as before, to the letter', () => {
+    // A standard pedestal model on the floor, a wall basin, toilets only: the old order of shortening.
+    const wall: FluxScene = {
+      ...scene,
+      fixtures: scene.fixtures.map((f) =>
+        f.kind === 'basin' ? { ...f, face: 'left', forms: ['wall-hung'] } : f,
+      ),
+    };
+    const toilets: FluxScene = { ...scene, fixtures: scene.fixtures.filter((f) => f.kind === 'toilet') };
+    for (const s of [scene, wall, toilets]) {
+      expect(hasFloorPhotoBasin(s)).toBe(false);
+      expect(buildFluxPrompt(s)).toBe(buildFluxPrompt(s, { detailFirst: false }));
+    }
     expect(buildFluxPrompt(scene)).toContain(
       '2. A white semi-gloss pedestal washbasin at the lower left of image 0.',
     );
   });
 
-  it("keeps every fixture's place and size with the option, within the limit", () => {
-    const text = buildFluxPrompt(scene, { detailFirst: true });
+  it("keeps every fixture's place and size with a floor photo basin, within the limit", () => {
+    expect(hasFloorPhotoBasin(photo)).toBe(true);
+    const text = buildFluxPrompt(photo);
+    expect(text).toBe(buildFluxPrompt(photo, { detailFirst: true }));
     expect(text.length).toBeLessThanOrEqual(FLUX_PROMPT_MAX_CHARS);
     expect(text).toMatch(
-      /2\. A white semi-gloss pedestal washbasin at the lower left of image 0 \(x 21–43%, y 59–91%\)/,
+      /2\. A white semi-gloss floor-standing washbasin at the lower left of image 0 \(x 21–43%, y 59–91%\)/,
     );
     expect(text).toContain('about 400 × 680 × 400 mm (W × H × D)');
     // The tile colours stay.
