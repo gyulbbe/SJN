@@ -2,6 +2,19 @@
 
 검증일: 2026-09-06. 작업 환경: Windows, Node.js 22.13.1, npm 10.9.2. 외부 서버 연결·배포 없이 `127.0.0.1:3000`의 로컬 모드를 검증했습니다. 사용자가 입력한 실제 Supabase 자격 증명은 없습니다.
 
+## 2026-12-04 — 시험 도구 정리 (16번)
+
+- 무엇:
+  - 시험 쪽: 제품 방향 브라우저 기대값(d637a0c), 밉맵 비교·저장 관찰 시험은 자료가 없으면 건너뜀, 코퍼스 SHA는 LF로, `vitest.config.ts` 로컬 D1 23파일 순서 실행, e2e flux-export 2곳 90초, fixture-outline 한 시험 15초
+  - 앱: 다운로드 진행률이 뒤로 가지 않게(`export-progress.ts`)
+  - 시험 도구: 뉴런 추정 ×1.7(`budget.ts` `NEURON_CORRECTION`)
+- 확인:
+  - 플래그 없는 `npx vitest run` 304파일, 로컬 D1 23/23 통과(전에는 15파일·25개 실패), reconstruction 실패 6 → 0
+  - 제품 방향 브라우저 실패 5 → 0
+  - room-viewer:867 고치기 전 2/3 실패 → 고친 뒤 3/3 통과, room-viewer + flux-export 17/17(1 건너뜀은 원래)
+  - 단위 export-progress 4, export-photoreal 23
+- 결과: [시험 도구](test-tools-20261203.md).
+
 ## 2026-12-03 — 세면대를 다른 모양으로 그린 AI 답 (7번)
 
 - 무엇:
