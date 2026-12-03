@@ -202,7 +202,7 @@ export async function renderModelGuides(
   if (look) glazed(model, look.ceramic);
   else matteGrey(model);
   const scene = new Scene();
-  scene.add(model, new AmbientLight('#ffffff', look ? 0.35 : 1.6));
+  scene.add(model, new AmbientLight('#ffffff', look ? 0 : 1.6));
   let renderer: WebGLRenderer | undefined;
   let pmrem: PMREMGenerator | undefined;
   try {
@@ -214,6 +214,7 @@ export async function renderModelGuides(
     if (look) {
       pmrem = new PMREMGenerator(renderer);
       scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      scene.environmentIntensity = 0.85;
     }
     const guides: { direction: ProductDirection; blob: Blob; width: number; height: number }[] = [];
     for (const direction of directions) {
@@ -232,7 +233,7 @@ export async function renderModelGuides(
       camera.position.copy(centre.clone().add(along(view.toCamera, 20000)));
       camera.up.set(...view.up);
       camera.lookAt(centre);
-      const key = new DirectionalLight('#ffffff', look ? 1.2 : 2.3);
+      const key = new DirectionalLight('#ffffff', look ? 1.8 : 2.3);
       key.position.copy(
         along(view.right, -0.45)
           .add(along(view.up, 0.75))
