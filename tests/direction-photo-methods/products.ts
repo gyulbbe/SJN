@@ -32,7 +32,7 @@ export type Product = {
   /** The app's spec without the direction, with the closest form the app has. */
   spec: Omit<DirectionPhotoSpec, 'direction'>;
   b2?: B2Shape;
-  /** The input photos (paths from the main checkout's test-results), the first the main one. */
+  /** The input photos (paths from the running checkout's test-results), the first the main one. */
   photos: string[];
   /** The photos go through the screen's background removal (BiRefNet), as the app does for every photo. */
   cutout: boolean;

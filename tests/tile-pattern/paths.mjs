@@ -1,5 +1,5 @@
 // Where the tile-pattern trial (docs/tile-pattern-trials-20261115.md) reads and writes. It makes no AI
-// call: it reads the results of two earlier trials (git-ignored, in the main checkout's test-results)
+// call: it reads the results of two earlier trials (git-ignored, in the running checkout's test-results)
 // and writes its own pictures and reviews next to them.
 import { join } from 'node:path';
 import { ROOT } from '../export-photoreal/paths.mjs';

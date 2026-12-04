@@ -1,4 +1,4 @@
-// Where the "고칠 점" trial (docs/direction-photo-feedback-20261107.md) reads and writes: the main checkout's
+// Where the "고칠 점" trial (docs/direction-photo-feedback-20261107.md) reads and writes: the running checkout's
 // test-results (git-ignored), next to the sanitary-ware trial whose answers it sends back.
 import { join } from 'node:path';
 import { INPUTS } from '../direction-photo-methods/paths.mjs';

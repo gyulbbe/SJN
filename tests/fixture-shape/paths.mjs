@@ -1,4 +1,4 @@
-// Where the fixture-shape trial (docs/fixture-shape-20261120.md) writes: the main checkout's
+// Where the fixture-shape trial (docs/fixture-shape-20261120.md) writes: the running checkout's
 // test-results (git-ignored). It reads the fixture-glare, fixture-material and fixture-haze pictures.
 import { join } from 'node:path';
 import { ROOT } from '../export-photoreal/paths.mjs';

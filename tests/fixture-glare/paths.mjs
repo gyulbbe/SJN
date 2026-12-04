@@ -1,4 +1,4 @@
-// Where the fixture-glare trial (docs/fixture-glare-20261119.md) writes: the main checkout's
+// Where the fixture-glare trial (docs/fixture-glare-20261119.md) writes: the running checkout's
 // test-results (git-ignored). It reads the fixture-material, fixture-shadows and fixture-streaks pictures.
 import { join } from 'node:path';
 import { ROOT } from '../export-photoreal/paths.mjs';

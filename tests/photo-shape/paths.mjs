@@ -1,4 +1,4 @@
-// Where the photo-shape trial (docs/photo-shape-20261121.md) writes: the main checkout's test-results
+// Where the photo-shape trial (docs/photo-shape-20261121.md) writes: the running checkout's test-results
 // (git-ignored). Its review pictures go beside the fixture-glare ones (one review screen).
 import { join } from 'node:path';
 import { ROOT } from '../export-photoreal/paths.mjs';

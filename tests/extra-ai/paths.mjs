@@ -1,4 +1,4 @@
-// Where the added-objects trial (docs/extra-ai-trials-20261114.md) reads and writes: the main checkout's
+// Where the added-objects trial (docs/extra-ai-trials-20261114.md) reads and writes: the running checkout's
 // test-results (git-ignored), so results outlive a worktree. The catalogue snapshot is read only.
 import { join } from 'node:path';
 import { ROOT, SNAPSHOT } from '../export-photoreal/paths.mjs';

@@ -1,5 +1,5 @@
-// Where the basin side-photo trial (docs/basin-side-20261204.md) writes: the checkout's test-results
-// (git-ignored; DIRECTION_METHODS_ROOT=C:/dev/SJN-dev for this worktree). It reads the sanitary-ware
+// Where the basin side-photo trial (docs/basin-side-20261204.md) writes: the running checkout's test-results
+// (git-ignored; DIRECTION_METHODS_ROOT overrides it). It reads the sanitary-ware
 // trial's prep (tests/sanitary-guides/paths.mjs PREP), drawn again on 2026-12-04.
 import { join } from 'node:path';
 import { INPUTS } from '../direction-photo-methods/paths.mjs';

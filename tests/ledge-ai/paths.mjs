@@ -1,4 +1,4 @@
-// Where the ledge AI trial (docs/ledge-ai-trials-20261111.md) reads and writes: the main checkout's
+// Where the ledge AI trial (docs/ledge-ai-trials-20261111.md) reads and writes: the running checkout's
 // test-results (git-ignored), so results outlive a worktree. The catalogue snapshot is read only.
 import { join } from 'node:path';
 import { ROOT, SNAPSHOT } from '../export-photoreal/paths.mjs';

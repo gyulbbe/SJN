@@ -1,18 +1,10 @@
 // Where the direction-photo methods trial reads and writes (docs/direction-photo-methods-results-20261105.md).
-// Results live in the main checkout's test-results (git-ignored) so they outlive a worktree; the earlier
-// trials' data there is read only. DIRECTION_METHODS_ROOT overrides the main checkout.
-import { execFileSync } from 'node:child_process';
-import { dirname, join, resolve } from 'node:path';
+// Results live in the running checkout's test-results (git-ignored); the earlier trials' data there is
+// read only. DIRECTION_METHODS_ROOT overrides it (tests/checkout-root.mjs).
+import { join } from 'node:path';
+import { toolRoot } from '../checkout-root.mjs';
 
-function mainCheckout() {
-  if (process.env.DIRECTION_METHODS_ROOT) return resolve(process.env.DIRECTION_METHODS_ROOT);
-  const common = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], {
-    encoding: 'utf8',
-  }).trim();
-  return dirname(common);
-}
-
-export const ROOT = mainCheckout();
+export const ROOT = toolRoot('DIRECTION_METHODS_ROOT');
 /** The earlier runs' data, read only. */
 export const INPUTS = join(ROOT, 'test-results');
 /** This trial's results. */

@@ -1,4 +1,4 @@
-// Where the photo-product trial (docs/photo-products-20261115.md) writes: the main checkout's
+// Where the photo-product trial (docs/photo-products-20261115.md) writes: the running checkout's
 // test-results (git-ignored).
 import { join } from 'node:path';
 import { ROOT } from '../export-photoreal/paths.mjs';

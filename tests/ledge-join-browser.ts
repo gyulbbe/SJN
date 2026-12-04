@@ -6,7 +6,7 @@
  * joined ledges drawn exactly as before.
  *
  * node tests/run-browser-test.mjs tests/ledge-join-browser.ts [--label before|after] [--render-only] [--gpu]
- * Output: <main checkout>/test-results/ledge-join/<label>/ (`before` also keeps the unchanged scenes'
+ * Output: <running checkout>/test-results/ledge-join/<label>/ (`before` also keeps the unchanged scenes'
  * pictures, which a later run compares byte for byte).
  */
 import { chromium } from '@playwright/test';

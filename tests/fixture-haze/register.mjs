@@ -5,7 +5,7 @@
 // "그대로 등록 가능" (B15 front/left, B13 side) and the catalogue's own Z65L photos; 오른쪽 is 왼쪽 turned
 // over, as the app makes it for a product that is the same on both sides.
 //
-// Signs in with the local test account (the main checkout's test-results/e2e-flow, never printed); the
+// Signs in with the local test account (the running checkout's test-results/e2e-flow, never printed); the
 // signed-in state is kept in the trial's folder only.
 //
 // The fixture-streaks trial (docs/fixture-streaks-20261117.md) adds two LAUCHE bathtubs (`louise`, `marta`)

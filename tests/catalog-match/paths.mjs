@@ -1,18 +1,10 @@
 // Where the catalog-match trial reads and writes (docs/catalog-match-trials-20261102.md). Results and
-// downloaded models live in the main checkout, so they outlive a worktree; both are git-ignored.
-// CATALOG_MATCH_ROOT overrides the main checkout.
-import { execFileSync } from 'node:child_process';
-import { dirname, join, resolve } from 'node:path';
+// downloaded models live in the running checkout's test-results and tmp (git-ignored);
+// CATALOG_MATCH_ROOT overrides it (tests/checkout-root.mjs).
+import { join } from 'node:path';
+import { toolRoot } from '../checkout-root.mjs';
 
-function mainCheckout() {
-  if (process.env.CATALOG_MATCH_ROOT) return resolve(process.env.CATALOG_MATCH_ROOT);
-  const common = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], {
-    encoding: 'utf8',
-  }).trim();
-  return dirname(common);
-}
-
-export const ROOT = mainCheckout();
+export const ROOT = toolRoot('CATALOG_MATCH_ROOT');
 /** The earlier runs' data, read only. */
 export const INPUTS = join(ROOT, 'test-results');
 /** This trial's results. */

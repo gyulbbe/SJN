@@ -20,7 +20,7 @@ import {
 import { createServer } from 'node:http';
 import path, { join } from 'node:path';
 import sharp from 'sharp';
-// THIS checkout only (git top level), never the main checkout: results, photos, account and model.
+// THIS checkout only (git top level), never the running checkout: results, photos, account and model.
 import { ROOT } from '../side-tile-ai/paths.mjs';
 const MODELS = join(ROOT, 'tmp', 'background-model');
 

@@ -1,4 +1,4 @@
-// Where the fixture-material trial (docs/fixture-material-20261118.md) writes: the main checkout's
+// Where the fixture-material trial (docs/fixture-material-20261118.md) writes: the running checkout's
 // test-results (git-ignored). It reads the fixture-shadows and fixture-streaks pictures.
 import { join } from 'node:path';
 import { ROOT } from '../export-photoreal/paths.mjs';

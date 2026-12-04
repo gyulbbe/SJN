@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# Kept as the record of the 2026-11-07 run: it ran from another worktree and read C:/dev/SJN, and the
+# second account is no longer used. It stops (tests/checkout-root.mjs, 2026-12-04).
+echo "$0: 2026-11-07 기록용 스크립트라 실행하지 않아요(다른 작업 폴더·C:\dev\SJN·두 번째 계정을 씀)." >&2
+exit 1
 # The Cloudflare check of 2026-11-07 (docs/direction-photo-feedback-20261107.md), the user's second account
 # (CF_ACCOUNT=second, the main checkout's git-ignored .env.cf-second): 14 calls, estimate 1,548.
 # - "고칠 점" way A on four failed answers: the words (quick fix for B1·B15, Korean for B6·B12) and the
