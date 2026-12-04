@@ -1,5 +1,5 @@
 /**
- * Step 90, before the two Cloudflare calls (docs/basin-side-20261204.md 6절): what the material form
+ * Step 90 (and 91: 07's "고칠 점", the earlier answer at the guide's size as previous.png), before the Cloudflare calls (docs/basin-side-20261204.md 6절): what the material form
  * would send for the two held-out places 01 (B1 84449, black vessel, 왼쪽) and 15 (B19 42071, long
  * pedestal, 뒤) with the class's guide shape picked: the app's guide (renderDirectionGuides with the
  * shape, at the product's size) and the colour the form reads from the registered photo's cut-out
@@ -15,18 +15,30 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import sharp from 'sharp';
 import { basinRequestForm, type BasinGuideShape } from '../../src/lib/direction-photo/basin-shape-names';
-import { directionPhotoSpecSchema } from '../../src/lib/direction-photo/contract';
+import {
+  directionPhotoFeedbackSchema,
+  directionPhotoSpecSchema,
+  tidyFeedbackText,
+  type DirectionPhotoFeedback,
+} from '../../src/lib/direction-photo/contract';
 import { CLASSES } from '../sanitary-guides/classes';
 import { PREP } from '../sanitary-guides/paths.mjs';
 import type { Manifest } from '../sanitary-guides/prepare';
 import { KOREAN_VIEW } from '../sanitary-guides/prompts';
-import { OUT } from './paths.mjs';
+import { OUT, RUNS } from './paths.mjs';
 
 export const APP_N1 = path.join(OUT, 'app-n1');
-export const PLACES = [
+export const PLACES: {
+  place: string;
+  id: string;
+  view: 'left' | 'back';
+  /** Step 91: a real "고칠 점" of the held-out stage's N1 answer (seed 1001), the person's words only. */
+  fix?: string;
+}[] = [
   { place: '01', id: 'B1', view: 'left' },
   { place: '15', id: 'B19', view: 'back' },
-] as const;
+  { place: '07', id: 'B7', view: 'left', fix: '볼 안쪽의 둥근 구멍은 빼고 아래 금속 봉은 그대로' },
+];
 
 const manifest = JSON.parse(readFileSync(path.join(PREP, 'manifest.json'), 'utf8')) as Manifest;
 const bundle = await build({
@@ -59,6 +71,7 @@ try {
   type App = {
     drawApp: (i: unknown, d: unknown) => Promise<{ direction: string; png: string }[]>;
     colourOf: (png: string) => Promise<string | undefined>;
+    previousOf: (png: string, width: number, height: number) => Promise<string>;
   };
   for (const p of PLACES) {
     const c = CLASSES.find((k) => k.id === p.id)!;
@@ -102,9 +115,24 @@ try {
     const dir = path.join(APP_N1, p.place);
     mkdirSync(dir, { recursive: true });
     writeFileSync(path.join(dir, 'guide.png'), guidePng);
+    let feedback: DirectionPhotoFeedback | undefined;
+    if (p.fix) {
+      // The candidate to change: the held-out stage's N1 answer, at the guide's size as the form sends it.
+      const earlier = path.join(RUNS, 'cf', p.id, 'other', 'N1', `${p.view}-1001.png`);
+      const meta = await sharp(guidePng).metadata();
+      const previous = await page.evaluate(
+        async ({ png, width, height }) => {
+          const url = '/app.js';
+          return ((await import(url)) as App).previousOf(png, width, height);
+        },
+        { png: readFileSync(earlier).toString('base64'), width: meta.width!, height: meta.height! },
+      );
+      writeFileSync(path.join(dir, 'previous.png'), Buffer.from(previous, 'base64'));
+      feedback = directionPhotoFeedbackSchema.parse({ fixes: [], text: tidyFeedbackText(p.fix) });
+    }
     writeFileSync(
       path.join(dir, 'input.json'),
-      JSON.stringify({ ...p, product: product.cd, seed: 1001, spec }, null, 1),
+      JSON.stringify({ ...p, product: product.cd, seed: 1001, spec, ...(feedback && { feedback }) }, null, 1),
     );
     console.log(`${p.place} ${p.id} ${p.view}: guide = trial G, colour ${colour}`);
   }

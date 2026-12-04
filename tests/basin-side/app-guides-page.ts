@@ -15,3 +15,10 @@ export async function colourOf(png: string) {
   const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
   return cutoutColour(new Blob([bytes], { type: 'image/png' }));
 }
+/** An earlier candidate at its guide's size, as the material form sends it with a "고칠 점". */
+export async function previousOf(png: string, width: number, height: number) {
+  const { shrinkToGuide } = await import('../../src/lib/direction-photo/client');
+  const { encode } = await import('../sanitary-guides/browser');
+  const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
+  return encode(await shrinkToGuide(new Blob([bytes], { type: 'image/png' }), width, height));
+}
