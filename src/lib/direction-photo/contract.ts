@@ -9,6 +9,8 @@ import {
   TOILET_SKIRTS,
   toiletIssues,
 } from './categories/toilet';
+import { BASIN_COLOURS } from './categories/basin';
+import { BASIN_GUIDE_SHAPES } from './basin-shape-names';
 
 /**
  * What a direction photo is made of, shared by the guide (guide-render.ts), the prompt (prompt.ts),
@@ -163,6 +165,10 @@ export const directionPhotoSpecSchema = z
     skirt: z.enum(TOILET_SKIRTS).optional(),
     bodyColor: z.enum(TOILET_BODY_COLORS).optional(),
     seatColor: z.enum(TOILET_SEAT_COLORS).optional(),
+    // A basin's side or back from a guide shape (N1, categories/basin.ts): the shape and the colour
+    // said in words, and no photo with it.
+    shape: z.enum(BASIN_GUIDE_SHAPES).optional(),
+    colour: z.enum(BASIN_COLOURS).optional(),
   })
   .superRefine((spec, context) => {
     if (!(DIRECTION_PHOTO_FORMS[spec.category] as readonly string[]).includes(spec.form))
@@ -180,6 +186,12 @@ export const directionPhotoSpecSchema = z
       });
     if (spec.category !== 'toilet' && (spec.skirt || spec.bodyColor || spec.seatColor))
       context.addIssue({ code: 'custom', message: '아래 모양과 색은 변기에만 정해요.', path: ['category'] });
+    if ((spec.shape || spec.colour) && !photoFree(spec))
+      context.addIssue({
+        code: 'custom',
+        message: '세면대 옆·뒤의 가이드 모양과 색은 함께, 찍은 각도 없이 보내요.',
+        path: ['shape'],
+      });
     if (spec.category === 'toilet')
       for (const issue of toiletIssues({ ...spec, wall: !standsOnFloor(spec.installation) }))
         context.addIssue({ code: 'custom', message: issue.message, path: [issue.path] });
@@ -192,4 +204,19 @@ export const directionPhotoSpecSchema = z
       });
   });
 export type DirectionPhotoSpec = z.infer<typeof directionPhotoSpecSchema>;
+/**
+ * A request with no product photo: a basin's side or back from a guide shape, its colour in words
+ * (N1, docs/basin-side-20261204.md; categories/basin.ts). Everything else sends one to three photos.
+ */
+export function photoFree(
+  spec: Pick<DirectionPhotoSpec, 'category' | 'direction' | 'shape' | 'colour' | 'photoAngles'>,
+): boolean {
+  return (
+    spec.category === 'basin' &&
+    spec.direction !== 'front' &&
+    !!spec.shape &&
+    !!spec.colour &&
+    !spec.photoAngles
+  );
+}
 export const DIRECTION_PHOTO_MAX_SPEC_BYTES = 1024;

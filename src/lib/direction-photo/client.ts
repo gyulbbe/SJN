@@ -1,5 +1,6 @@
 import { readFluxAnswer } from '../ai-export/client';
 import type { DirectionPhotoFeedback, DirectionPhotoSpec } from './contract';
+import { colourWords, medianOpaqueColour, type BasinColour } from './categories/basin';
 
 /**
  * One direction photo from the server (POST /api/materials/direction-photo): the guide, the real
@@ -75,6 +76,16 @@ const png = (canvas: HTMLCanvasElement) =>
       'image/png',
     ),
   );
+
+/**
+ * The product's colour in words from its cut-out (BiRefNet's PNG, before it is put on white): the
+ * median of its opaque pixels (categories/basin.ts). None when nothing is opaque.
+ */
+export async function cutoutColour(cutout: Blob): Promise<BasinColour | undefined> {
+  const { image } = await drawn(cutout);
+  const median = medianOpaqueColour(image.data);
+  return median && colourWords(median);
+}
 
 /**
  * A candidate at its guide's size, on white, as the earlier picture of a "고칠 점" request: the answer

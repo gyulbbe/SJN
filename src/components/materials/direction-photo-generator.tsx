@@ -54,7 +54,14 @@ import {
   type ToiletSkirt,
 } from '@/lib/direction-photo/categories/toilet';
 import { guideOverlap, overlapOrder } from '@/lib/direction-photo/candidate-order';
-import { mirrorPng, readAlpha, requestDirectionPhoto, shrinkToGuide } from '@/lib/direction-photo/client';
+import {
+  cutoutColour,
+  mirrorPng,
+  readAlpha,
+  requestDirectionPhoto,
+  shrinkToGuide,
+} from '@/lib/direction-photo/client';
+import { BASIN_COLOUR_LABEL, type BasinColour } from '@/lib/direction-photo/categories/basin';
 import {
   anchorFromAlpha,
   DIRECTION_PHOTO_CANDIDATES,
@@ -106,6 +113,11 @@ type Reference = {
   angle: DirectionPhotoPhotoAngle;
   /** The photo without its background, on white, within the model's input size. */
   onWhite?: Blob;
+  /**
+   * The product's colour in words, from its cut-out (a basin's side or back from a guide shape says
+   * it instead of sending the photo, categories/basin.ts).
+   */
+  colour?: BasinColour;
   url?: string;
   error?: string;
 };
@@ -372,12 +384,14 @@ export function DirectionPhotoGenerator({
       const id = crypto.randomUUID();
       setRefs((current) => [...current, { id, file, status: 'removing', angle: 'unknown' }]);
       void cutout(file)
-        .then(prepareReferenceImage)
-        .then((onWhite) => {
+        .then(async (cut) => ({ colour: await cutoutColour(cut), onWhite: await prepareReferenceImage(cut) }))
+        .then(({ colour, onWhite }) => {
           if (!alive.current) return;
           const url = keep(onWhite);
           setRefs((current) =>
-            current.map((ref) => (ref.id === id ? { ...ref, status: 'ready', onWhite, url } : ref)),
+            current.map((ref) =>
+              ref.id === id ? { ...ref, status: 'ready', onWhite, url, ...(colour && { colour }) } : ref,
+            ),
           );
         })
         .catch((error: unknown) => {
@@ -406,11 +420,25 @@ export function DirectionPhotoGenerator({
   /** A toilet's sides: their candidates come in order of how closely they follow the guide. */
   const ordersCandidates = (direction: ProductDirection) =>
     kind === 'toilet' && (TOILET_ORDERED_VIEWS as readonly string[]).includes(directionPhotoView(direction));
+  /**
+   * A basin's side or back from a guide shape (N1, item 11): the guide alone goes, with the colour
+   * of the first photo said in words (categories/basin.ts); the front, and every other product,
+   * still send the photos.
+   */
+  const photoFreeView = (direction: ProductDirection) =>
+    kind === 'basin' && !!guideShape && direction !== '정면';
+  const colour = ready.find((ref) => ref.colour)?.colour;
   const estimate = guides
-    ? runEstimate(
-        plan.made.map((direction) => guideOf(direction)!),
-        Math.max(1, ready.length),
-      )
+    ? [
+        runEstimate(
+          plan.made.filter((direction) => !photoFreeView(direction)).map((direction) => guideOf(direction)!),
+          Math.max(1, ready.length),
+        ),
+        runEstimate(
+          plan.made.filter(photoFreeView).map((direction) => guideOf(direction)!),
+          0,
+        ),
+      ].reduce((sum, part) => ({ calls: sum.calls + part.calls, neurons: sum.neurons + part.neurons }))
     : undefined;
   /** The guides shown are the ones for what is picked now (not still being drawn again). */
   const guidesCurrent = !!guides && guidesFor === guideInput;
@@ -424,6 +452,10 @@ export function DirectionPhotoGenerator({
    */
   const make = async (directions: readonly ProductDirection[], fixing?: Fixing) => {
     if (!kind || !guidesCurrent || !ready.length) return;
+    if (!colour && directions.some(photoFreeView)) {
+      setNotice('참고 사진에서 제품 색을 찾지 못했어요. 제품이 잘 보이는 사진을 올려 주세요.');
+      return;
+    }
     const abort = new AbortController();
     controller.current = abort;
     const jobs = directionJobs(directions, DIRECTION_PHOTO_CANDIDATES, randomSeed);
@@ -443,6 +475,7 @@ export function DirectionPhotoGenerator({
         signal: abort.signal,
         onProgress: (done, total) => alive.current && setRunning({ done, total }),
         request: (job: DirectionJob, signal) => {
+          const free = photoFreeView(job.direction);
           const spec: DirectionPhotoSpec = {
             category: kind,
             form: shape,
@@ -450,14 +483,15 @@ export function DirectionPhotoGenerator({
             direction: directionPhotoView(job.direction),
             installation,
             sizeMm,
-            ...(photoAngles && { photoAngles }),
+            ...(photoAngles && !free && { photoAngles }),
             ...(skirt && { skirt }),
             ...(bodyColor && { bodyColor }),
             ...(seatColor && { seatColor }),
+            ...(free && { shape: guideShape, colour }),
           };
           return requestDirectionPhoto({
             guide: guideOf(job.direction)!.blob,
-            refs: photos,
+            refs: free ? [] : photos,
             seed: job.seed,
             spec,
             signal,
@@ -546,13 +580,22 @@ export function DirectionPhotoGenerator({
   const fixEstimate = (direction: ProductDirection) => {
     const guide = guideOf(direction);
     return guide
-      ? runEstimate([guide], Math.min(DIRECTION_PHOTO_MAX_REFS_WITH_FEEDBACK, Math.max(1, ready.length)) + 1)
+      ? runEstimate(
+          [guide],
+          photoFreeView(direction)
+            ? 1
+            : Math.min(DIRECTION_PHOTO_MAX_REFS_WITH_FEEDBACK, Math.max(1, ready.length)) + 1,
+        )
       : undefined;
   };
   const fixNote = (direction: ProductDirection) => {
     const estimate = fixEstimate(direction);
     const photos = Math.min(DIRECTION_PHOTO_MAX_REFS_WITH_FEEDBACK, ready.length);
-    return `고른 후보와 참고 사진 앞 ${photos}장을 함께 보내요(AI가 한 번에 받는 그림은 4장까지예요). 고친 후보 ${DIRECTION_PHOTO_CANDIDATES}장은 원래 후보 뒤에 붙어요${
+    return `${
+      photoFreeView(direction)
+        ? '고른 후보를 함께 보내요(이 방향은 참고 사진 대신 색을 글로 보내요)'
+        : `고른 후보와 참고 사진 앞 ${photos}장을 함께 보내요(AI가 한 번에 받는 그림은 4장까지예요)`
+    }. 고친 후보 ${DIRECTION_PHOTO_CANDIDATES}장은 원래 후보 뒤에 붙어요${
       estimate ? ` · AI 요청 ${estimate.calls}회 · 약 ${estimate.neurons.toLocaleString('ko-KR')}뉴런` : ''
     }`;
   };
@@ -727,6 +770,14 @@ export function DirectionPhotoGenerator({
         <p className={styles.note}>
           흰색이 아닌 변기(검정 몸통, 색 있는 시트 등)는 색을 골라 주세요. 사진만으로는 흰색으로 바뀌어 나오기
           쉬워요. 고르면 그 색을 AI에 알려요(사진대로면 알리지 않아요).
+        </p>
+      )}
+      {kind === 'basin' && guideShape && (
+        <p className={styles.note} data-testid="ai-basin-guide-note">
+          세면대 모양을 고르면 옆·뒤는 참고 사진을 AI에 보내지 않고 가이드와 첫 참고 사진에서 읽은 색만 글로
+          보내요(시험에서 사진을 보내면 사진의 각도를 따라 그리기 쉬웠어요). 정면은 지금처럼 사진을 함께
+          보내요.
+          {colour && ` 읽은 색: ${BASIN_COLOUR_LABEL(colour)}.`}
         </p>
       )}
       {refs.length > 0 && anglesTold && (

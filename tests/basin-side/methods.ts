@@ -15,6 +15,7 @@
  * Every change is found exactly once in the text (`once`) or the prompt is not made.
  */
 import { photoAngleSentence } from '../../src/lib/direction-photo/prompt';
+import { basinMaterialSentence, type BasinColour } from '../../src/lib/direction-photo/categories/basin';
 import type { DirectionPhotoView } from '../../src/lib/direction-photo/contract';
 import { once } from '../direction-photo-methods/methods';
 import type { SanitaryClass } from '../sanitary-guides/classes';
@@ -30,44 +31,12 @@ export const SWATCH_SENTENCE =
   "Image 1 is a close-up of the real product's surface cut from its photo: use it only for the material, colour and finish; it shows no shape and no angle.";
 const STUDIO = 'Turn image 0 into a photorealistic studio product photograph of that real washbasin:';
 
-type Rgb = [number, number, number];
 /**
- * A colour as words, from the product's median sRGB (0–255): neutral by lightness, else a hue name.
- * Light warm near-neutrals are "ivory" (the site's beige basins).
+ * The colour as words and N1's sentence: the app's since 2026-12-04 (step 90 moved them there,
+ * src/lib/direction-photo/categories/basin.ts), so the trial and the app say the same.
  */
-export function colourWords([r, g, b]: Rgb): string {
-  const max = Math.max(r, g, b),
-    min = Math.min(r, g, b);
-  const light = (max + min) / 2 / 255,
-    chroma = (max - min) / 255;
-  if (chroma < 0.06)
-    return light >= 0.7 ? 'white' : light >= 0.5 ? 'light grey' : light >= 0.25 ? 'grey' : 'black';
-  const d = max - min;
-  const sector = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
-  const hue = sector * 60;
-  if (light >= 0.7 && chroma < 0.16 && hue < 70) return 'ivory';
-  const name =
-    hue < 15 || hue >= 345
-      ? 'red'
-      : hue < 45
-        ? 'orange-brown'
-        : hue < 70
-          ? 'beige'
-          : hue < 160
-            ? 'green'
-            : hue < 200
-              ? 'teal'
-              : hue < 260
-                ? 'blue'
-                : hue < 300
-                  ? 'purple'
-                  : 'pink';
-  return `${light >= 0.65 ? 'light ' : light < 0.35 ? 'dark ' : ''}${name}`;
-}
-
-/** N1's sentence: what the photo would have given, in words. */
-export const materialSentence = (colour: string) =>
-  `The washbasin is glazed ${colour} ceramic with a smooth glossy finish, like a new sanitary-ware product.`;
+export { colourWords } from '../../src/lib/direction-photo/categories/basin';
+export const materialSentence = basinMaterialSentence;
 
 const photoSentencesOut = (text: string, c: SanitaryClass, view: DirectionPhotoView) =>
   once(once(text, `${PHOTO_SENTENCE} `, ''), `${photoAngleSentence([PHOTO_FROM[c.id]], view)} `, '');
@@ -78,7 +47,7 @@ export function basinPrompt(
   view: DirectionPhotoView,
   method: Exclude<Method, 'N3'>,
   sizeMm: [number, number, number],
-  colour: string,
+  colour: BasinColour,
 ): string {
   if (c.category !== 'basin' || view === 'front') throw new Error(`${c.id} ${view}: a basin's side or back`);
   if (method === 'C0G2' || method === 'G2') return promptFor(c, view, method, sizeMm);

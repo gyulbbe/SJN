@@ -67,7 +67,7 @@ async function installCutoutDouble(page: Page) {
   });
 }
 
-type Sent = { spec: Record<string, unknown>; guideHash: string };
+type Sent = { keys: string[]; refs: number; spec: Record<string, unknown>; guideHash: string };
 /** The model double: the guide back, twice as large (what it was asked is kept). */
 async function mockModel(page: Page, sent: Sent[]) {
   await page.route('**/api/materials/direction-photo', async (route) => {
@@ -77,6 +77,8 @@ async function mockModel(page: Page, sent: Sent[]) {
     }).formData();
     const guide = Buffer.from(await (form.get('guide') as Blob).arrayBuffer());
     sent.push({
+      keys: [...new Set(form.keys())],
+      refs: form.getAll('refs').length,
       spec: JSON.parse(String(form.get('spec'))),
       guideHash: createHash('sha256').update(guide).digest('hex'),
     });
@@ -92,9 +94,11 @@ async function mockModel(page: Page, sent: Sent[]) {
   });
 }
 
-/** The 정면 guide shown, hashed (sha256 of its PNG bytes), once it is drawn. */
-async function frontGuide(generator: Locator) {
-  const image = generator.getByTestId('ai-guides').getByRole('img', { name: '정면 가이드', exact: true });
+/** A direction's guide shown (정면 when not said), hashed (sha256 of its PNG bytes), once it is drawn. */
+async function frontGuide(generator: Locator, direction = '정면') {
+  const image = generator
+    .getByTestId('ai-guides')
+    .getByRole('img', { name: `${direction} 가이드`, exact: true });
   await expect(image).toBeVisible({ timeout: 30000 });
   const bytes = await image.evaluate(async (node) => {
     const blob = await (await fetch((node as HTMLImageElement).src)).blob();
@@ -200,24 +204,72 @@ test('세면대 가이드 모양을 고르면 저장되고, 다시 열면 그 �
   expect(await settledFrontGuide(generator)).toBe(made.shaped);
   await generator.screenshot({ path: info.outputPath('reopened-shape.png') });
 
-  // Its requests carry that guide and name the standard form nearest to it (the N1 request is next).
-  await generator.getByLabel('+ 참고 사진 올리기(1~3장)', { exact: true }).setInputFiles({
-    name: 'ref.png',
-    mimeType: 'image/png',
-    buffer: await sharp({ create: { width: 64, height: 48, channels: 3, background: '#c8c8c8' } })
+  // Its requests (item 11 N1, step 90): the front as before, with the photo and its angle; the side
+  // with the guide alone, the shape and the photo's colour in words. Two candidates each: 4 calls.
+  const photo = async (background: string) =>
+    sharp({ create: { width: 64, height: 48, channels: 3, background } })
       .extend({ top: 8, bottom: 8, left: 8, right: 8, background: '#ffffff' })
       .png()
-      .toBuffer(),
-  });
+      .toBuffer();
+  await generator
+    .getByLabel('+ 참고 사진 올리기(1~3장)', { exact: true })
+    .setInputFiles({ name: 'ref.png', mimeType: 'image/png', buffer: await photo('#2a2a2e') });
   await expect(generator.getByRole('img', { name: '참고 사진 1(배경 지움)', exact: true })).toBeVisible();
+  await expect(generator.getByTestId('ai-basin-guide-note')).toContainText('읽은 색: 검정');
+  await expect(generator.getByTestId('ai-estimate')).toContainText('AI 요청 4회');
+  const leftGuide = await frontGuide(generator, '왼쪽');
   await generator.getByRole('button', { name: '방향 사진 만들기', exact: true }).click();
-  await expect(
-    generator.getByRole('group', { name: '정면 후보' }).getByRole('button', { name: /후보 \d$/ }),
-  ).toHaveCount(2, { timeout: 30000 });
+  for (const direction of ['정면', '왼쪽'])
+    await expect(
+      generator.getByRole('group', { name: `${direction} 후보` }).getByRole('button', { name: /후보 \d$/ }),
+    ).toHaveCount(2, { timeout: 30000 });
+  expect(sent).toHaveLength(4);
   const front = sent.filter((s) => s.spec.direction === 'front');
-  expect(front.length).toBeGreaterThan(0);
-  for (const s of sent) expect(s.spec).toMatchObject({ category: 'basin', form: 'wall-rectangular' });
-  for (const s of front) expect(s.guideHash).toBe(made.shaped);
+  const left = sent.filter((s) => s.spec.direction === 'left');
+  expect(front).toHaveLength(2);
+  expect(left).toHaveLength(2);
+  for (const s of front) {
+    expect(s.keys).toEqual(['guide', 'refs', 'seed', 'spec']);
+    expect(s.refs).toBe(1);
+    expect(s.spec).toEqual({
+      category: 'basin',
+      form: 'wall-rectangular',
+      direction: 'front',
+      installation: 'wall',
+      sizeMm: [520, 360, 455],
+      photoAngles: ['unknown'],
+    });
+    expect(s.guideHash).toBe(made.shaped);
+  }
+  for (const s of left) {
+    expect(s.keys).toEqual(['guide', 'seed', 'spec']);
+    expect(s.refs).toBe(0);
+    expect(s.spec).toEqual({
+      category: 'basin',
+      form: 'wall-rectangular',
+      direction: 'left',
+      installation: 'wall',
+      sizeMm: [520, 360, 455],
+      shape: 'semi-skirt-rect',
+      colour: 'black',
+    });
+    expect(s.guideHash).toBe(leftGuide);
+  }
+  // "고칠 점" of the side: the earlier candidate and the guide, still no photo (2 more calls).
+  const leftGroup = generator.getByRole('group', { name: '왼쪽 후보' });
+  await leftGroup.getByRole('button', { name: '왼쪽 후보 1', exact: true }).click();
+  const fixGroup = generator.getByRole('group', { name: '왼쪽 고른 후보 고치기' });
+  await fixGroup.getByText('고른 후보 고치기', { exact: true }).click();
+  await fixGroup.getByRole('button', { name: '사진 색 그대로', exact: true }).click();
+  await expect(fixGroup).toContainText('이 방향은 참고 사진 대신 색을 글로 보내요');
+  await fixGroup.getByRole('button', { name: '왼쪽 고쳐서 다시 만들기', exact: true }).click();
+  await expect.poll(() => sent.length, { timeout: 30000 }).toBe(6);
+  for (const s of sent.slice(4)) {
+    expect(s.keys).toEqual(['guide', 'seed', 'spec', 'previous', 'feedback']);
+    expect(s.refs).toBe(0);
+    expect(s.spec).toMatchObject({ direction: 'left', shape: 'semi-skirt-rect', colour: 'black' });
+  }
+  sent.length = 0;
 
   // Closed without saving: nothing written.
   await form.getByRole('button', { name: '취소', exact: true }).last().click();
@@ -229,6 +281,29 @@ test('세면대 가이드 모양을 고르면 저장되고, 다시 열면 그 �
   ({ form, generator } = await reopen(page, OLD));
   await expect(generator.getByLabel('가이드 모양', { exact: true })).toHaveValue('wall-round');
   expect(await settledFrontGuide(generator)).toBe(old.standard);
+  // Its requests are as before: the photo with every direction, no shape, no colour (4 calls).
+  await expect(generator.getByTestId('ai-basin-guide-note')).toHaveCount(0);
+  await generator
+    .getByLabel('+ 참고 사진 올리기(1~3장)', { exact: true })
+    .setInputFiles({ name: 'ref.png', mimeType: 'image/png', buffer: await photo('#2a2a2e') });
+  await expect(generator.getByRole('img', { name: '참고 사진 1(배경 지움)', exact: true })).toBeVisible();
+  await generator.getByRole('button', { name: '방향 사진 만들기', exact: true }).click();
+  await expect.poll(() => sent.length, { timeout: 30000 }).toBe(4);
+  await expect(
+    generator.getByRole('group', { name: '왼쪽 후보' }).getByRole('button', { name: /후보 \d$/ }),
+  ).toHaveCount(2, { timeout: 30000 });
+  for (const s of sent) {
+    expect(s.refs).toBe(1);
+    expect(s.spec).toEqual({
+      category: 'basin',
+      form: 'wall-round',
+      direction: s.spec.direction,
+      installation: 'wall',
+      sizeMm: [520, 360, 455],
+      photoAngles: ['unknown'],
+    });
+  }
+  expect(sent.map((s) => s.spec.direction).sort()).toEqual(['front', 'front', 'left', 'left']);
   await form.getByRole('button', { name: '새 버전 저장', exact: true }).click();
   await expect(form).toHaveCount(0);
   const versions = (await app.versions(OLD)).sort((a, b) => a.version - b.version);

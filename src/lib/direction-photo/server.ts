@@ -15,7 +15,9 @@ import {
   DIRECTION_PHOTO_MAX_SPEC_BYTES,
   directionPhotoFeedbackSchema,
   directionPhotoSpecSchema,
+  photoFree,
   type DirectionPhotoFeedback,
+  type DirectionPhotoSpec,
 } from './contract';
 import { buildDirectionPhotoPrompt } from './prompt';
 
@@ -29,20 +31,24 @@ const MAX_REQUEST_BYTES =
 
 /**
  * `guide`, `seed` and `spec` once each and `refs` one to three times; or, to change an earlier
- * candidate, `previous` and `feedback` once each with one or two `refs`. Nothing else.
+ * candidate, `previous` and `feedback` once each with one or two `refs`. A basin's side or back from
+ * a guide shape (photoFree, N1) has no `refs` at all. Nothing else.
  */
 function checkFields(form: FormData) {
   const allowed = ['guide', 'refs', 'seed', 'spec', 'previous', 'feedback'];
-  const refs = form.getAll('refs').length;
   const fixing = form.has('previous') || form.has('feedback');
   if (
     [...form.keys()].some((key) => !allowed.includes(key)) ||
     ['guide', 'seed', 'spec'].some((key) => form.getAll(key).length !== 1) ||
     (fixing && ['previous', 'feedback'].some((key) => form.getAll(key).length !== 1)) ||
-    refs < 1 ||
-    refs > (fixing ? DIRECTION_PHOTO_MAX_REFS_WITH_FEEDBACK : DIRECTION_PHOTO_MAX_REFS)
+    form.getAll('refs').length > (fixing ? DIRECTION_PHOTO_MAX_REFS_WITH_FEEDBACK : DIRECTION_PHOTO_MAX_REFS)
   )
     fail('이미지 요청 필드를 확인해 주세요.');
+}
+/** The photos a spec takes: none for a basin's side or back from a guide shape, else at least one. */
+function checkRefs(form: FormData, spec: DirectionPhotoSpec) {
+  const refs = form.getAll('refs').length;
+  if (photoFree(spec) ? refs !== 0 : refs < 1) fail('이미지 요청 필드를 확인해 주세요.');
 }
 
 /** "고칠 점": the quick fixes and the person's own words (contract.ts), within 2 KB. */
@@ -69,8 +75,12 @@ function readFeedback(form: FormData): DirectionPhotoFeedback {
  * enums and numbers only (directionPhotoSpecSchema), every sentence written here. One model call per
  * request, no retry; the answer is twice the guide's size.
  *
+ * A basin's side or back from a guide shape (photoFree, item 11 N1): the guide alone, no photo; the
+ * colour comes in the spec and the server says it (categories/basin.ts).
+ *
  * "고칠 점": with `previous` (an earlier candidate) and `feedback`, the earlier candidate follows one
- * or two photos as the last image, and the prompt ends with what to change in it. The person's own
+ * or two photos (or the guide, with no photo) as the last image, and the prompt ends with what to
+ * change in it. The person's own
  * words there are the one free text this route takes: quoted to the model, never logged.
  */
 export async function runDirectionPhoto(
@@ -95,6 +105,7 @@ export async function runDirectionPhoto(
   }
   const spec = directionPhotoSpecSchema.safeParse(parsed);
   if (!spec.success) fail('제품 정보 형식이 올바르지 않아요.');
+  checkRefs(form, spec.data);
   const feedback = form.has('feedback') ? readFeedback(form) : undefined;
   const { blob: guide, header } = await readFluxPng(form.get('guide'), '올바른 가이드 PNG를 전달해 주세요.');
   const refs: Blob[] = [];
@@ -123,6 +134,7 @@ export async function runDirectionPhoto(
       category: spec.data.category,
       direction: spec.data.direction,
       references: refs.length,
+      ...(spec.data.shape && { guideShape: spec.data.shape }),
       guide: [header.width, header.height],
       // The quick fixes (enums) and how long the person's words were: never the words.
       ...(feedback && { feedback: { fixes: feedback.fixes, textLength: feedback.text.length } }),

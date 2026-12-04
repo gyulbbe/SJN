@@ -1,6 +1,7 @@
 import { productFrontSentence, productNoun } from '../product-photo-prompt';
 import {
   DIRECTION_PHOTO_FIXES,
+  photoFree,
   standsOnFloor,
   tidyFeedbackText,
   type DirectionPhotoFeedback,
@@ -19,6 +20,7 @@ import {
   toiletSideSentence,
   toiletViewSentence,
 } from './categories/toilet';
+import { BASIN_SHAPE_NOUNS, basinMaterialSentence } from './categories/basin';
 
 /**
  * "AI로 방향 사진 만들기": the material form makes the 정면·왼쪽·오른쪽·뒤 photos of a product with
@@ -164,26 +166,59 @@ const FIX_SENTENCES: Record<DirectionPhotoFix, (image: string, Image: string) =>
   extras: (_, Image) =>
     `${Image} has parts the real product does not have; leave out everything that is not on the real product in the photos.`,
 };
+/** The same with no product photo in the request (a basin's side or back from a guide shape, N1). */
+const FIX_SENTENCES_NO_PHOTO: Record<DirectionPhotoFix, (image: string, Image: string) => string> = {
+  colour: (image) =>
+    `The colour or material in ${image} is not the real product's; use the colour and material said above.`,
+  background: FIX_SENTENCES.background,
+  extras: (_, Image) =>
+    `${Image} has parts the real product does not have; leave out everything that is not part of the product in image 0.`,
+};
 /**
- * "고칠 점": the earlier candidate is image `index` (after the product photos); the quick fixes in
- * the list's order, then the person's own words, quoted (double quotes made single so the quote
+ * "고칠 점": the earlier candidate is image `index` (after the product photos, if any); the quick fixes
+ * in the list's order, then the person's own words, quoted (double quotes made single so the quote
  * holds), then what to keep. Last in the prompt.
  */
-export function feedbackSentence(feedback: DirectionPhotoFeedback, index: number): string {
+export function feedbackSentence(feedback: DirectionPhotoFeedback, index: number, photos = true): string {
   const image = `image ${index}`,
     Image = `Image ${index}`;
+  const sentences = photos ? FIX_SENTENCES : FIX_SENTENCES_NO_PHOTO;
   const fixes = DIRECTION_PHOTO_FIXES.filter((fix) => feedback.fixes.includes(fix)).map((fix) =>
-    FIX_SENTENCES[fix](image, Image),
+    sentences[fix](image, Image),
   );
   const words = tidyFeedbackText(feedback.text).replaceAll('"', "'");
   return [
     `${Image} is an earlier attempt at this photo that the person wants changed.`,
     ...fixes,
     words ? `The person's request about ${image}, in their own words: "${words}".` : '',
-    `Make the new photo from image 0 and the product photos as said above, keep what ${image} already got right and change only what is asked.`,
+    photos
+      ? `Make the new photo from image 0 and the product photos as said above, keep what ${image} already got right and change only what is asked.`
+      : `Make the new photo from image 0 as said above, keep what ${image} already got right and change only what is asked.`,
   ]
     .filter(Boolean)
     .join(' ');
+}
+
+const ONE_PHOTO =
+  'Image 1 is a photo of the real product taken from another angle: use it only for the material, colour and small details, never for the shape, the camera angle or the position.';
+const BASIN_STUDIO = 'Turn image 0 into a photorealistic studio product photograph of that real washbasin:';
+/** Exactly one `from` in `text`, replaced; otherwise the prompt is not made (a sentence moved). */
+function once(text: string, from: string, to: string) {
+  if (text.split(from).length !== 2) throw new Error(`prompt: not found exactly once: ${from.slice(0, 60)}`);
+  return text.replace(from, () => to);
+}
+/**
+ * N1, a basin's side or back from a guide shape: the one-photo text of the nearest standard form with
+ * the shape's noun, the photo's sentence out and the colour said before the studio sentence, as the
+ * trial sent it (tests/basin-side/methods.ts basinPrompt N1, held-out 16 of 21).
+ */
+function basinGuideShapePrompt(spec: DirectionPhotoSpec, feedback?: DirectionPhotoFeedback): string {
+  const { shape, colour, ...standard } = spec;
+  let text = buildDirectionPhotoPrompt(standard, 1);
+  text = once(text, `of ${productInImageZero(standard)}.`, `of ${BASIN_SHAPE_NOUNS[shape!]}.`);
+  text = once(text, `${ONE_PHOTO} `, '');
+  text = once(text, BASIN_STUDIO, `${basinMaterialSentence(colour!)} ${BASIN_STUDIO}`);
+  return feedback ? `${text} ${feedbackSentence(feedback, 1, false)}` : text;
 }
 
 /**
@@ -197,6 +232,11 @@ export function buildDirectionPhotoPrompt(
   photos: number,
   feedback?: DirectionPhotoFeedback,
 ): string {
+  if (photoFree(spec)) {
+    if (photos !== 0) throw new Error('세면대 옆·뒤를 가이드 모양으로 만들 때는 사진을 보내지 않아요.');
+    return basinGuideShapePrompt(spec, feedback);
+  }
+  if (spec.shape || spec.colour) throw new Error('가이드 모양과 색은 세면대 옆·뒤에만 보내요.');
   if (!Number.isInteger(photos) || photos < 1 || photos > 3) throw new Error('참고 사진은 1~3장이에요.');
   if (feedback && photos > 2) throw new Error('고칠 때는 참고 사진을 2장까지 보내요.');
   if (spec.photoAngles && spec.photoAngles.length !== photos)
@@ -208,7 +248,7 @@ export function buildDirectionPhotoPrompt(
     : 'no cast shadow';
   const photosSentence =
     photos === 1
-      ? 'Image 1 is a photo of the real product taken from another angle: use it only for the material, colour and small details, never for the shape, the camera angle or the position.'
+      ? ONE_PHOTO
       : `Images 1–${photos} are photos of the real product taken from other angles: use them only for the material, colour and small details, never for the shape, the camera angle or the position.`;
   return [
     `Image 0 is a plain grey 3D render of ${productInImageZero(spec)}. It fixes the exact shape, outline, proportions, camera angle, size and position in the frame: keep all of these exactly as in image 0.`,

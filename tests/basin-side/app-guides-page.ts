@@ -7,3 +7,11 @@ export async function drawApp(input: GuideInput, directions: ProductDirection[])
   const guides = await renderDirectionGuides(input, directions);
   return Promise.all(guides.map(async (g) => ({ direction: g.direction, png: await encode(g.blob) })));
 }
+
+export { cutoutColour } from '../../src/lib/direction-photo/client';
+/** The colour the material form reads from a cut-out photo (base64 PNG). */
+export async function colourOf(png: string) {
+  const { cutoutColour } = await import('../../src/lib/direction-photo/client');
+  const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
+  return cutoutColour(new Blob([bytes], { type: 'image/png' }));
+}

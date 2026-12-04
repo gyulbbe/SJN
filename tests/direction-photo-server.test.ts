@@ -233,6 +233,65 @@ describe('direction photo route', () => {
     expect([form.get('width'), form.get('height')]).toEqual(['864', '992']);
   });
 
+  /** A basin's side from a guide shape (N1, item 11 step 90): the guide alone, the colour in words. */
+  const n1: DirectionPhotoSpec = {
+    category: 'basin',
+    form: 'wall-rectangular',
+    direction: 'left',
+    installation: 'wall',
+    sizeMm: [600, 130, 420],
+    shape: 'vessel-rect',
+    colour: 'black',
+  };
+  it('sends a basin side from a guide shape with the guide only, its colour said, and refuses a photo with it', async () => {
+    const env = environment();
+    const result = await runDirectionPhoto(
+      await request((form) => {
+        form.delete('refs');
+        form.set('spec', JSON.stringify(n1));
+      }),
+      env,
+    );
+    expect(result.status).toBe(200);
+    expect(env.AI.run).toHaveBeenCalledTimes(1);
+    const form = await sent(env);
+    expect([...form.keys()]).toEqual(['input_image_0', 'prompt', 'width', 'height', 'seed']);
+    expect(form.get('prompt')).toBe(buildDirectionPhotoPrompt(n1, 0));
+    expect(form.get('prompt')).toContain('glazed black ceramic');
+    // With a photo, or with no photo but no guide shape, nothing is sent.
+    const refused = environment();
+    await expect(
+      runDirectionPhoto(await request((form) => form.set('spec', JSON.stringify(n1))), refused),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      runDirectionPhoto(await request((form) => form.delete('refs')), refused),
+    ).rejects.toMatchObject({
+      status: 400,
+    });
+    expect(refused.AI.run).not.toHaveBeenCalled();
+    // "고칠 점" of such a side: the earlier candidate is image 1.
+    const fix = environment();
+    const feedback: DirectionPhotoFeedback = { fixes: ['colour'], text: '' };
+    await runDirectionPhoto(
+      await request(async (form) => {
+        form.delete('refs');
+        form.set('spec', JSON.stringify(n1));
+        await fixing(feedback)(form);
+      }),
+      fix,
+    );
+    const fixed = await sent(fix);
+    expect([...fixed.keys()]).toEqual([
+      'input_image_0',
+      'input_image_1',
+      'prompt',
+      'width',
+      'height',
+      'seed',
+    ]);
+    expect(fixed.get('prompt')).toBe(buildDirectionPhotoPrompt(n1, 0, feedback));
+  });
+
   it('keeps the person’s words out of a failure’s diagnostics (their length and the quick fixes only)', async () => {
     const env = environment(vi.fn(async () => new Response('provider error', { status: 500 })));
     const failure = await runDirectionPhoto(await request(fixing()), env).catch((error: unknown) => error);
