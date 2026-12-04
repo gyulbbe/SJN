@@ -2,6 +2,14 @@
 
 검증일: 2026-09-06. 작업 환경: Windows, Node.js 22.13.1, npm 10.9.2. 외부 서버 연결·배포 없이 `127.0.0.1:3000`의 로컬 모드를 검증했습니다. 사용자가 입력한 실제 Supabase 자격 증명은 없습니다.
 
+## 2026-12-05 — upload-read-error e2e (21-2번)
+
+- 무엇: 사용자 허락(12-05)으로 Playwright 브라우저 부품을 한 번 받았다. 앱·시험 코드는 바꾸지 않았다.
+  - `npx playwright install chromium-headless-shell` 1번(Playwright 1.63.0). 받은 것은 cdn.playwright.dev의 3개, 합계 약 121.7MB다(chrome-headless-shell 120.2MB, ffmpeg 1.4MB, winldd 0.13MB). 다른 브라우저와 `--with-deps`는 쓰지 않았다.
+  - 설치 위치는 `%LOCALAPPDATA%/ms-playwright`이고, 풀린 크기는 `chromium_headless_shell-1243` 271MB, `ffmpeg-1011` 3.4MB, `winldd-1007` 0.26MB다.
+- 이 부품을 쓰는 시험: e2e 74파일 중 `channel`을 정하지 않은 것은 `upload-read-error`뿐이다(`cloudflare-local`은 기본 설정에서 빠짐). 나머지 72파일은 `test.use({ channel: 'chrome' })`로 설치된 Chrome을 쓴다.
+- 확인: `upload-read-error` 2개를 포트 4123 임시 설정으로 두 번 돌려 두 번 모두 2개 통과했다(46.1초, 41.8초). 실패가 없어 반영 전 코드와 비교할 것은 없다. AI 호출은 없다.
+
 ## 2026-12-05 — 반영 전 코드로도 실패하던 e2e 정리 (21번)
 
 - 무엇: step-93 RELEASE에서 반영 전 코드(3d8f64f)로도 실패한 e2e를 원인별로 정리했다. 앱 코드는 바꾸지 않았다(모두 시험이 옛것이거나 환경).
@@ -9,7 +17,7 @@
   - `editor` 342·528·602줄: 23ef27d(18번, 빈자리·방 안 두기를 사진이 보이는 폭으로, 사용자 결정 12-01)부터 실패한다. 23ef27d^에서는 통과한다(두 번 확인). 시험은 등록 폭 600으로 쟀고, 앱은 보이는 폭(이 시험 사진은 약 324mm)으로 잰다. → 시험도 보이는 폭으로 잰다. 겹침 없음·50mm 간격·방 안·각도 전환 때 개수·단가·면·배율 유지는 그대로다. 각도 전환의 가로 위치는 방 안에 두는 만큼만 움직인다(넓은 옆 사진 143%가 31%에서는 왼쪽 벽을 넘음 → 33.6%).
   - `four-directions-cover` 69줄: 편집기 목록 그림은 WebP 0.82 목록 이미지(`list-images.ts`, 10-23)라 빨강 210이 211이 된다. → 편집기 목록 그림 확인에만 채널당 1을 허용한다. 관리 목록 카드 확인은 그대로 정확히 같은 색이다.
   - `material-images` 5개: 시험이 `http://127.0.0.1:3000/`을 직접 썼다. → 설정의 baseURL(`/`)을 쓴다. 포트 3000이 Windows 예약 범위(2970–3069)인 이 PC에서도 돈다.
-- 남은 것: `upload-read-error` 2개는 Playwright `chromium_headless_shell` 내려받기가 필요해 사용자 허락 전이라 그대로 둔다(환경).
+- 남은 것: `upload-read-error` 2개는 Playwright `chromium_headless_shell` 내려받기가 필요해 사용자 허락 전이라 그대로 두었다(환경). → 12-05에 받고 통과했다(바로 위 21-2번 절).
 - 확인: 고친 4파일 e2e(포트 4123 임시 설정) 두 번 모두 24개 통과. 관련 vitest 6파일 61 통과, tsc·eslint·prettier 통과. AI 호출 없음.
 
 ## 2026-12-04 — 로컬 D1 시험의 bad port 막기 (20번)

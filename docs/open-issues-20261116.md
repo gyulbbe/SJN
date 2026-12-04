@@ -219,6 +219,7 @@
 - **e2e(고침):**
   - flux-export 523·844의 변환 뒤 대기를 90초로 늘렸다.
   - room-viewer 867은 앱의 다운로드 진행률이 뒤로 가던 것이라 앱을 고쳤다(표시가 줄지 않음).
+  - upload-read-error 2개는 Playwright 기본 브라우저(`chromium_headless_shell`)가 이 PC에 없어 시작하지 못했다. 12-05 사용자 허락으로 받은 뒤 두 번 모두 통과했다(21-2번). 다른 e2e는 설치된 Chrome(`channel: 'chrome'`)을 쓴다.
 - **뉴런 추정(고침):** 예산 도구가 요금표 추정 × 1.7로 판단·표시한다(하한 1.25~1.68, 11-05·11-13·11-14). 지난 장부는 그대로다.
 - **부하 시간 초과(12-04 고침, 할 일 19):** `admin-projects` 1개, `d1-catalog` "rejects free text"(5.16초), `fixture-outline`. `local-d1` 기본 제한 15초, fixture-outline 20초. 전체 세 번에서 시간 초과 0이다.
 - **bad port(12-04 고침, 할 일 20):** 로컬 D1 시험이 가끔 "fetch failed(bad port)"로 실패했다(이 PC 임시 포트 범위 1024~15000). 시험 도우미 `startMiniflare`가 막는 포트를 건너뛴다. 전체 두 번 실패 0([시험 도구](test-tools-20261203.md) 8절).
