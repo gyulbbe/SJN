@@ -58,6 +58,7 @@
 - 화면의 관리자 표시는 [탭당 하나의 역할 확인](../../../../src/lib/admin-role.ts)이다. 30초마다(보일 때만), 포커스·다시 보일 때, `sjn-admin-role-changed` 즉시 `/api/d1/role`을 한 번 부르고, 나중에 열린 창은 마지막 답을 쓴다. 서버는 요청마다 역할을 다시 확인한다. 세션 확인(`/api/auth/get-session`)은 따로 5분 주기·포커스(최소 30초 간격)다([3차 결과](../../../../docs/d1-efficiency-round3-results-20261128.md)).
 - [기본 배치](../../../../src/lib/catalog/layouts-server.ts): `GET /api/catalog/layouts`는 로그인 없이 사용 중인 배치와 자재의 공개 배치 정보만 준다(공개할 수 없는 자재는 빼고 개수만). `/api/d1/fixture-layouts`는 활성 관리자만 쓰며(화면은 `/admin/layouts`), 등록 때 모든 자재가 공개 공용 자재인지 서버에서 확인한다.
 - 일반 회원 모형은 `personal/project`로 제한된 생성 API를 쓴다. 자재 수정은 새 버전이고 기존 프로젝트의 과거 버전·연결 이미지·이름 스냅샷을 보존한다.
+- 자재 버전 문서(`d1_material_versions.payload_json`)의 선택 값은 열·마이그레이션 없이 더한다: 대표 이미지 `coverAssetId`, 세면대 가이드 모양 `basinShape`(기본 4 + 시험 23모양, 세면대만, 다른 종류·모르는 이름은 서버 스키마가 400, 2026-12-04). 값 없는 예전 버전은 그대로 읽고, 여는 것만으로 쓰지 않는다. 저장 1회 쿼리·쓴 행 수는 값이 있든 없든 같다([basin-shape-names](../../../../src/lib/direction-photo/basin-shape-names.ts), `tests/d1-basin-shape.test.ts`).
 
 ## 저장·정리
 

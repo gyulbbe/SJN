@@ -19,6 +19,8 @@ Node 기준은 [`.node-version`](../../../../.node-version)의 22.23.2다. [pack
 
 단위 시험은 플래그 없이 `npx vitest run`으로 돈다. [vitest 설정](../../../../vitest.config.ts)이 로컬 D1/R2를 띄우는 24개 파일(`tests/d1-*`, `admin-projects`, `storage-*`, `miniflare-port` 등)만 한 포크에서 하나씩, 나머지 뒤에 돌린다(함께 띄우면 로컬 연결이 부딪힘). 예전의 `--no-file-parallelism`은 필요 없다. git 밖 로컬 자료가 필요한 시험(저장 관찰, 타일 밉맵 비교 `baseline`)은 자료가 없으면 이유를 출력하고 건너뛴다. 로컬 D1 파일은 따로 적지 않은 시험의 제한이 15초다(`local-d1` 프로젝트 `testTimeout`, 전체 실행에서 잰 값의 약 3배, 2026-12-04). 로컬 Miniflare는 `new Miniflare` 대신 `tests/helpers/miniflare.ts`의 `startMiniflare`로 띄운다. 이 PC는 Windows 임시 포트 범위가 1024~15000이라, Node fetch가 막는 포트(6000, 6665~6669 등)를 받으면 D1·R2 바인딩이 "fetch failed(bad port)"로 실패했다. 도우미가 그런 포트를 건너뛰고 다시 띄운다(2026-12-04). 시험용 AI 예산 도구는 요금표 뉴런 × 1.7로 판단한다(`tests/export-photoreal/budget.ts`). 근거: [시험 도구](../../../../docs/test-tools-20261203.md).
 
+시험 도구(`tests/<시험>/paths.mjs`)는 위치 변수(`EXPORT_PHOTOREAL_ROOT`·`DIRECTION_METHODS_ROOT`·`CATALOG_MATCH_ROOT`)가 없으면 **실행 중인 저장소**의 `test-results`·`tmp`를 읽고 쓴다([checkout-root](../../../../tests/checkout-root.mjs), 2026-12-04). 전에는 원본 저장소(`--git-common-dir`)를 써서 작업 폴더(worktree)에서 돌린 도구가 원본 저장소에 쓰거나 읽었다. 변수를 주면 그 폴더를 쓴다.
+
 vinext 개발 서버는 클라이언트 모듈을 동적 import로 받아 Next 개발 서버보다 하이드레이션이 늦다(홈 기준 0.3~2초). 서버에서 먼저 그려지는 공개 화면의 버튼은 하이드레이션 전까지 비활성으로 두고(`GuestHome`), e2e는 활성화를 기다린 뒤 누른다.
 
 개발 서버(vinext)는 1MB를 넘는 업로드를 기본 한도(`serverActions.bodySizeLimit`)로 413으로 막는다. 큰 사진(1MB 초과)을 실제로 저장해 보는 확인에서만 `next.config.ts`에 `experimental: { serverActions: { bodySizeLimit: '40mb' } }`를 임시로 넣고 서버를 다시 띄운 뒤, 끝나면 반드시 되돌린다(커밋 금지). 운영 Workers에서도 그런지는 확인하지 못했다.
