@@ -564,6 +564,8 @@ export function MaterialForm({
           .join(' · '),
         subcategoryName: catalogData.subcategories.find((o) => o.id === selection.subcategoryId)?.name ?? '',
         code: form.code.trim(),
+        // A basin's guide shape only (item 11): as kept, or as picked here; never on another kind.
+        basinShape: form.category === 'basin' ? form.basinShape : undefined,
         textureAssetIds: form.category === 'tile' ? form.textureAssetIds : [],
         // The 대표 이미지 is for products; a tile shows its texture.
         coverAssetId: form.category === 'tile' ? undefined : form.coverAssetId,
@@ -904,6 +906,8 @@ export function MaterialForm({
                   userId={userId}
                   disabled={locked || (form.scope === 'shared' && !isAdmin)}
                   hasCover={!!form.coverAssetId}
+                  basinShape={form.basinShape}
+                  onBasinShapeChange={(shape) => set('basinShape', shape)}
                   onApply={applyMadePhotos}
                 />
                 <DirectionPhotoPrompts source={promptSource} onDetailsChange={setPromptDetails} />

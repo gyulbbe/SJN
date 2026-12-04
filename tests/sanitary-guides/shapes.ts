@@ -4,10 +4,11 @@
  * bowl, a squat pan, more countertop and wall basins, semi-pedestal and pedestal basins without a tap,
  * an undermount bowl, a utility sink, urinals and freestanding baths. Plain primitives in
  * createTemplateModel's frame (millimetres, x across, y up from 0, z front +z to back −z, the wall),
- * fitted to the exact box. Never part of the app; classes.ts says which product looks like which.
+ * fitted to the exact box; classes.ts says which product looks like which. The basins are the app's
+ * direction-photo guide shapes since 2026-12-04 (item 11, step 89) and are drawn by
+ * src/lib/direction-photo/basin-shapes.ts, unchanged; the rest stays trial only.
  */
 import {
-  BoxGeometry,
   CylinderGeometry,
   Group,
   LatheGeometry,
@@ -19,15 +20,16 @@ import {
   Vector2,
 } from 'three';
 import {
-  dShape,
+  createBasinGuideShape,
   fitToBox,
+  isBasinGuideShape,
   loft,
   openBasin,
   prism,
   roundedRect,
   roundedRectPoints,
   type Outline,
-} from '../direction-photo-methods/shapes';
+} from '../../src/lib/direction-photo/basin-shapes';
 
 export const SANITARY_SHAPES = [
   'toilet-low-tank',
@@ -87,17 +89,14 @@ export function createSanitaryShape(
   shape: SanitaryShape,
   [w, h, d]: readonly [number, number, number],
 ): Group {
+  // The basins are the app's direction-photo guide shapes since 2026-12-04 (item 11, step 89).
+  if (isBasinGuideShape(shape)) return createBasinGuideShape(shape, [w, h, d]);
   const group = new Group();
   const ceramic = new MeshStandardMaterial({ color: '#d6d6d6', roughness: 0.4, metalness: 0 });
   const seat = new MeshStandardMaterial({ color: '#e9e9e9', roughness: 0.3, metalness: 0 });
   const shaded = new MeshStandardMaterial({ color: '#8a8a8a', roughness: 0.6, metalness: 0 });
   const metal = new MeshStandardMaterial({ color: '#cccccc', roughness: 0.3, metalness: 0.8 });
   const add = <T extends Mesh>(mesh: T) => (group.add(mesh), mesh);
-  const box = (x: number, y: number, z: number, sx: number, sy: number, sz: number, m = ceramic) => {
-    const mesh = add(new Mesh(new BoxGeometry(sx, sy, sz), m));
-    mesh.position.set(x, y, z);
-    return mesh;
-  };
   const slab = (outline: Shape | Path, y0: number, y1: number, m = ceramic, z = 0) => {
     const mesh = add(prism(outline as Shape, y0, y1, m));
     mesh.position.z = z;
@@ -127,14 +126,6 @@ export function createSanitaryShape(
     mesh.rotation.y = Math.PI; // the lathe's seam (at +z) to the back, out of the front and side views
     return mesh;
   };
-  const rod = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, r: number) => {
-    const length = Math.hypot(x1 - x0, y1 - y0, z1 - z0);
-    const mesh = add(new Mesh(new CylinderGeometry(r, r, length, 16), metal));
-    mesh.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
-    if (Math.abs(x1 - x0) > 1e-6) mesh.rotation.z = Math.PI / 2;
-    else if (Math.abs(z1 - z0) > 1e-6) mesh.rotation.x = Math.PI / 2;
-    return mesh;
-  };
   const rect =
     (rw: number, rd: number, r: number, cx = 0, cz = 0): Outline =>
     (inset) =>
@@ -146,10 +137,6 @@ export function createSanitaryShape(
         cz,
         inset ? new Path() : new Shape(),
       );
-  const oval =
-    (rw: number, rd: number, cx = 0, cz = 0): Outline =>
-    (inset) =>
-      ellipse(rw / 2 - inset, rd / 2 - inset, cx, cz, inset ? new Path() : new Shape());
   /** A bowl's turned shell: outside from a foot up to the rim, inside back down to a floor. */
   const BOWL: [number, number][] = [
     [0, 0],
@@ -197,191 +184,6 @@ export function createSanitaryShape(
       const hood = add(new Mesh(new SphereGeometry(1, 40, 20, 0, Math.PI * 2, 0, Math.PI / 2), ceramic));
       hood.scale.set(w * 0.4, h - rim, d * 0.2);
       hood.position.set(0, rim, d * 0.28);
-      break;
-    }
-    // ---------- countertop and wall basins ----------
-    case 'vessel-round':
-      openBasin(oval(w, d), 0, h, Math.min(w, d) * 0.03, h * 0.82, ceramic, group);
-      break;
-    case 'vessel-bowl':
-      lathe(BOWL, 0, h, w, d);
-      break;
-    case 'vessel-oval':
-      lathe(
-        [
-          [0, 0],
-          [0.3, 0],
-          [0.33, 0.04],
-          [0.44, 0.32],
-          [0.5, 0.85],
-          [0.5, 1],
-          [0.47, 1],
-          [0.43, 0.7],
-          [0.3, 0.3],
-          [0, 0.24],
-        ],
-        0,
-        h,
-        w,
-        d,
-      );
-      break;
-    case 'wall-towelbar': {
-      // A rectangular basin with a towel rail round its front and sides, under the rim.
-      openBasin(
-        rect(w * 0.92, d * 0.94, Math.min(w, d) * 0.06, 0, -d * 0.03),
-        h * 0.3,
-        h,
-        w * 0.03,
-        h * 0.5,
-        ceramic,
-        group,
-      );
-      const y = h * 0.03,
-        r = Math.max(4, h * 0.03),
-        x = w / 2 - r,
-        z = d / 2 - r;
-      rod(-x, y, z, x, y, z, r);
-      for (const side of [-1, 1]) {
-        rod(side * x, y, -d / 2, side * x, y, z, r);
-        rod(side * x, y, -d * 0.2, side * x, h * 0.32, -d * 0.2, r);
-      }
-      break;
-    }
-    case 'wall-box-under': {
-      // A basin slab over an open box of the same width.
-      const t = Math.min(h * 0.07, 20);
-      openBasin(rect(w, d, 8), h * 0.55, h, w * 0.04, h * 0.3, ceramic, group);
-      box(0, t / 2, 0, w, t, d);
-      for (const side of [-1, 1]) box(side * (w / 2 - t / 2), h * 0.275, 0, t, h * 0.55, d);
-      box(0, h * 0.275, -d / 2 + t / 2, w, h * 0.55, t);
-      break;
-    }
-    case 'counter-deck-right': {
-      // A thick slab, its basin sunk into the left part and a flat deck on the right, a low upstand behind.
-      const top = h * 0.72;
-      slab(roundedRect(w, d * 0.94, 6, 0, d * 0.03), 0, top * 0.3);
-      const upper = roundedRect(w, d * 0.94, 6, 0, d * 0.03) as Shape;
-      upper.holes.push(roundedRect(w * 0.42, d * 0.62, 30, -w * 0.22, d * 0.06, new Path()));
-      slab(upper, top * 0.3, top);
-      box(0, h / 2, -d * 0.47, w, h, d * 0.06);
-      break;
-    }
-    // ---------- semi-pedestal, pedestal ----------
-    case 'semi-square': {
-      // A rounded box against the wall, slightly narrower at the foot, the bowl in its top.
-      const r = Math.min(w, d) * 0.14;
-      add(
-        loft(
-          roundedRectPoints(w * 0.9, d * 0.86, r, -d * 0.07),
-          roundedRectPoints(w, d, r),
-          0,
-          h * 0.6,
-          ceramic,
-        ),
-      );
-      openBasin(rect(w, d, r), h * 0.6, h, Math.min(w, d) * 0.05, h * 0.36, ceramic, group);
-      break;
-    }
-    case 'semi-skirt-round':
-    case 'semi-skirt-rect': {
-      // A wide basin over a narrower half pedestal (a skirt that hides the trap) against the wall.
-      const round = shape === 'semi-skirt-round';
-      const top = h * 0.62;
-      if (round) {
-        // A D-shaped basin flat against the wall, on a narrower D-shaped skirt also against the wall.
-        const basinOutline: Outline = (inset) => dShape(w, d, inset, inset ? new Path() : new Shape());
-        openBasin(basinOutline, top, h, Math.min(w, d) * 0.05, (h - top) * 0.75, ceramic, group);
-        const skirt = slab(dShape(w * 0.56, d * 0.72, 0), 0, top + 1);
-        skirt.position.z = -d * 0.14;
-      } else {
-        openBasin(rect(w, d, Math.min(w, d) * 0.08), top, h, w * 0.04, (h - top) * 0.7, ceramic, group);
-        add(
-          loft(
-            roundedRectPoints(w * 0.66, d * 0.6, 10, -d * 0.2),
-            roundedRectPoints(w * 0.7, d * 0.66, 10, -d * 0.17),
-            0,
-            top,
-            ceramic,
-          ),
-        );
-      }
-      break;
-    }
-    case 'pedestal-oval':
-    case 'pedestal-rect': {
-      // A basin on a full pedestal, no tap (the products are sold without one).
-      const top = h * 0.74;
-      if (shape === 'pedestal-oval') {
-        lathe(
-          [
-            [0, 0],
-            [0.3, 0],
-            [0.42, 0.3],
-            [0.5, 0.85],
-            [0.5, 1],
-            [0.46, 1],
-            [0.42, 0.6],
-            [0, 0.45],
-          ],
-          top,
-          h,
-          w,
-          d,
-          d * 0.03,
-        );
-        box(0, h * 0.975, -d * 0.34, w * 0.5, h * 0.05, d * 0.14); // the tap deck at the back
-      } else {
-        add(
-          loft(
-            roundedRectPoints(w * 0.66, d * 0.62, 20, -d * 0.04),
-            roundedRectPoints(w, d, 24),
-            top,
-            h * 0.82,
-            ceramic,
-          ),
-        );
-        openBasin(rect(w, d, 24), h * 0.82, h, w * 0.05, h * 0.13, ceramic, group);
-      }
-      add(
-        loft(
-          roundedRectPoints(w * 0.36, d * 0.44, w * 0.12, -d * 0.12, 8),
-          roundedRectPoints(w * 0.28, d * 0.36, w * 0.1, -d * 0.12, 8),
-          0,
-          top + h * 0.02,
-          ceramic,
-        ),
-      );
-      break;
-    }
-    case 'undermount':
-      // A bowl hung under a counter: its flat flange at the top, the bowl below it.
-      lathe(
-        [
-          [0, 0],
-          [0.26, 0],
-          [0.38, 0.32],
-          [0.42, 0.9],
-          [0.5, 0.9],
-          [0.5, 1],
-          [0.4, 1],
-          [0.37, 0.4],
-          [0.24, 0.12],
-          [0, 0.1],
-        ],
-        0,
-        h,
-        w,
-        d,
-      );
-      break;
-    case 'utility-sink': {
-      // A deep wall sink with a high splashback, its trap below.
-      const z = d * 0.07;
-      openBasin(rect(w, d * 0.86, 20, 0, z), h * 0.3, h * 0.72, w * 0.05, h * 0.36, ceramic, group);
-      box(0, h * 0.84, -d / 2 + d * 0.07, w, h * 0.32, d * 0.14);
-      const trap = add(new Mesh(new CylinderGeometry(w * 0.05, w * 0.05, h * 0.3, 24), ceramic));
-      trap.position.set(0, h * 0.15, z - d * 0.05);
       break;
     }
     // ---------- urinals ----------

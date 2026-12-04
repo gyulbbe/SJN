@@ -32,6 +32,7 @@ import {
   type DirectionPhotoLid,
 } from './contract';
 import { toiletGuideOptions, type ToiletSkirt } from './categories/toilet';
+import { createBasinGuideShape, disposeBasinGuideShape, type BasinGuideShape } from './basin-shapes';
 
 export type GuideInput = {
   category: DirectionPhotoCategory;
@@ -40,6 +41,11 @@ export type GuideInput = {
   lid?: DirectionPhotoLid;
   /** A two-piece toilet's lower part (exposed when not said). */
   skirt?: ToiletSkirt;
+  /**
+   * A basin drawn as one of the sanitary-ware trial's shapes (basin-shapes.ts) instead of its standard
+   * model; `form` is then the standard form closest to it (basinRequestForm). Item 11, 2026-12-04.
+   */
+  shape?: BasinGuideShape;
   /** Width × height × depth (mm). */
   sizeMm: [number, number, number];
   installation: MaterialInput['installation'];
@@ -157,16 +163,21 @@ export async function renderDirectionGuides(
   elevation = GUIDE_ELEVATION_DEGREES,
 ): Promise<DirectionGuide[]> {
   const [widthMm, heightMm, depthMm] = input.sizeMm;
-  const model = createTemplateModel({
-    kind: input.category as ReconstructionKind,
-    color: '#d6d6d6',
-    widthMm,
-    heightMm,
-    depthMm,
-    version: 2,
-    face: standsOnFloor(input.installation) ? 'floor' : 'back',
-    ...modelOptions(input.form, input.lid, input.skirt),
-  });
+  // A basin's trial shape is drawn as the trial drew it (tests/direction-photo-methods/guide-variants.ts
+  // renderModelGuides: the same grey, light, camera and frame); anything else is its standard model.
+  const shape = input.category === 'basin' ? input.shape : undefined;
+  const model = shape
+    ? createBasinGuideShape(shape, input.sizeMm)
+    : createTemplateModel({
+        kind: input.category as ReconstructionKind,
+        color: '#d6d6d6',
+        widthMm,
+        heightMm,
+        depthMm,
+        version: 2,
+        face: standsOnFloor(input.installation) ? 'floor' : 'back',
+        ...modelOptions(input.form, input.lid, input.skirt),
+      });
   matteGrey(model);
   const scene = new Scene();
   scene.add(model, new AmbientLight('#ffffff', 1.6));
@@ -250,7 +261,8 @@ export async function renderDirectionGuides(
     }
     return guides;
   } finally {
-    disposeTemplateModel(model);
+    if (shape) disposeBasinGuideShape(model);
+    else disposeTemplateModel(model);
     renderer?.dispose();
     renderer?.forceContextLoss();
   }

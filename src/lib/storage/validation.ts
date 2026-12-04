@@ -20,6 +20,7 @@ import { z } from 'zod';
 import { validateQuad } from '../render/math';
 import { validateSurfaceRegions } from '../room-surface-regions';
 import { materialPricingSchema, quoteDocumentSchema } from '../quote-validation';
+import { BASIN_SHAPE_CHOICES } from '../direction-photo/basin-shape-names';
 
 const id = z.string().uuid();
 const number = z.number().finite().min(-1_000_000).max(1_000_000);
@@ -886,6 +887,7 @@ export const materialInputSchema = z
       .object({ version: z.union([z.literal(1), z.literal(2)]), kind: z.string().min(1).max(100) })
       .optional(),
     pricing: materialPricingSchema.optional(),
+    basinShape: z.enum(BASIN_SHAPE_CHOICES).optional(),
     name: z.string().trim().min(1).max(200),
     brand: z.string().max(200),
     code: z.string().max(200),
@@ -924,6 +926,13 @@ export const materialInputSchema = z
     defaultPattern: z.enum(['grid', 'brick']),
   })
   .superRefine((input, context) => {
+    // The direction-photo guide's shape is a basin's only (item 11, 2026-12-04).
+    if (input.basinShape && input.category !== 'basin')
+      context.addIssue({
+        code: 'custom',
+        message: '가이드 모양은 세면대에만 저장해요.',
+        path: ['basinShape'],
+      });
     if (input.category === 'showerCurtain' && input.depthMm <= 0)
       context.addIssue({
         code: 'custom',

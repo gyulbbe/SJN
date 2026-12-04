@@ -128,6 +128,13 @@ export type MaterialVersion = {
   subcategoryName?: string;
   reconstruction?: { version: 1 | 2; kind: string };
   pricing?: MaterialPricing;
+  /**
+   * A basin's shape for its AI direction-photo guide (src/lib/direction-photo/basin-shape-names.ts):
+   * one of the four standard forms or a sanitary-ware trial shape, as picked in the material form.
+   * Basins only; none (every material saved before 2026-12-04) draws the default for its installation.
+   * The room still draws the basin's standard model.
+   */
+  basinShape?: import('./direction-photo/basin-shape-names').BasinShapeChoice;
   id: string;
   materialId: string;
   version: number;

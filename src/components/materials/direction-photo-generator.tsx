@@ -34,6 +34,16 @@ import {
 } from '@/lib/direction-photo/contract';
 import type { DirectionGuide } from '@/lib/direction-photo/guide-render';
 import {
+  BASIN_GUIDE_SHAPE_LABELS,
+  BASIN_GUIDE_SHAPES,
+  BASIN_STANDARD_FORMS,
+  basinRequestForm,
+  defaultBasinShape,
+  isBasinGuideShape,
+  isBasinShapeChoice,
+  type BasinShapeChoice,
+} from '@/lib/direction-photo/basin-shape-names';
+import {
   TOILET_BODY_COLORS,
   TOILET_LABELS,
   TOILET_SEAT_COLORS,
@@ -132,6 +142,8 @@ export function DirectionPhotoGenerator({
   userId,
   disabled,
   hasCover,
+  basinShape,
+  onBasinShapeChange,
   onApply,
 }: {
   category: MaterialCategory;
@@ -142,6 +154,12 @@ export function DirectionPhotoGenerator({
   userId?: string | null;
   disabled: boolean;
   hasCover: boolean;
+  /**
+   * A basin's guide shape as the material keeps it (MaterialVersion.basinShape; none: the default for
+   * its installation, as before 2026-12-04) and where a pick goes (the form, saved with the material).
+   */
+  basinShape?: BasinShapeChoice;
+  onBasinShapeChange?: (shape: BasinShapeChoice) => void;
   onApply: (photos: MadePhoto[], cover?: File) => Promise<void>;
 }) {
   const kind = isDirectionPhotoCategory(category) ? category : undefined;
@@ -181,8 +199,22 @@ export function DirectionPhotoGenerator({
   const alive = useRef(true);
 
   const forms = kind ? (DIRECTION_PHOTO_FORMS[kind] as readonly DirectionPhotoForm[]) : [];
-  const shape: DirectionPhotoForm =
-    chosen && forms.includes(chosen) ? chosen : defaultForm(kind ?? 'bath', installation);
+  // A basin's shape is the material's (kept with it since 2026-12-04, item 11): a standard form or a
+  // trial guide shape, whose request names the standard form closest to it until the N1 request.
+  const [pickedBasin, setPickedBasin] = useState<BasinShapeChoice>();
+  const basinChoice: BasinShapeChoice | undefined =
+    kind === 'basin'
+      ? ([onBasinShapeChange ? basinShape : pickedBasin].find(isBasinShapeChoice) ??
+        defaultBasinShape(installation))
+      : undefined;
+  const guideShape = basinChoice && isBasinGuideShape(basinChoice) ? basinChoice : undefined;
+  const shape: DirectionPhotoForm = basinChoice
+    ? basinRequestForm(basinChoice)
+    : chosen && forms.includes(chosen)
+      ? chosen
+      : defaultForm(kind ?? 'bath', installation);
+  const pickBasin = (value: BasinShapeChoice) =>
+    onBasinShapeChange ? onBasinShapeChange(value) : setPickedBasin(value);
   const entered = widthMm > 0 && heightMm > 0 && depthMm > 0;
   // The route's own range: a size it would turn down (a tile's 9 mm depth left after switching the
   // category) draws no guide and sends nothing.
@@ -211,6 +243,7 @@ export function DirectionPhotoGenerator({
   const inputs = JSON.stringify([
     kind,
     shape,
+    guideShape,
     lid,
     skirt,
     bodyColor,
@@ -222,7 +255,17 @@ export function DirectionPhotoGenerator({
   ]);
   // What the guides are drawn from. They are drawn again a moment after it changes; until then the
   // ones shown are another shape's, and a request with them would say one shape and show another.
-  const guideInput = JSON.stringify([kind, shape, lid, skirt, widthMm, heightMm, depthMm, installation]);
+  const guideInput = JSON.stringify([
+    kind,
+    shape,
+    guideShape,
+    lid,
+    skirt,
+    widthMm,
+    heightMm,
+    depthMm,
+    installation,
+  ]);
 
   const keep = (blob: Blob) => {
     const url = URL.createObjectURL(blob);
@@ -276,7 +319,15 @@ export function DirectionPhotoGenerator({
         try {
           const { renderDirectionGuides } = await import('@/lib/direction-photo/guide-render');
           const made = await renderDirectionGuides(
-            { category: kind, form: shape, lid, skirt, sizeMm: [widthMm, heightMm, depthMm], installation },
+            {
+              category: kind,
+              form: shape,
+              lid,
+              skirt,
+              ...(guideShape && { shape: guideShape }),
+              sizeMm: [widthMm, heightMm, depthMm],
+              installation,
+            },
             PRODUCT_DIRECTIONS,
           );
           if (!current) return;
@@ -297,7 +348,20 @@ export function DirectionPhotoGenerator({
       current = false;
       clearTimeout(timer);
     };
-  }, [kind, shape, lid, skirt, widthMm, heightMm, depthMm, installation, sized, wallToilet, guideInput]);
+  }, [
+    kind,
+    shape,
+    guideShape,
+    lid,
+    skirt,
+    widthMm,
+    heightMm,
+    depthMm,
+    installation,
+    sized,
+    wallToilet,
+    guideInput,
+  ]);
 
   const addRefs = (event: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.target.files ?? []);
@@ -675,19 +739,44 @@ export function DirectionPhotoGenerator({
       <div className={styles.toolbar}>
         <label className="field">
           {kind === 'toilet' ? '몸통' : '모양'}
-          <select
-            className="input"
-            aria-label={kind === 'toilet' ? '변기 몸통' : '가이드 모양'}
-            value={shape}
-            disabled={!!running}
-            onChange={(event) => setChosen(event.target.value as DirectionPhotoForm)}
-          >
-            {forms.map((value) => (
-              <option key={value} value={value}>
-                {FORM_LABELS[value]}
-              </option>
-            ))}
-          </select>
+          {basinChoice ? (
+            <select
+              className="input"
+              aria-label="가이드 모양"
+              value={basinChoice}
+              disabled={!!running}
+              onChange={(event) => pickBasin(event.target.value as BasinShapeChoice)}
+            >
+              <optgroup label="기본 모양">
+                {BASIN_STANDARD_FORMS.map((value) => (
+                  <option key={value} value={value}>
+                    {FORM_LABELS[value]}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="세면대 모양(옆·뒤 사진 시험에서 맞춘 모양)">
+                {BASIN_GUIDE_SHAPES.map((value) => (
+                  <option key={value} value={value}>
+                    {BASIN_GUIDE_SHAPE_LABELS[value]}
+                  </option>
+                ))}
+              </optgroup>
+            </select>
+          ) : (
+            <select
+              className="input"
+              aria-label={kind === 'toilet' ? '변기 몸통' : '가이드 모양'}
+              value={shape}
+              disabled={!!running}
+              onChange={(event) => setChosen(event.target.value as DirectionPhotoForm)}
+            >
+              {forms.map((value) => (
+                <option key={value} value={value}>
+                  {FORM_LABELS[value]}
+                </option>
+              ))}
+            </select>
+          )}
         </label>
         {lid && (
           <label className="field">
