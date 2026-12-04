@@ -4,7 +4,15 @@ import { getActiveDesign } from '../src/lib/designs';
 import { seedTestTiles } from '../tests/helpers/catalog-fixtures.mjs';
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import sharp from 'sharp';
-import { DEFAULT_TILE, DEFAULT_COLOR, type ProjectDocument, type Quad } from '../src/lib/types';
+import {
+  DEFAULT_TILE,
+  DEFAULT_COLOR,
+  type FixtureInstance,
+  type ProjectDocument,
+  type Quad,
+} from '../src/lib/types';
+import { fitPhotoWidth } from '../src/lib/product-photo-size';
+import { fixtureSlotBox, keepBoxInside } from '../src/lib/room-slot';
 
 let app: AuthenticatedApp;
 test.beforeEach(async ({ page }) => {
@@ -368,8 +376,23 @@ test('기본 공간 각도 썸네일 전환은 제품 개수·단가·설치 위
   expect(next.materialVersionId).toBe(fixture.materialVersionId);
   expect(next.viewIndex).toBe(1);
   expect(changed.materialUsage).toEqual(before.materialUsage);
-  for (const key of ['face', 'u', 'v', 'scale', 'widthMm', 'heightMm'] as const)
+  for (const key of ['face', 'scale', 'widthMm', 'heightMm'] as const)
     expect(next.roomPlacement?.[key]).toEqual(fixture.roomPlacement?.[key]);
+  // The place stays, moved only as far as keeping the whole product in the room needs: the 왼쪽
+  // photo (wide) shows about 1.6 m across at 143%, so at 31% it would stand past the left wall
+  // (since 23ef27d the room keeps the width a photo shows, item 18).
+  const room = changed.scene.room!;
+  const box = fixtureSlotBox(next, {
+    [next.materialVersionId]: { depthMm: 400, views: [{ direction: '정면' }, { direction: '왼쪽' }] },
+  })!;
+  expect(box.widthMm).toBeCloseTo(shown(next), 6);
+  const kept = keepBoxInside(room, next.roomPlacement!.face, box, {
+    u: fixture.roomPlacement!.u,
+    v: fixture.roomPlacement!.v,
+  });
+  expect(next.roomPlacement?.u).toBeCloseTo(kept.u, 9);
+  expect(next.roomPlacement?.v).toBeCloseTo(kept.v, 9);
+  expect(Math.abs(next.roomPlacement!.u - fixture.roomPlacement!.u) * room.widthMm).toBeLessThan(100);
   expect(next.roomPlacement?.imageAspect).toBe(2);
   expect(next.roomPlacement?.contentBounds).not.toEqual(fixture.roomPlacement?.contentBounds);
   const imagesFit = await page
@@ -487,6 +510,17 @@ async function openRoomProject(page: Page) {
   await expect(page.locator('.canvas-loading')).toHaveCount(0, { timeout: 30000 });
 }
 const fixtures = async (page: Page) => getActiveDesign(await savedProject(page))!.scene.fixtures;
+/**
+ * The width a photo product shows across its face (mm): the visible part of its photo drawn at the
+ * registered height. Free places and keeping a product inside the room measure this width since
+ * 23ef27d (item 18, user decision 12-01), not the registered one: the red front photo below (100 of
+ * 200 px wide, 185 of 200 px high) shows about 324 mm for its registered 600.
+ */
+function shown(fixture: FixtureInstance) {
+  const p = fixture.roomPlacement!;
+  const b = p.contentBounds;
+  return fitPhotoWidth(p.heightMm, b, p.imageAspect) * (b.right - b.left) * p.scale;
+}
 
 test('벽에 놓는 제품은 놓을 때 그 벽에 맞는 각도 사진으로 놓인다', async ({ page }) => {
   test.setTimeout(240000);
@@ -537,13 +571,17 @@ test('바닥 제품을 연달아 놓아도 같은 자리에 겹치지 않는다'
   await tile.click();
   await expect.poll(async () => (await fixtures(page)).length).toBe(3);
   const all = await fixtures(page);
-  // The floor is 2400 × 2400 mm; each product is 600 wide and 400 deep, with 50 mm between.
+  // The floor is 2400 × 2400 mm; each product is as wide as its photo shows (about 324 mm, not the
+  // registered 600) and 400 deep, with 50 mm between.
   const rects = all.map((item) => {
     const p = item.roomPlacement!;
     expect(p.face).toBe('floor');
+    const half = shown(item) / 2;
+    expect(half * 2).toBeGreaterThan(300);
+    expect(half * 2).toBeLessThan(350);
     const x = (p.u - 0.5) * 2400,
       z = p.v * 2400;
-    return { x0: x - 300 * p.scale, x1: x + 300 * p.scale, z0: z - 200 * p.scale, z1: z + 200 * p.scale };
+    return { x0: x - half, x1: x + half, z0: z - 200 * p.scale, z1: z + 200 * p.scale };
   });
   for (const r of rects) {
     expect(r.x0).toBeGreaterThanOrEqual(-1200 - 0.5);
@@ -612,8 +650,10 @@ test('제품을 복제하면 원본 위가 아니라 가까운 빈 자리에 놓
   expect(copy.roomPlacement?.face).toBe('floor');
   const gapX = Math.abs(copy.roomPlacement!.u - original.roomPlacement!.u) * 2400;
   const gapZ = Math.abs(copy.roomPlacement!.v - original.roomPlacement!.v) * 2400;
-  // 600 wide, 400 deep, 50 mm apart: clear along one of the axes.
-  expect(gapX >= 650 - 1e-6 || gapZ >= 450 - 1e-6).toBe(true);
+  // As wide as the photos show (about 324 mm), 400 deep, 50 mm apart: clear along one of the axes.
+  const across = shown(original) / 2 + shown(copy) / 2 + 50;
+  expect(across).toBeLessThan(650);
+  expect(gapX >= across - 1e-6 || gapZ >= 450 - 1e-6).toBe(true);
   await expect(page.getByTestId('facing-notice')).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('copy-apart.png'), fullPage: true });
 });

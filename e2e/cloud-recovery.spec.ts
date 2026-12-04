@@ -65,7 +65,13 @@ async function cloudFixture(page: Page) {
     route.fulfill({ json: { user: { id: ownerId, email: 'fixture@example.test' } } }),
   );
   await page.route('**/api/d1/role', (route) => route.fulfill({ json: { isAdmin: false } }));
-  await page.route('**/api/d1/materials', (route) => route.fulfill({ json: [] }));
+  // An empty library: since the list paging (bc23bfa, 10-23) the drawer asks one page at a time.
+  await page.route('**/api/d1/materials', (route) =>
+    route.fulfill({
+      json:
+        route.request().postDataJSON()?.operation === 'page' ? { items: [], nextCursor: null, total: 0 } : [],
+    }),
+  );
   const contentHash = createHash('sha256').update(image).digest('hex');
   await page.route('**/api/d1/assets?*', (route) => {
     if (new URL(route.request().url()).searchParams.get('raw') === '1')

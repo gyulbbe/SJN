@@ -14,6 +14,8 @@ test.use({ channel: 'chrome', actionTimeout: 15000 });
 test.setTimeout(240000);
 
 const red = [210, 40, 40, 255];
+/** One level per channel: the WebP list image's rounding (measured 211 for 210, see imageColor). */
+const LIST_IMAGE_TOLERANCE = 1;
 const green = [30, 180, 80, 255];
 async function imageFile(name: string, color: number[]) {
   const buffer = await sharp({
@@ -28,18 +30,29 @@ async function imageFile(name: string, color: number[]) {
     .toBuffer();
   return { name, mimeType: 'image/png', buffer };
 }
-async function imageColor(locator: Locator, expected: number[]) {
+/**
+ * The picture's colour (1 × 1 px). `tolerance` > 0 only for the editor's list image: a WebP copy at
+ * quality 0.82 (src/lib/list-images.ts, since the list thumbnails of 10-23) that turns a flat
+ * 210, 40, 40 into 211, 40, 40.
+ */
+async function imageColor(locator: Locator, expected: number[], tolerance = 0) {
+  const near = (color: number[]) =>
+    color.length === expected.length && color.every((value, i) => Math.abs(value - expected[i]) <= tolerance)
+      ? expected
+      : color;
   await expect
     .poll(async () =>
-      locator.evaluate((element) => {
-        if (!(element instanceof HTMLImageElement) || !element.complete || !element.naturalWidth) return [];
-        const canvas = document.createElement('canvas');
-        canvas.width = 1;
-        canvas.height = 1;
-        const context = canvas.getContext('2d')!;
-        context.drawImage(element, 0, 0, 1, 1);
-        return [...context.getImageData(0, 0, 1, 1).data];
-      }),
+      locator
+        .evaluate((element) => {
+          if (!(element instanceof HTMLImageElement) || !element.complete || !element.naturalWidth) return [];
+          const canvas = document.createElement('canvas');
+          canvas.width = 1;
+          canvas.height = 1;
+          const context = canvas.getContext('2d')!;
+          context.drawImage(element, 0, 0, 1, 1);
+          return [...context.getImageData(0, 0, 1, 1).data];
+        })
+        .then(near),
     )
     .toEqual(expected);
 }
@@ -63,6 +76,7 @@ async function editorTileColor(page: Page, name: string, color: number[]) {
   await imageColor(
     page.locator('button.material-tile').filter({ hasText: name }).getByRole('img', { name, exact: true }),
     color,
+    LIST_IMAGE_TOLERANCE,
   );
 }
 

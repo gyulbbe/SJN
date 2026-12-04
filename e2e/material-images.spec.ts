@@ -67,7 +67,7 @@ async function checkDisplays(page: Page, name: string, color: number[], tile = f
   await imageColor(detail.getByRole('img', { name, exact: true }), color);
   await detail.screenshot({ path: test.info().outputPath('material-detail.png') });
   await detail.getByRole('button', { name: '닫기', exact: true }).click();
-  await page.goto('http://127.0.0.1:3000/');
+  await page.goto('/');
   await page.getByRole('button', { name: '기본 공간으로 시작', exact: true }).click();
   await page.getByRole('button', { name: '공간 만들기', exact: true }).click();
   await expect(page.getByTestId('editor-canvas')).toBeVisible();
@@ -100,7 +100,7 @@ for (const hasFront of [true, false]) {
   test(`제품 이미지만 등록: ${hasFront ? '두 번째 정면 사진 우선' : '정면 없으면 첫 사진'} · 목록·상세·편집 목록·사용 내역 동일`, async ({
     page,
   }) => {
-    await page.goto('http://127.0.0.1:3000/admin/materials');
+    await page.goto('/admin/materials');
     await page.getByRole('button', { name: '자재 등록', exact: true }).click();
     const form = page.getByRole('dialog', { name: '자재 등록', exact: true });
     const name = hasFront ? '정면 자동 표시 검증 제품' : '첫 사진 자동 표시 검증 제품';
@@ -154,7 +154,7 @@ test('타일 한 장을 사각형으로 선택하면 규격 비율로 잘라 텍
     .composite([{ input: tile, left: 100, top: 150 }])
     .png()
     .toBuffer();
-  await page.goto('http://127.0.0.1:3000/admin/materials');
+  await page.goto('/admin/materials');
   await page.getByRole('button', { name: '자재 등록', exact: true }).click();
   const form = page.getByRole('dialog', { name: '자재 등록', exact: true });
   await form.getByLabel('상품명').fill('사각형 선택 검증 타일');
@@ -233,7 +233,7 @@ test('타일 한 장을 사각형으로 선택하면 규격 비율로 잘라 텍
 });
 
 test('타일은 텍스처만 등록: 상품 소개·대표 설정 없이 목록·상세·편집·사용 내역 표시', async ({ page }) => {
-  await page.goto('http://127.0.0.1:3000/admin/materials');
+  await page.goto('/admin/materials');
   await page.getByRole('button', { name: '자재 등록', exact: true }).click();
   const form = page.getByRole('dialog', { name: '자재 등록', exact: true });
   const name = '텍스처 자동 표시 검증 타일';
@@ -260,7 +260,7 @@ test('작은 제품 사진도 안내 없이 올라가고 한꺼번에 올린 여
       .png()
       .toBuffer(),
   });
-  await page.goto('http://127.0.0.1:3000/admin/materials');
+  await page.goto('/admin/materials');
   await page.getByRole('button', { name: '자재 등록', exact: true }).click();
   const form = page.getByRole('dialog', { name: '자재 등록', exact: true });
   await form.getByLabel('카테고리', { exact: true }).selectOption('toilet');
