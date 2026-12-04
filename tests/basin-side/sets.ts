@@ -55,3 +55,28 @@ export function holdout(manifest: Record<string, { other?: unknown; otherNote?: 
     sideViews(c).map((view) => ({ id: c.id, view })),
   );
 }
+
+/**
+ * Answer orders for `n` sheets, each a permutation of `methods`, with every method in every position
+ * equally often (needs n a multiple of methods.length): every permutation the same number of times,
+ * the rest from cyclic turns, then the sheets shuffled with `rand`.
+ */
+export function balancedOrders<M>(n: number, methods: readonly M[], rand: () => number): M[][] {
+  const k = methods.length;
+  if (n % k) throw new Error(`${n} sheets cannot hold ${k} answers in balanced positions`);
+  const perms: M[][] = [];
+  const permute = (rest: readonly M[], head: M[]) => {
+    if (!rest.length) perms.push(head);
+    rest.forEach((m, i) => permute([...rest.slice(0, i), ...rest.slice(i + 1)], [...head, m]));
+  };
+  permute(methods, []);
+  const orders: M[][] = [];
+  for (let r = 0; r < Math.floor(n / perms.length); r++) orders.push(...perms);
+  const base = perms[Math.floor(rand() * perms.length)];
+  for (let r = 0; orders.length < n; r++) orders.push([...base.slice(r % k), ...base.slice(0, r % k)]);
+  for (let i = orders.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [orders[i], orders[j]] = [orders[j], orders[i]];
+  }
+  return orders;
+}

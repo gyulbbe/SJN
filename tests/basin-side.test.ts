@@ -6,7 +6,7 @@ import {
   SWATCH_SENTENCE,
   materialSentence,
 } from './basin-side/methods';
-import { BASINS, BLIND, DEV, holdout, isLong, sideViews } from './basin-side/sets';
+import { balancedOrders, BASINS, BLIND, DEV, holdout, isLong, sideViews } from './basin-side/sets';
 import { largestOpaqueSquare } from './basin-side/swatch';
 import { moveRound, MOVED_TO } from './basin-side/ledger';
 import { budgetCheck, counted, DAILY } from './export-photoreal/budget';
@@ -137,6 +137,18 @@ describe("item 11's own Cloudflare ledger (step 85)", () => {
 });
 
 describe('basin side-photo trial helpers', () => {
+  it('orders three answers on 21 sheets with every method in every position 7 times', () => {
+    let seed = 7;
+    const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+    const orders = balancedOrders(21, ['G2', 'N1', 'N3'], rand);
+    expect(orders).toHaveLength(21);
+    for (const order of orders) expect([...order].sort()).toEqual(['G2', 'N1', 'N3']);
+    for (const m of ['G2', 'N1', 'N3'])
+      for (let pos = 0; pos < 3; pos++) expect(orders.filter((o) => o[pos] === m)).toHaveLength(7);
+    expect(new Set(orders.map((o) => o.join())).size).toBe(6);
+    expect(() => balancedOrders(20, ['G2', 'N1', 'N3'], rand)).toThrow();
+  });
+
   it('names colours', () => {
     expect(colourWords([235, 235, 232])).toBe('white');
     expect(colourWords([30, 30, 32])).toBe('black');
