@@ -183,14 +183,64 @@ export function heldOutSpecs(materialIds: readonly string[]): SceneSpec[] {
     },
   ];
 }
+/**
+ * Open issue 9-b, step 123 (docs/recheck-20261205.md 6절): the 11-14 dark-wall case (x-charcoal 777001,
+ * a bright piece beside the tap and a thin line on the basin top) drawn again in this checkout. Its
+ * charcoal matte tile is not in this checkout's catalogue cache and nothing is fetched, so the wall is the
+ * cached black tile (glossy); a standard wall-hung basin on the back wall and a standard toilet, as the
+ * 11-14 scenes' standard models. Chosen with SIDE_TILE_SPECS=charcoal.
+ */
+export function charcoalSpecs(materialIds: readonly string[]): SceneSpec[] {
+  const one = (prefix: string) => {
+    const found = materialIds.filter((id) => id.startsWith(prefix));
+    if (found.length !== 1) throw new Error(`material ${prefix}: ${found.length} matches`);
+    return found[0];
+  };
+  return [
+    {
+      id: 'charcoal-0',
+      label: 'dark wall, standard basin and toilet, 0° (9-b)',
+      room: ROOM,
+      wall: one(TILES.black),
+      floor: one(TILES.stoneFloor),
+      standard: [
+        {
+          id: 'basin',
+          kind: 'basin',
+          face: 'back',
+          u: 0.3,
+          v: 0.62,
+          widthMm: 520,
+          heightMm: 380,
+          depthMm: 420,
+          baseHeightMm: 780,
+          extra: { basinVariant: 'wall' },
+        },
+        {
+          id: 'toilet',
+          kind: 'toilet',
+          face: 'floor',
+          u: 0.72,
+          v: 0.2,
+          widthMm: 400,
+          heightMm: 750,
+          depthMm: 680,
+        },
+      ],
+      azimuth: 0,
+    },
+  ];
+}
 /** The scene set the trial tools draw: SIDE_TILE_SPECS=big (item 6), photo (item 9), held (item 10), basin (item 7, tests/basin-photo/specs.ts), else the side-tile scenes. */
 export const sceneSpecs = (materialIds: readonly string[]) =>
-  process.env.SIDE_TILE_SPECS === 'big'
-    ? bigFixtureSpecs(materialIds)
-    : process.env.SIDE_TILE_SPECS === 'photo'
-      ? photoColourSpecs(materialIds)
-      : process.env.SIDE_TILE_SPECS === 'held'
-        ? heldOutSpecs(materialIds)
-        : process.env.SIDE_TILE_SPECS === 'basin'
-          ? basinPhotoSpecs(materialIds)
-          : trialSpecs(materialIds);
+  process.env.SIDE_TILE_SPECS === 'charcoal'
+    ? charcoalSpecs(materialIds)
+    : process.env.SIDE_TILE_SPECS === 'big'
+      ? bigFixtureSpecs(materialIds)
+      : process.env.SIDE_TILE_SPECS === 'photo'
+        ? photoColourSpecs(materialIds)
+        : process.env.SIDE_TILE_SPECS === 'held'
+          ? heldOutSpecs(materialIds)
+          : process.env.SIDE_TILE_SPECS === 'basin'
+            ? basinPhotoSpecs(materialIds)
+            : trialSpecs(materialIds);

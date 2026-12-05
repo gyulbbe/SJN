@@ -500,7 +500,7 @@ test('result walls get their tile colour back; the AI colours stay one click awa
   await dialog.getByRole('link', { name: '4B PNG 저장' }).click();
   expect((await rawDownload).suggestedFilename()).toMatch(/flux-2-klein-4b-AI원본\.png$/);
   await expect(dialog.getByTestId('flux-joints-note')).toHaveText(
-    'AI 원본이에요. 타일 줄눈·무늬는 AI가 그린 그대로라 설계와 다를 수 있어요.',
+    'AI 원본이에요. 타일 색·줄눈·무늬는 AI가 그린 그대로라 설계와 다를 수 있어요.',
   );
   // A narrow screen keeps the new controls inside the dialog.
   await page.setViewportSize({ width: 390, height: 844 });

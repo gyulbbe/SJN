@@ -332,7 +332,7 @@ describe('the joints notice', () => {
       joints: 3,
     });
     expect(original.infos.find((info) => info.key === 'joints')?.text).toBe(
-      'AI 원본이에요. 타일 줄눈·무늬는 AI가 그린 그대로라 설계와 다를 수 있어요.',
+      'AI 원본이에요. 타일 색·줄눈·무늬는 AI가 그린 그대로라 설계와 다를 수 있어요.',
     );
     const none = fluxResultNotices({ products: [], colors, corrected: true, showTiles: false });
     expect(none.infos.map((info) => info.key)).toEqual(['color']);
