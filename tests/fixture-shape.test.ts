@@ -261,6 +261,47 @@ describe('P1: a ceramic the model drew as metal goes back as the render', () => 
     });
     expect(none.data).toEqual(shown.data);
   });
+
+  it('applies the 2-d trials (E1 edge, E2 light) to the basins C2 put back only', () => {
+    // The model's light: the wall 132 (0.8 × in linear light) with a bluish cast; its own basin left a
+    // bright strip 1–2 px right of the render's outline (x 240–241).
+    const tinted = (v: (x: number, y: number) => number[]): Pixels => {
+      const data = new Uint8ClampedArray(W * H * 4);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) data.set([...v(x, y), 255], (y * W + x) * 4);
+      return { width: W, height: H, data };
+    };
+    const shown = tinted((x, y) =>
+      inBasin(x, y)
+        ? [70, 70, 70]
+        : x >= 240 && x < 242 && y >= 100 && y < 260
+          ? [230, 230, 230]
+          : [128, 132, 145],
+    );
+    const base = { shown, capture, mask, layout, fixtures: [basin], metal: new Set([0]), dx: 0, dy: 0 };
+    const tuning = { edge: { reach: 4, diff: 12 }, light: { keep: 0.25 } };
+    const px = (p: Pixels, x: number, y: number) => [...p.data.slice((y * W + x) * 4, (y * W + x) * 4 + 3)];
+    // Off unless the basin is one C2 put back: the same picture as without the trials.
+    const plain = pasteRenderFixtures(base);
+    expect(pasteRenderFixtures({ ...base, tuning }).data).toEqual(plain.data);
+    expect(pasteRenderFixtures({ ...base, reshaped: new Set(), tuning }).data).toEqual(plain.data);
+    // Today: the strip stays, the basin takes the wall's blue.
+    expect(px(plain, 240, 180)).toEqual([230, 230, 230]);
+    const [r, , b] = px(plain, 220, 180);
+    expect(b).toBeGreaterThan(r);
+    // E1: the strip becomes the render's wall lit as the paste; the wall beyond 4 px stays the model's.
+    const e1 = pasteRenderFixtures({ ...base, reshaped: new Set([0]), tuning: { edge: tuning.edge } });
+    for (const x of [240, 241]) expect(Math.abs(px(e1, x, 180)[1] - 132)).toBeLessThan(10);
+    expect(px(e1, 246, 180)).toEqual([128, 132, 145]);
+    expect(px(e1, 220, 180)).toEqual(px(plain, 220, 180));
+    // E2: one gain for the three channels, a quarter of its change from 1: the basin stays near 240, grey.
+    const e2 = pasteRenderFixtures({ ...base, reshaped: new Set([0]), tuning: { light: tuning.light } });
+    const [r2, g2, b2] = px(e2, 220, 180);
+    expect(r2).toBe(g2);
+    expect(g2).toBe(b2);
+    expect(r2).toBeGreaterThan(px(plain, 220, 180)[1]);
+    expect(r2).toBeLessThan(240);
+    expect(px(e2, 240, 180)).toEqual([230, 230, 230]);
+  });
 });
 
 describe('the shapes notice', () => {

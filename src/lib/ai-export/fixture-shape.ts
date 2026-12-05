@@ -671,8 +671,25 @@ const linear = (byte: number) => {
 };
 
 /**
+ * Trials for the basins C2 puts back (open issue 2-d, docs/render-paste-20261205.md); absent: off.
+ * `edge` (E1): faces 1–`reach` px outside the pasted outline whose L* differs from the render's (lit as
+ * the paste) by more than `diff` take the render's, so the model's own basin left just outside goes.
+ * `light` (E2): the paste's gain without its tint, its change from 1 cut to `keep`.
+ */
+export type PasteTuning = {
+  edge?: { reach: number; diff: number };
+  light?: { keep: number };
+};
+
+const lightness = (r: number, g: number, b: number) => {
+  const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return y > 216 / 24389 ? 116 * Math.cbrt(y) - 16 : (24389 / 27) * y;
+};
+
+/**
  * `shown`: the picture finished without the cut-outs of `metal`, the model's shift `dx`, `dy`; the
  * render's pixels of those ceramics go on at their place, lit by the model's light around them.
+ * `tuning` applies to the fixtures of `reshaped` only (C2's basins).
  */
 export function pasteRenderFixtures(input: {
   shown: Pixels;
@@ -683,6 +700,8 @@ export function pasteRenderFixtures(input: {
   metal: ReadonlySet<number>;
   dx: number;
   dy: number;
+  reshaped?: ReadonlySet<number>;
+  tuning?: PasteTuning;
 }): Pixels {
   const { shown, fixtures, metal, dx, dy } = input;
   const { width, height } = shown;
@@ -734,13 +753,36 @@ export function pasteRenderFixtures(input: {
       }
       count++;
     }
-    const gain = lightGain(model, ours, count);
+    const trial = input.reshaped?.has(chosen[k - 1].index) ? input.tuning : undefined;
+    let gain = lightGain(model, ours, count);
+    if (trial?.light) {
+      const lm = 0.2126 * model[0] + 0.7152 * model[1] + 0.0722 * model[2],
+        lo = 0.2126 * ours[0] + 0.7152 * ours[1] + 0.0722 * ours[2];
+      const base = lightGain([lm, lm, lm], [lo, lo, lo], count)[0];
+      const g = 1 + trial.light.keep * (base - 1);
+      gain = [g, g, g];
+    }
+    const lit = (j: number, c: number) => linear(capture.data[j * 4 + c]) * gain[c];
     for (let i = 0; i < n; i++) {
       if (own[i] !== k) continue;
       const j = from(i);
       if (j < 0) continue;
-      for (let c = 0; c < 3; c++) out[i * 4 + c] = toByte(linear(capture.data[j * 4 + c]) * gain[c]);
+      for (let c = 0; c < 3; c++) out[i * 4 + c] = toByte(lit(j, c));
     }
+    if (trial?.edge)
+      for (let i = 0; i < n; i++) {
+        if (dist[i] < 1 || dist[i] > trial.edge.reach || own[i] || !render.data[i]) continue;
+        const j = from(i);
+        if (j < 0) continue;
+        const ours = lightness(lit(j, 0), lit(j, 1), lit(j, 2));
+        const now = lightness(
+          linear(shown.data[i * 4]),
+          linear(shown.data[i * 4 + 1]),
+          linear(shown.data[i * 4 + 2]),
+        );
+        if (Math.abs(now - ours) <= trial.edge.diff) continue;
+        for (let c = 0; c < 3; c++) out[i * 4 + c] = toByte(lit(j, c));
+      }
   }
   return { width, height, data: out };
 }
