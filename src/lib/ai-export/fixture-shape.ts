@@ -671,18 +671,12 @@ const linear = (byte: number) => {
 };
 
 /**
- * Trials for the basins C2 puts back (open issue 2-d, docs/render-paste-20261205.md); absent: off.
- * `edge` (E1): faces 1–`reach` px outside the pasted outline whose L* differs from the render's (lit as
+ * The paste of the basins C2 puts back (open issue 2-d, docs/render-paste-20261205.md; the app since step
+ * 126, blind 5 / 3 / 0). `edge` (E1): faces 1–`reach` px outside the pasted outline whose L* differs from the render's (lit as
  * the paste) by more than `diff` take the render's, so the model's own basin left just outside goes.
  * `light` (E2): the paste's gain without its tint, its change from 1 cut to `keep`.
  */
-export type PasteTuning = {
-  edge?: { reach: number; diff: number };
-  light?: { keep: number };
-};
-
-/** E1 and E2 together (step 125, after both passed the step-124 blind check): still a trial. */
-export const PASTE_E12: PasteTuning = { edge: { reach: 4, diff: 12 }, light: { keep: 0.25 } };
+export const PASTE_E12 = { edge: { reach: 4, diff: 12 }, light: { keep: 0.25 } } as const;
 
 const lightness = (r: number, g: number, b: number) => {
   const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -692,7 +686,7 @@ const lightness = (r: number, g: number, b: number) => {
 /**
  * `shown`: the picture finished without the cut-outs of `metal`, the model's shift `dx`, `dy`; the
  * render's pixels of those ceramics go on at their place, lit by the model's light around them.
- * `tuning` applies to the fixtures of `reshaped` only (C2's basins).
+ * PASTE_E12 applies to the fixtures of `reshaped` only (C2's basins); `old`: not at all (before step 126).
  */
 export function pasteRenderFixtures(input: {
   shown: Pixels;
@@ -704,7 +698,7 @@ export function pasteRenderFixtures(input: {
   dx: number;
   dy: number;
   reshaped?: ReadonlySet<number>;
-  tuning?: PasteTuning;
+  old?: boolean;
 }): Pixels {
   const { shown, fixtures, metal, dx, dy } = input;
   const { width, height } = shown;
@@ -756,7 +750,7 @@ export function pasteRenderFixtures(input: {
       }
       count++;
     }
-    const trial = input.reshaped?.has(chosen[k - 1].index) ? input.tuning : undefined;
+    const trial = !input.old && input.reshaped?.has(chosen[k - 1].index) ? PASTE_E12 : undefined;
     let gain = lightGain(model, ours, count);
     if (trial?.light) {
       const lm = 0.2126 * model[0] + 0.7152 * model[1] + 0.0722 * model[2],

@@ -61,7 +61,6 @@ import {
   trimCarried,
   DETACHED_CARRY,
   trimProtrusions,
-  type PasteTuning,
   type TrimmedPiece,
 } from './fixture-shape';
 import { OUTLINE_RIMS, restoreResultJoints, type JointRestore } from './joints';
@@ -169,8 +168,8 @@ export type RefineTuning = {
    */
   shapeBelow?: number | false;
   shapeFallback?: boolean;
-  /** Trials E1 / E2 on the basins C2 puts back (fixture-shape.ts PasteTuning, open issue 2-d); absent: off. */
-  paste?: PasteTuning;
+  /** Absent: PASTE_E12 on the basins C2 puts back (the app since step 126); false: the paste before. */
+  paste?: false;
   /**
    * docs/photo-shape-20261121.md (T2): taps the model drew on a basin leave its cut-out with their
    * stem (fixture-shape.ts trimBasinTaps); absent: TAP_RISE / TAP_THIN, false: T1 only.
@@ -259,7 +258,7 @@ export function refineCurrentResult(input: RefineInput): CurrentRefine {
       dx,
       dy,
       reshaped,
-      ...(tuning?.paste ? { tuning: tuning.paste } : {}),
+      ...(tuning?.paste === false ? { old: true } : {}),
     }),
     metal: [...metal],
     ...(reshaped.size ? { reshaped: [...reshaped] } : {}),
