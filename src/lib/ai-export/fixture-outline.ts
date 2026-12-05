@@ -94,8 +94,6 @@ export type FixtureVerdict = {
   used: boolean;
   /** Trial rescue (clipCuts): the clipped cut-out's scores, when the plain one did not pass. */
   rescue?: { iou: number; recall: number; top: number; ratio: number; used: boolean };
-  /** Trial (item 9-a): the cut-out from the bigger window (`retry`), when the first one did not pass. */
-  retry?: { iou: number; used: boolean; rescue?: FixtureVerdict['rescue'] };
   /** Trial (item 9-a, `partial`): the render outline plus the cut-out near it, with its area ratio. */
   partial?: { ratio: number; used: boolean };
 };
@@ -127,38 +125,6 @@ export function outlineCrops(
     crops.push({ fixture, left, top, width: right - left, height: bottom - top });
   }
   return crops;
-}
-
-/**
- * Trial (item 9-a, step 109, docs/cutout-haze-2-20261205.md): the bigger window to cut a fixture out
- * again when its first cut-out failed: the box grown by RETRY_PAD each way, then made at most
- * RETRY_ASPECT times wider than tall (taller about the box's middle; a thin basin's crop is flat and the
- * model's deeper bowl falls out of it).
- */
-export const RETRY_PAD = 0.6;
-export const RETRY_ASPECT = 1.2;
-export function retryCrop(
-  fixture: number,
-  box: readonly [number, number, number, number],
-  size: { width: number; height: number },
-): OutlineCrop | undefined {
-  const [l, t, r, b] = box;
-  const bw = r - l,
-    bh = b - t;
-  const left = Math.max(0, Math.floor((l - bw * RETRY_PAD) * size.width)),
-    right = Math.min(size.width, Math.ceil((r + bw * RETRY_PAD) * size.width));
-  let top = (t - bh * RETRY_PAD) * size.height,
-    bottom = (b + bh * RETRY_PAD) * size.height;
-  const tall = (right - left) / RETRY_ASPECT;
-  if (bottom - top < tall) {
-    const middle = ((t + b) / 2) * size.height;
-    top = middle - tall / 2;
-    bottom = middle + tall / 2;
-  }
-  const y0 = Math.max(0, Math.floor(top)),
-    y1 = Math.min(size.height, Math.ceil(bottom));
-  if (right - left < MIN_CROP || y1 - y0 < MIN_CROP) return undefined;
-  return { fixture, left, top: y0, width: right - left, height: y1 - y0 };
 }
 
 /** A crop of `image` (RGBA, top-down). */
@@ -210,13 +176,8 @@ export function cutoutMask(input: {
    */
   rescueGuard?: { recall: number; top: number; ratio: number };
   /**
-   * Trial (item 9-a, default none): cut-outs of bigger windows (`retryCrop`), one per fixture at most.
-   * A ceramic whose cut-out fails is judged again on its retry by the same rules.
-   */
-  retry?: readonly Cut[];
-  /**
-   * Trial (item 9-a, default off): a ceramic whose cut-outs all fail keeps the render's outline, plus the
-   * pixels of its cut-out (the one covering more of the render fixture) within `clip` px of the render
+   * Trial (item 9-a, default off): a ceramic whose cut-out fails keeps the render's outline, plus the
+   * pixels of its cut-out within `clip` px of the render
    * fixture, when the two together are at most `ratio` times the render fixture: the model's fixture
    * reaching past the render's outline stays the model's instead of being painted over with wall.
    */
@@ -315,7 +276,7 @@ export function cutoutMask(input: {
   };
   for (const original of cuts) {
     const first = judge(original);
-    let { cut, used } = first;
+    const { cut, used } = first;
     const verdict: FixtureVerdict = {
       fixture: cut.fixture,
       iou: round(first.iou),
@@ -324,20 +285,9 @@ export function cutoutMask(input: {
     };
     verdicts.push(verdict);
     const ceramic = CERAMIC_KINDS.includes(fixtures[original.fixture]?.kind);
-    const again = !used && ceramic ? input.retry?.find((c) => c.fixture === original.fixture) : undefined;
-    if (again) {
-      const second = judge(again);
-      verdict.retry = {
-        iou: round(second.iou),
-        used: second.used,
-        ...(second.rescue ? { rescue: second.rescue } : {}),
-      };
-      if (second.used) ({ cut, used } = second);
-    }
     if (!used && ceramic && input.partial) {
-      // The render outline stays; the cut-out (the one covering more of the fixture) near it is added.
-      const base = again && score(again).recall > score(original).recall ? again : original;
-      const near = clipCut(base, own, (label) => ownIndex(label), width, input.partial.clip);
+      // The render outline stays; its cut-out near it is added.
+      const near = clipCut(original, own, (label) => ownIndex(label), width, input.partial.clip);
       let mine = 0,
         extra = 0;
       for (let y = 0; y < near.height; y++)

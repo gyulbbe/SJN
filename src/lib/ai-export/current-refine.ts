@@ -194,11 +194,6 @@ type RefineInput = {
    */
   soft?: Pixels;
   cuts?: readonly Cut[];
-  /**
-   * Trial (item 9-a K1): cut-outs of bigger windows (fixture-outline.ts `retryCrop`), tried for a
-   * ceramic whose cut-out fails. Absent: none (the app).
-   */
-  retryCuts?: readonly Cut[];
   tuning?: RefineTuning;
 };
 
@@ -293,18 +288,6 @@ function refineSteps(input: RefineInput): CurrentRefine {
       : undefined;
   if (trim && carried?.trimmed.length) trim.trimmed.push(...carried.trimmed);
   const cuts = carried?.cuts ?? trim?.cuts ?? input.cuts;
-  // The bigger windows' cut-outs (trial, item 9-a) go through the same trims as the first ones.
-  const retryCuts =
-    input.retryCuts && renderMask
-      ? (() => {
-          const tapped =
-            tapLimits && input.behind
-              ? trimBasinTaps({ cuts: input.retryCuts, renderMask, fixtures, ...tapLimits }).cuts
-              : input.retryCuts;
-          const trimmed = trimProtrusions({ cuts: tapped, renderMask, fixtures }).cuts;
-          return carry ? trimCarried({ cuts: trimmed, renderMask, fixtures, ...carry }).cuts : trimmed;
-        })()
-      : undefined;
   const outline =
     input.behind && cuts && frame?.aligned && renderMask
       ? cutoutMask({
@@ -316,7 +299,6 @@ function refineSteps(input: RefineInput): CurrentRefine {
           cuts,
           ...(tuning.wallLike !== false ? { wallLike: tuning.wallLike ?? BATH_WALL_LIKE } : {}),
           ...rescueOptions(tuning),
-          ...(retryCuts ? { retry: retryCuts } : {}),
           ...(tuning.partial ? { partial: tuning.partial } : {}),
         })
       : undefined;

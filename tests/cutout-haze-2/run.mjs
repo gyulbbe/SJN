@@ -3,7 +3,7 @@
 // its thresholds were set on) and the held set (only for the last check), with the cut-out verdicts
 // collected in test-results/cutout-haze-2/<suffix>/verdicts-<set>.json.
 //
-//   node tests/cutout-haze-2/run.mjs --suffix b109 [--set dev|held|all] [--tuning '{json}'] [--retry]
+//   node tests/cutout-haze-2/run.mjs --suffix b109 [--set dev|held|all] [--tuning '{json}']
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -33,7 +33,6 @@ for (const name of set === 'all' ? ['dev', 'held'] : [set]) {
       suffix,
     ];
     if (tuning) args.push('--tuning', tuning);
-    if (process.argv.includes('--retry')) args.push('--retry');
     if (only) args.push('--only', only);
     const run = spawnSync(process.execPath, args, {
       cwd: ROOT,
@@ -53,11 +52,10 @@ for (const name of set === 'all' ? ['dev', 'held'] : [set]) {
 writeFileSync(join(out, `verdicts-${set}.json`), JSON.stringify(verdicts, null, 1));
 const failed = Object.entries(verdicts).flatMap(([id, v]) =>
   (v.verdicts ?? [])
-    .filter((f) => !f.used || f.retry || f.partial)
+    .filter((f) => !f.used || f.partial)
     .map(
       (f) =>
         `${id} #${f.fixture} ${f.kind} used ${f.used} iou ${f.iou} ${JSON.stringify(f.rescue ?? {})}` +
-        (f.retry ? ` retry ${JSON.stringify(f.retry)}` : '') +
         (f.partial ? ` partial ${JSON.stringify(f.partial)}` : ''),
     ),
 );

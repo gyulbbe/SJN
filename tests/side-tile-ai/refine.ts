@@ -30,8 +30,7 @@ import { restoreBackdrop } from '../../src/lib/ai-export/backdrop';
 import { framing, projectCapture, type Pixels, type RegionMask } from '../../src/lib/ai-export/color';
 import type { FluxInputLayout } from '../../src/lib/ai-export/contract';
 import { refineCurrentResult } from '../../src/lib/ai-export/current-refine';
-import { CERAMIC_KINDS } from '../../src/lib/ai-export/fixture-light';
-import { cropPixels, outlineCrops, retryCrop, type Cut } from '../../src/lib/ai-export/fixture-outline';
+import { cropPixels, outlineCrops, type Cut } from '../../src/lib/ai-export/fixture-outline';
 import type { FluxScene } from '../../src/lib/ai-export/scene-contract';
 import { BACKGROUND_MODEL, OUT, REVISIONS } from './paths.mjs';
 
@@ -51,8 +50,6 @@ const refinedDir = (() => {
   const i = process.argv.indexOf('--suffix');
   return i > 0 ? `refined-${process.argv[i + 1]}` : 'refined';
 })();
-// --retry (item 9-a K1): also cut every ceramic out of its bigger window (fixture-outline.ts retryCrop).
-const retry = process.argv.includes('--retry');
 const only = (() => {
   const i = process.argv.indexOf('--only');
   return i > 0 ? process.argv[i + 1].split(',') : undefined;
@@ -253,27 +250,6 @@ try {
           }
         cuts.push({ ...crop, alpha });
       }
-      // --retry (item 9-a K1): every ceramic cut out again in its bigger window; refine uses one only
-      // where the first cut-out fails.
-      const retryCuts: Cut[] = [];
-      if (retry)
-        for (const [index, f] of fixtures.entries()) {
-          if (!f.box || !CERAMIC_KINDS.includes(f.kind)) continue;
-          const crop = retryCrop(index, f.box, raw);
-          if (!crop) continue;
-          mkdirSync(join(root, 'cuts-retry'), { recursive: true });
-          const result = await cutout(`${rev}~${id}~${index}~retry`, await png(cropPixels(raw, crop)));
-          writeFileSync(join(root, 'cuts-retry', `${id}-${index}.png`), result);
-          const cut = await rgba(join(root, 'cuts-retry', `${id}-${index}.png`));
-          const alpha = new Uint8Array(crop.width * crop.height);
-          for (let y = 0; y < crop.height; y++)
-            for (let x = 0; x < crop.width; x++) {
-              const sx = Math.min(cut.width - 1, Math.floor(((x + 0.5) * cut.width) / crop.width)),
-                sy = Math.min(cut.height - 1, Math.floor(((y + 0.5) * cut.height) / crop.height));
-              alpha[y * crop.width + x] = cut.data[(sy * cut.width + sx) * 4 + 3];
-            }
-          retryCuts.push({ ...crop, alpha });
-        }
       const refined = refineCurrentResult({
         raw,
         capture,
@@ -284,7 +260,6 @@ try {
         behind: { image: await rgba(join(dir, 'behind.png')), mask: behindMask },
         cuts,
         soft: await rgba(join(dir, 'soft.png')),
-        ...(retry ? { retryCuts } : {}),
         ...(tuning ? { tuning } : {}),
       });
       const shown = refined.shown;
@@ -340,7 +315,6 @@ try {
           iou: v.iou,
           used: v.used,
           ...(v.rescue ? { rescue: v.rescue } : {}),
-          ...(v.retry ? { retry: v.retry } : {}),
           ...(v.partial ? { partial: v.partial } : {}),
         })),
       };
