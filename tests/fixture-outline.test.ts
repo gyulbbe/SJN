@@ -4,8 +4,7 @@ import { restoreFixtureLightness } from '../src/lib/ai-export/fixture-light';
 import { fluxInputLayout } from '../src/lib/ai-export/contract';
 import { FACE_LIGHTNESS_BAND, refineCurrentResult } from '../src/lib/ai-export/current-refine';
 import {
-  ATTACHED_D1,
-  ATTACHED_D2,
+  ATTACHED,
   cropPixels,
   CUT_PARTIAL,
   CUT_RESCUE,
@@ -269,6 +268,44 @@ describe('the finishing steps of today\x27s method', () => {
     expect(before.outline?.verdicts[0].used).toBe(false);
     expect(before.outline?.verdicts[0].partial).toBeUndefined();
   }, 20000);
+
+  it('keeps a dark piece beside a toilet as wall by default (ATTACHED, step 117); off as before', () => {
+    // The same picture with a toilet, and a valve the model drew on the wall right of it (capture x
+    // 130–136, y 70–80) that the toilet's cut-out took along.
+    const toiletFact = { ...basin, kind: 'toilet' as const };
+    const inValve = (x: number, y: number) => x >= 130 && x < 136 && y >= 70 && y < 80;
+    const withValve = paint(layout.width * 2, layout.height * 2, (u, v) => {
+      const x = ((u + 0.5) / 2 - layout.x) / layout.scale,
+        y = ((v + 0.5) / 2 - layout.y) / layout.scale;
+      return inValve(x, y) ? 90 : inBasin(x, y) ? 245 : y < 110 ? 214 : 176;
+    });
+    const size = { width: withValve.width, height: withValve.height };
+    const crop = outlineCrops([toiletFact], size)[0];
+    const alpha = new Uint8Array(crop.width * crop.height);
+    for (let y = 0; y < crop.height; y++)
+      for (let x = 0; x < crop.width; x++)
+        if (withValve.data[((crop.top + y) * withValve.width + crop.left + x) * 4] !== 214)
+          alpha[y * crop.width + x] = 255;
+    const input = {
+      ...base,
+      raw: withValve,
+      fixtures: [toiletFact],
+      behind: { image: behindImage, mask: behind },
+      cuts: [{ ...crop, alpha }],
+    };
+    const at = (mask: RegionMask, x: number, y: number) =>
+      mask.data[
+        Math.round((y * layout.scale + layout.y) * 2) * mask.width +
+          Math.round((x * layout.scale + layout.x) * 2)
+      ];
+    const app = refineCurrentResult(input);
+    expect(app.outline?.verdicts[0].used).toBe(true);
+    expect(at(app.outline!.mask, 133, 75)).toBe(1);
+    // The toilet itself stays the fixture.
+    expect(at(app.outline!.mask, 115, 80)).toBe(FIXTURE_REGION);
+    const before = refineCurrentResult({ ...input, tuning: { attached: false } });
+    expect(at(before.outline!.mask, 133, 75)).toBe(FIXTURE_REGION);
+  }, 20000);
 });
 
 describe('the rescue of a cut-out that fails MIN_IOU (CUT_RESCUE, 2026-11-26)', () => {
@@ -360,17 +397,18 @@ describe('the render outline plus the cut-out near it (CUT_PARTIAL, item 9-a U1,
   });
 });
 
-describe('dark pieces a cut-out adds beside a fixture (item 6-a, trial D1/D2, default off)', () => {
-  // The model's toilet (x 42–64) with something dark the cut-out took along, at `piece`; the box as
-  // the model drew it, so its crop holds the piece.
+describe('dark pieces a cut-out adds beside a toilet (item 6-a, ATTACHED, step 117)', () => {
+  // The model's toilet (x 42–64) with something the cut-out took along, at `piece` (dark unless
+  // `white`); the box as the model drew it, so its crop holds the piece.
   const wide = fact('toilet', [40 / W, 20 / H, 64 / W, 60 / H]);
   const run = (
     piece: (x: number, y: number) => boolean,
-    attached?: typeof ATTACHED_D2,
+    attached: typeof ATTACHED | false = ATTACHED,
     fixture: FluxFixture = wide,
+    white = false,
   ) =>
     cutoutMask({
-      model: model(inModel, piece),
+      model: white ? model((x, y) => inModel(x, y) || piece(x, y)) : model(inModel, piece),
       renderMask,
       behindMask,
       fixtures: [fixture],
@@ -380,25 +418,30 @@ describe('dark pieces a cut-out adds beside a fixture (item 6-a, trial D1/D2, de
   // A valve on the wall beside the tank: 6 × 10 px, against the model's toilet.
   const valve = (x: number, y: number) => x >= 64 && x < 70 && y >= 30 && y < 40;
 
-  it('keeps a dark piece on the wall beside a toilet as wall (D2); without the trial it is fixture', () => {
-    expect(label(run(valve).mask, 67, 35)).toBe(FIXTURE_REGION);
-    const d2 = run(valve, ATTACHED_D2);
-    expect(label(d2.mask, 67, 35)).toBe(1);
-    // The model's white toilet past the render outline stays its fixture.
-    expect(label(d2.mask, 62, 45)).toBe(FIXTURE_REGION);
+  it('is D2: beside a toilet only, on a wall, 40 px, 4 thick, 24 px near', () => {
+    expect(ATTACHED).toEqual({ share: 0.7, min: 40, thick: 4, near: 24, kinds: ['toilet'] });
   });
 
-  it('leaves a contact shadow on the floor, a thin dark edge, and (D2) a basin alone', () => {
-    // On the floor below the toilet's side.
+  it('keeps a dark piece on the wall beside a toilet as wall; without it (before) it is fixture', () => {
+    expect(label(run(valve, false).mask, 67, 35)).toBe(FIXTURE_REGION);
+    const app = run(valve);
+    expect(label(app.mask, 67, 35)).toBe(1);
+    // The model's white toilet body past the render outline stays its fixture.
+    expect(label(app.mask, 62, 45)).toBe(FIXTURE_REGION);
+  });
+
+  it('leaves the product: a white tank lid, a thin edge, a floor shadow, a basin tap, a bath rim', () => {
+    // A white tank lid the model drew 4 px above the render outline.
+    const lid = (x: number, y: number) => x >= 44 && x < 62 && y >= 16 && y < 20;
+    expect(label(run(lid, ATTACHED, wide, true).mask, 52, 17)).toBe(FIXTURE_REGION);
+    // A contact shadow on the floor below the toilet's side.
     const floor = (x: number, y: number) => x >= 62 && x < 70 && y >= 60 && y < 70;
     expect(label(run(floor).mask, 66, 64)).toBe(FIXTURE_REGION);
-    expect(label(run(floor, ATTACHED_D1).mask, 66, 64)).toBe(FIXTURE_REGION);
     // A 2 px dark line along the model's toilet edge (its outline).
     const edge = (x: number, y: number) => x >= 64 && x < 66 && y >= 20 && y < 60;
-    expect(label(run(edge, ATTACHED_D1).mask, 64, 40)).toBe(FIXTURE_REGION);
-    // Beside a basin: D2 looks at toilets only, D1 at every ceramic.
-    const basin = fact('basin', wide.box!);
-    expect(label(run(valve, ATTACHED_D2, basin).mask, 67, 35)).toBe(FIXTURE_REGION);
-    expect(label(run(valve, ATTACHED_D1, basin).mask, 67, 35)).toBe(1);
+    expect(label(run(edge).mask, 64, 40)).toBe(FIXTURE_REGION);
+    // The same dark piece beside a basin (its chrome tap) or a bath (its rim's shadow) stays.
+    expect(label(run(valve, ATTACHED, fact('basin', wide.box!)).mask, 67, 35)).toBe(FIXTURE_REGION);
+    expect(label(run(valve, ATTACHED, fact('bath', wide.box!)).mask, 67, 35)).toBe(FIXTURE_REGION);
   });
 });

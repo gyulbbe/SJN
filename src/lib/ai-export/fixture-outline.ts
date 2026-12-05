@@ -191,8 +191,8 @@ export function cutoutMask(input: {
    */
   partial?: { clip: number; ratio: number };
   /**
-   * Trial (item 6-a, docs/attached-object-20261205.md, default off): a dark piece a used cut-out adds
-   * outside every render fixture (a valve on the wall beside a tank) stays wall (attachedPieces).
+   * ATTACHED (the app passes it; absent here: off), item 6-a: a dark piece a used cut-out adds outside
+   * every render fixture (a valve on the wall beside a tank) stays wall (attachedPieces).
    */
   attached?: AttachedRule;
 }): FixtureOutline {
@@ -424,23 +424,25 @@ export function cutoutMask(input: {
 }
 
 /**
- * Item 6-a (trial): which dark pieces a cut-out adds outside the render fixtures stay wall. Only on a
- * wall face (a contact shadow on the floor stays). `share`: a pixel and its piece at most this share
- * of the lightness of the model's wall around (and the piece of its fixture beside it), at least
- * SHADOW_GAP darker; `min`: pixels a piece needs; `thick`: its pixels over its box's longer side at
- * least this (an outline's dark edge is a thin line); `kinds`: only beside these fixtures (the
- * nearest render fixture within `near` px; absent: every ceramic).
+ * Item 6-a: which dark pieces a cut-out adds outside the render fixtures stay wall. Only on a wall face
+ * (a contact shadow on the floor stays). `share`: a pixel and its piece at most this share of the
+ * lightness of the model's wall around (and the piece of its fixture beside it), at least SHADOW_GAP
+ * darker; `min`: pixels a piece needs; `thick`: its pixels over its box's longer side at least this
+ * (an outline's dark edge is a thin line); `kinds`: only beside these ceramics (the nearest render
+ * fixture within `near` px).
  */
 export type AttachedRule = {
   share: number;
   min: number;
   thick: number;
   near: number;
-  kinds?: readonly FluxFixture['kind'][];
+  kinds: readonly FluxFixture['kind'][];
 };
-/** D1 (every ceramic) and D2 (beside a toilet only), docs/attached-object-20261205.md 3절. */
-export const ATTACHED_D1: AttachedRule = { share: 0.7, min: 40, thick: 4, near: 24 };
-export const ATTACHED_D2: AttachedRule = { ...ATTACHED_D1, kinds: ['toilet'] };
+/**
+ * The app since step 117 (D2, docs/attached-object-20261205.md 8절): beside a toilet only. Every
+ * ceramic (D1) also took a bath rim's corner shadow and was rejected.
+ */
+export const ATTACHED: AttachedRule = { share: 0.7, min: 40, thick: 4, near: 24, kinds: ['toilet'] };
 /** How far (px) and how dark against the wall (share) a piece's edge is taken with it. */
 const ATTACHED_GROW = 3,
   ATTACHED_EDGE = 0.95;
@@ -545,7 +547,7 @@ function attachedPieces(input: {
       }
     if (best < 0) continue;
     const kind = fixtures[best].kind;
-    if (!CERAMIC_KINDS.includes(kind) || (rule.kinds && !rule.kinds.includes(kind))) continue;
+    if (!CERAMIC_KINDS.includes(kind) || !rule.kinds.includes(kind)) continue;
     for (const i of members) out[i] = 1;
   }
   // Up to ATTACHED_GROW px around each piece, where the added pixel is still a little darker than the

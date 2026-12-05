@@ -41,11 +41,11 @@ import { finishFixtureBodies, type FixtureBody } from './fixture-body';
 import { finishFixtureEdges } from './fixture-edge';
 import { restoreFixtureLightness } from './fixture-light';
 import {
+  ATTACHED,
   BATH_WALL_LIKE,
   CUT_PARTIAL,
   CUT_RESCUE,
   cutoutMask,
-  type AttachedRule,
   type Cut,
   type FixtureOutline,
 } from './fixture-outline';
@@ -178,10 +178,10 @@ export type RefineTuning = {
    * since 2026-11-26); false: none (before); an object: these rules (trials).
    */
   /**
-   * Trial (item 6-a, docs/attached-object-20261205.md): dark pieces a used cut-out adds outside the
-   * render fixtures stay wall (fixture-outline.ts ATTACHED_D1 / ATTACHED_D2). Absent: off (the app).
+   * Item 6-a (docs/attached-object-20261205.md): dark pieces a used cut-out adds outside the render
+   * fixtures, beside a toilet, stay wall. Absent: ATTACHED (the app since step 117); false: off (before).
    */
-  attached?: AttachedRule;
+  attached?: false;
   carried?:
     | false
     | {
@@ -313,7 +313,7 @@ function refineSteps(input: RefineInput): CurrentRefine {
           ...(tuning.wallLike !== false ? { wallLike: tuning.wallLike ?? BATH_WALL_LIKE } : {}),
           ...rescueOptions(tuning),
           ...(tuning.partial !== false ? { partial: tuning.partial ?? CUT_PARTIAL } : {}),
-          ...(tuning.attached ? { attached: tuning.attached } : {}),
+          ...(tuning.attached !== false ? { attached: ATTACHED } : {}),
         })
       : undefined;
   const joints =
