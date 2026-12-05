@@ -1306,6 +1306,7 @@ function EditorWorkspace({ id, adminContext, guestContext, layoutStudio }: Edito
           kept,
           materials: known,
           newId: () => crypto.randomUUID(),
+          ...trialLayoutMeasure(),
         });
         s.fixtures = [...kept, ...placed.fixtures];
       });
@@ -3095,4 +3096,18 @@ function EditorWorkspace({ id, adminContext, guestContext, layoutStudio }: Edito
       )}
     </div>
   );
+}
+
+/**
+ * Trial only (open issue 13-a, docs/layout-width-20261205.md): the candidate measures for the
+ * before/after pictures, set by e2e/layout-width-pictures.spec.ts in the browser's storage. Nothing
+ * sets it in the app; without it 기본 배치 measures with the registered width as before.
+ */
+function trialLayoutMeasure(): { measure?: 'shown' | 'between' } {
+  try {
+    const value = window.localStorage.getItem('sjn:trial-layout-measure');
+    return value === 'shown' || value === 'between' ? { measure: value } : {};
+  } catch {
+    return {};
+  }
 }

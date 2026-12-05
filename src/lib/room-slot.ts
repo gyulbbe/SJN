@@ -263,6 +263,8 @@ export function findFreeSlot(
     gapMm?: number;
     /** Only places in line with the default one along this axis (a product against a wall stays on it). */
     along?: 'u' | 'v';
+    /** The box kept inside the face, when not `item` (trial, item 13-a L2: the registered width). */
+    insideItem?: SlotBox;
   } = {},
 ): FreeSlot {
   const start = options.defaultSlot ?? DEFAULT_SLOT,
@@ -276,7 +278,7 @@ export function findFreeSlot(
     return others.every((other) => !overlaps(rect, other, gap));
   };
   const inside = (s: number, t: number) => {
-    const rect = rectAt(face, item, s, t);
+    const rect = rectAt(face, options.insideItem ?? item, s, t);
     return rect.s0 >= -0.5 && rect.s1 <= length.u + 0.5 && rect.t0 >= -0.5 && rect.t1 <= length.v + 0.5;
   };
   const s0 = start.u * length.u,

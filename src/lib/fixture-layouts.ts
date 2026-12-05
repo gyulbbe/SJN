@@ -146,8 +146,19 @@ export function placeLayout(input: {
   /** The materials of the kept products, for their depth. */
   materials: Record<string, MaterialVersion | undefined>;
   newId: () => string;
+  /**
+   * Trial (item 13-a, docs/layout-width-20261205.md), absent in the app: how photo products are
+   * measured. 'registered' (the app): the registered width. 'shown' (L1): the width the photo shows,
+   * as a new product from the panel. 'between' (L2): the registered width against the room's walls
+   * and size, the width shown between products.
+   */
+  measure?: 'registered' | 'shown' | 'between';
 }): PlacedLayout {
   const { room, aspect, registeredRoom, kept, newId } = input;
+  const measure = input.measure ?? 'registered';
+  // Against the walls and the room's size; between products.
+  const walls: 'registered' | 'shown' = measure === 'shown' ? 'shown' : 'registered';
+  const apart: 'registered' | 'shown' = measure === 'registered' ? 'registered' : 'shown';
   const unchanged = sameRoom(room, registeredRoom);
   const versions = { ...input.materials };
   for (const { material } of input.items) versions[material.id] = material;
@@ -176,8 +187,9 @@ export function placeLayout(input: {
     // The box the room draws (a photo facing a side wall has its depth across), as the kept products'.
     // Measured with the registered width: the registered layouts were made with it, and the width a
     // photo shows would change where an existing layout's products go (2026-12-01, item 18).
-    const box = fixtureSlotBox(fixture, versions, 'registered')!;
-    return { entry, order, fixture, box };
+    const box = fixtureSlotBox(fixture, versions, walls)!;
+    const gapBox = apart === walls ? box : fixtureSlotBox(fixture, versions, apart)!;
+    return { entry, order, fixture, box, gapBox };
   });
   // Biggest first; the registered order settles a tie.
   const area = ({ box, fixture }: (typeof prepared)[number]) =>
@@ -187,7 +199,7 @@ export function placeLayout(input: {
   const tooBig: string[] = [],
     crowded: string[] = [];
   for (const product of queue) {
-    const { fixture, box, entry } = product;
+    const { fixture, box, gapBox, entry } = product;
     const placement = fixture.roomPlacement!;
     const face = placement.face;
     if (!unchanged && tooBigFor(room, face, box)) {
@@ -195,7 +207,7 @@ export function placeLayout(input: {
       continue;
     }
     const wall = entry.item.againstWall ? behindWall(fixture, versions) : undefined;
-    const contact = wall && wallContactPlace(room, fixture, versions, wall, 'registered');
+    const contact = wall && wallContactPlace(room, fixture, versions, wall, walls);
     if (contact) Object.assign(placement, contact, { againstWall: true as const });
     // Products registered touching stay touching.
     const others = placed.filter(
@@ -204,21 +216,22 @@ export function placeLayout(input: {
         !boxesClose(registeredRoom, face, registeredBox(product), registeredBox(other)),
     );
     const obstacles: PlacedBox[] = [
-      ...slotObstacles({ fixtures: [...kept] }, face, versions, [], 'registered'),
+      ...slotObstacles({ fixtures: [...kept] }, face, versions, [], apart),
       ...others.map((other) => ({
-        ...other.box,
+        ...other.gapBox,
         u: other.fixture.roomPlacement!.u,
         v: other.fixture.roomPlacement!.v,
       })),
     ];
     if (!(unchanged && !obstacles.length)) {
       let slot: FreeSlot | undefined = contact
-        ? freeWallSlot(room, fixture, versions, box, obstacles, 'registered')
+        ? freeWallSlot(room, fixture, versions, gapBox, obstacles, walls, gapBox === box ? undefined : box)
         : undefined;
       if (contact && !slot) delete placement.againstWall;
-      slot ??= findFreeSlot(room, face, box, obstacles, {
+      slot ??= findFreeSlot(room, face, gapBox, obstacles, {
         defaultSlot: { u: placement.u, v: placement.v },
         ...(face === 'floor' ? {} : { along: 'u' as const }),
+        ...(gapBox === box ? {} : { insideItem: box }),
       });
       placement.u = slot.u;
       placement.v = slot.v;
@@ -244,7 +257,7 @@ export function placeLayout(input: {
     crowded,
   };
   function registeredBox(product: (typeof prepared)[number]): PlacedBox {
-    return { ...product.box, u: product.entry.item.u, v: product.entry.item.v };
+    return { ...product.gapBox, u: product.entry.item.u, v: product.entry.item.v };
   }
 }
 function tooBigFor(
