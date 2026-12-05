@@ -38,6 +38,7 @@ import {
   BASIN_GUIDE_SHAPES,
   BASIN_STANDARD_FORMS,
   basinRequestForm,
+  basinShapeHint,
   defaultBasinShape,
   isBasinGuideShape,
   isBasinShapeChoice,
@@ -251,6 +252,19 @@ export function DirectionPhotoGenerator({
   });
   // A long product makes no side photos (plan.ts isLongProduct): the 오른쪽 choice has nothing to do.
   const noSides = plan.skipped.some((skip) => skip.direction === '왼쪽');
+  // Item 11-2 A: a basin on a standard form is told a guide shape makes its side·back photos closer.
+  const shapeHint = basinShapeHint({ category: kind, choice: basinChoice, made: plan.made });
+  const shapeSelect = useRef<HTMLSelectElement>(null);
+  const goToShape = () => {
+    const select = shapeSelect.current;
+    if (!select) return;
+    select.scrollIntoView({ block: 'center' });
+    select.focus();
+    // Opened where the browser can (a click lets it); else the focus is there.
+    try {
+      select.showPicker?.();
+    } catch {}
+  };
   const ready = refs.filter((ref) => ref.status === 'ready' && ref.onWhite);
   const inputs = JSON.stringify([
     kind,
@@ -792,6 +806,7 @@ export function DirectionPhotoGenerator({
           {kind === 'toilet' ? '몸통' : '모양'}
           {basinChoice ? (
             <select
+              ref={shapeSelect}
               className="input"
               aria-label="가이드 모양"
               value={basinChoice}
@@ -966,6 +981,23 @@ export function DirectionPhotoGenerator({
           AI 요청 {estimate.calls}회 · 약 {estimate.neurons.toLocaleString('ko-KR')}뉴런(추정, 하루 무료
           10,000뉴런) · 방향마다 후보 {DIRECTION_PHOTO_CANDIDATES}장
         </p>
+      )}
+      {shapeHint && (
+        <div
+          className="my-2 rounded-md border border-amber-500 bg-amber-50 px-3 py-2 text-sm"
+          data-testid="ai-basin-shape-hint"
+        >
+          <p className="m-0">
+            세면대 모양을 고르면 옆·뒤 사진이 더 정확해집니다. 안 고르면 기본 모양({FORM_LABELS[shapeHint]}
+            )으로 만들어요.
+          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <button type="button" className="btn small" disabled={!!running} onClick={goToShape}>
+              세면대 모양 고르기
+            </button>
+            <span className="text-gray-600">안 골라도 만들 수 있어요.</span>
+          </div>
+        </div>
       )}
       <div className={styles.toolbar}>
         <button

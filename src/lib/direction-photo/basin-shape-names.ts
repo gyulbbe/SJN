@@ -145,6 +145,24 @@ export const defaultBasinShape = (
   installation: 'floor' | 'wall' | 'embedded' | 'suspended',
 ): BasinStandardForm =>
   installation === 'wall' || installation === 'suspended' ? 'wall-round' : 'pedestal-round';
+/**
+ * Item 11-2 A (the user's decision, 2026-12-05, docs/basin-default-shapes-20261205.md 9절): a basin
+ * drawn on a standard form (no shape kept, or one of the four) whose run makes a side or back photo
+ * is told that picking one of the guide shapes makes those photos closer. The standard form it uses
+ * now, or undefined when nothing is said (another product, a guide shape picked, only a front made).
+ * Nothing it sends changes: the hint only shows.
+ */
+export const basinShapeHint = (input: {
+  category?: string;
+  choice?: BasinShapeChoice;
+  made: readonly string[];
+}): BasinStandardForm | undefined =>
+  input.category === 'basin' &&
+  input.choice &&
+  !isBasinGuideShape(input.choice) &&
+  input.made.some((direction) => direction !== '정면')
+    ? input.choice
+    : undefined;
 /** The standard form a basin's request names: its own, or the one closest to its guide shape. */
 export const basinRequestForm = (choice: BasinShapeChoice): BasinStandardForm =>
   isBasinGuideShape(choice) ? BASIN_GUIDE_SHAPE_FORM[choice] : choice;
