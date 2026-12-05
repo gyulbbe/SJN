@@ -4,11 +4,12 @@ import {
   framing,
   projectCapture,
   reviewResultColors,
+  shiftMask,
   type ColorReview,
   type Pixels,
   type RegionMask,
 } from './color';
-import { restoreResultJoints, type JointRestore } from './joints';
+import { restoreJoints, restoreResultJoints, type JointRestore } from './joints';
 import { applyRefined, type OwnMask, type RefinedLayer } from './refine';
 
 /**
@@ -483,6 +484,14 @@ export function composeFluxResult(input: {
    * (joints.ts restoreResultJoints). Absent: its defaults, as the app runs.
    */
   jointTuning?: { lightKeep?: number; lightCap?: number; detailMax?: number; aiDetail?: number };
+  /**
+   * Trial only (item 4-b step 104, docs/olive-spot-20261205.md 6절): the grid the design's joints go
+   * back on. Absent: the result's (the design resampled to it and the room back to capture size, as
+   * the app runs). 'capture': the joints and the colour check on the capture's own grid, the model's
+   * room resampled once. 'repaint': as now, then the design's fine detail once more at capture size
+   * on the restored faces, over the finished room's light.
+   */
+  jointGrid?: 'capture' | 'repaint';
 }): ComposedResult {
   const { result, layers, mask, layout, boxes } = input;
   const fixtures = input.refine?.layers.length
@@ -502,6 +511,8 @@ export function composeFluxResult(input: {
     measured && !offFloor ? { dx: 0, dy: Math.round(floor.offset * toResult) } : undefined;
   // The design's joints go back on the faces where the model moved them, before the colour check
   // (as rated, docs/tile-ai-trials-20261113.md), at the shift the colour check would use.
+  if (input.jointGrid === 'capture')
+    return composeOnCapture(input, fixtures, shadow, room, floor, measured, offFloor);
   const frame = input.joints
     ? (floorAlignment ?? framing(projectCapture(input.input, layout, result), result))
     : undefined;
@@ -540,14 +551,103 @@ export function composeFluxResult(input: {
       gains: fixtureGains({ ai: model, layers, mask, shadow, boxes }),
       feather: true,
     });
+  const back = (model: Pixels) => {
+    const onCapture = resultOnCapture(model, layout, size);
+    if (input.jointGrid !== 'repaint' || !joints?.image || !frame) return onCapture;
+    const shift = floorAlignment
+      ? { dx: 0, dy: floor.offset }
+      : { dx: Math.round(frame.dx / toResult), dy: Math.round(frame.dy / toResult) };
+    return restoreJoints(
+      input.input,
+      onCapture,
+      shiftMask(mask, shift.dx, shift.dy),
+      restoredLabels(mask, joints),
+      shift,
+      1,
+      undefined,
+      0,
+      Infinity,
+    );
+  };
   return {
     review,
     floor,
     shifted,
     raw: on(room),
-    ...(review.corrected || joints?.image
-      ? { corrected: on(resultOnCapture(review.corrected ?? joints!.image!, layout, size)) }
-      : {}),
+    ...(review.corrected || joints?.image ? { corrected: on(back(review.corrected ?? joints!.image!)) } : {}),
+    ...(joints ? { joints } : {}),
+  };
+}
+
+const restoredLabels = (mask: RegionMask, joints: JointRestore) =>
+  new Set(joints.restored.map((face) => mask.regions.findIndex((region) => region.key === face.key) + 1));
+
+/**
+ * composeFluxResult's steps after the model answers on the capture's own grid (trial `jointGrid`
+ * 'capture'): the model's room is resampled to capture size once, and the joint restore and the
+ * colour check read the design at its own pixels (an identity layout), the floor line's shift in
+ * capture pixels.
+ */
+function composeOnCapture(
+  input: Parameters<typeof composeFluxResult>[0],
+  fixtures: FixtureLayer,
+  shadow: Float32Array,
+  room: Pixels,
+  floor: { offset: number; columns: number },
+  measured: boolean,
+  offFloor: boolean,
+): ComposedResult {
+  const { layers, mask, boxes } = input;
+  const own: FluxInputLayout = {
+    width: layers.width,
+    height: layers.height,
+    scale: 1,
+    x: 0,
+    y: 0,
+    contentWidth: layers.width,
+    contentHeight: layers.height,
+  };
+  const floorAlignment = measured && !offFloor ? { dx: 0, dy: floor.offset } : undefined;
+  const frame = input.joints ? (floorAlignment ?? framing(input.input, room)) : undefined;
+  const joints =
+    input.joints && frame && (floorAlignment || ('aligned' in frame && frame.aligned))
+      ? restoreResultJoints({
+          capture: input.input,
+          joints: input.joints,
+          mask,
+          layout: own,
+          result: room,
+          frame,
+          ...input.jointTuning,
+        })
+      : undefined;
+  const review = reviewResultColors({
+    capture: input.input,
+    mask,
+    layout: own,
+    result: joints?.image ?? room,
+    underFixtures: true,
+    ...(floorAlignment
+      ? { alignment: floorAlignment }
+      : joints?.image && frame
+        ? { alignment: { dx: frame.dx, dy: frame.dy } }
+        : {}),
+  });
+  const on = (model: Pixels) =>
+    compositeFixtures({
+      room: model,
+      fixtures,
+      shadow,
+      gains: fixtureGains({ ai: model, layers, mask, shadow, boxes }),
+      feather: true,
+    });
+  const corrected = review.corrected ?? joints?.image;
+  return {
+    review,
+    floor,
+    shifted: measured ? offFloor : !review.framing.aligned,
+    raw: on(room),
+    ...(corrected ? { corrected: on(corrected) } : {}),
     ...(joints ? { joints } : {}),
   };
 }

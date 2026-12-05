@@ -231,6 +231,50 @@ describe('the composite with joints', () => {
     expect(withJoints.corrected).toBeDefined();
     expect(withJoints.corrected!.data).not.toEqual(without.corrected?.data ?? without.raw.data);
   });
+  it("trial grids (item 4-b step 104) keep the design's 1 px joints sharper than the result's grid, the rest as it was", () => {
+    const n = W * H;
+    const empty = capture(24);
+    const coverage = new Uint8Array(n);
+    for (let y = 60; y < 100; y++) for (let x = 100; x < 130; x++) coverage[y * W + x] = 255;
+    const full = Uint8ClampedArray.from(empty.data);
+    for (let i = 0; i < n; i++) if (coverage[i]) full.set([240, 238, 236, 255], i * 4);
+    const room = Uint8ClampedArray.from(empty.data);
+    const layers: RoomLayers = { width: W, height: H, full, shadowed: room, empty: room, coverage };
+    const box: [number, number, number, number] = [100 / W, 60 / H, 130 / W, 100 / H];
+    const base = {
+      input: empty,
+      layers,
+      mask: mask(true),
+      layout,
+      boxes: [box],
+      result: tiled(40),
+      joints: capture(24, 3),
+    };
+    const now = composeFluxResult(base);
+    // How far each wall pixel (off the fixture, inside the wall) is from its 3 × 3 mean, summed.
+    const fine = (image: Pixels) => {
+      let sum = 0;
+      for (let y = 10; y < 50; y++)
+        for (let x = 10; x < 90; x++) {
+          let m = 0;
+          for (let dy = -1; dy <= 1; dy++)
+            for (let dx = -1; dx <= 1; dx++) m += image.data[((y + dy) * W + x + dx) * 4 + 1];
+          sum += Math.abs(image.data[(y * W + x) * 4 + 1] - m / 9);
+        }
+      return sum;
+    };
+    for (const jointGrid of ['capture', 'repaint'] as const) {
+      const trial = composeFluxResult({ ...base, jointGrid });
+      expect(trial.joints?.restored.map((face) => face.key)).toEqual(['face:back']);
+      expect(trial.raw.data).toEqual(now.raw.data);
+      expect(fine(trial.corrected!)).toBeGreaterThan(fine(now.corrected!) * 1.1);
+      expect(
+        Math.abs(mean(trial.corrected!, 10, 10, 90, 50) - mean(now.corrected!, 10, 10, 90, 50)),
+      ).toBeLessThan(2);
+    }
+    // Without the option: the same picture as before the option was added.
+    expect(composeFluxResult({ ...base, jointGrid: undefined }).corrected!.data).toEqual(now.corrected!.data);
+  });
 });
 
 describe('the joints notice', () => {
