@@ -478,6 +478,11 @@ export function composeFluxResult(input: {
   refine?: { layers: readonly RefinedLayer[]; owns: readonly OwnMask[] };
   /** The same frame with its joints widened (FluxCaptureSource.joints), to put drifted joints back. */
   joints?: Pixels;
+  /**
+   * Trial only (item 4-b, docs/olive-spot-20261205.md): the joint restore's light and detail options
+   * (joints.ts restoreResultJoints). Absent: its defaults, as the app runs.
+   */
+  jointTuning?: { lightKeep?: number; lightCap?: number; detailMax?: number; aiDetail?: number };
 }): ComposedResult {
   const { result, layers, mask, layout, boxes } = input;
   const fixtures = input.refine?.layers.length
@@ -502,7 +507,15 @@ export function composeFluxResult(input: {
     : undefined;
   const joints =
     input.joints && frame && (floorAlignment || ('aligned' in frame && frame.aligned))
-      ? restoreResultJoints({ capture: input.input, joints: input.joints, mask, layout, result, frame })
+      ? restoreResultJoints({
+          capture: input.input,
+          joints: input.joints,
+          mask,
+          layout,
+          result,
+          frame,
+          ...input.jointTuning,
+        })
       : undefined;
   const review = reviewResultColors({
     capture: input.input,

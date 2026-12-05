@@ -101,6 +101,8 @@ const composed = lib.composeFluxResult({
   layout,
   boxes,
   joints: await rgba(join(dir, 'joints.png')),
+  // --tuning '{json}': the joint restore's trial options (composite.ts jointTuning, item 4-b).
+  ...(arg('tuning', false) ? { jointTuning: JSON.parse(arg('tuning')!) } : {}),
 });
 writeFileSync(join(out, 'raw.png'), await png(composed.raw));
 if (composed.corrected) writeFileSync(join(out, 'corrected.png'), await png(composed.corrected));

@@ -21,7 +21,8 @@ import {
   UNPRICED,
   type LedgerRow,
 } from './budget';
-import { DAY_LEDGERS, LEDGER, OUT } from './paths.mjs';
+import { allCloudflareRows, itemCheck, itemLedger } from './item-ledger';
+import { DAY_LEDGERS, INPUTS, LEDGER, OUT } from './paths.mjs';
 
 export const WORKER_URL = process.env.EXPORT_PHOTOREAL_AI_URL ?? 'http://127.0.0.1:8805';
 export class StopRun extends Error {}
@@ -62,8 +63,24 @@ export type Call = {
    * over every ledger.
    */
   ledger?: string;
+  /**
+   * An item's own ledger (item-ledger.ts, 2026-12-05 "항목마다 따로"): test-results/<name>/cf-ledger.jsonl
+   * and its cap (corrected neurons). Unset: CF_ITEM and CF_ITEM_CAP in the environment, if given.
+   */
+  item?: { name: string; cap: number };
 };
-const ledgerOf = (call: Call) => call.ledger ?? (LEDGER as string);
+function itemOf(call: Call): Call['item'] {
+  if (call.item) return call.item;
+  const name = process.env.CF_ITEM;
+  if (!name) return undefined;
+  const cap = Number(process.env.CF_ITEM_CAP);
+  if (!(cap > 0)) throw new Error('CF_ITEM needs CF_ITEM_CAP (corrected neurons, > 0)');
+  return { name, cap };
+}
+const ledgerOf = (call: Call) => {
+  const item = itemOf(call);
+  return item ? itemLedger(INPUTS as string, item.name) : (call.ledger ?? (LEDGER as string));
+};
 function write(call: Call, row: Record<string, unknown>) {
   const file = ledgerOf(call);
   mkdirSync(dirname(file), { recursive: true });
@@ -71,7 +88,8 @@ function write(call: Call, row: Record<string, unknown>) {
 }
 function admit(call: Call) {
   const own = ledgerOf(call);
-  if (!(DAY_LEDGERS as string[]).includes(own)) throw new Error(`${own}: not one of DAY_LEDGERS`);
+  const item = itemOf(call);
+  if (!item && !(DAY_LEDGERS as string[]).includes(own)) throw new Error(`${own}: not one of DAY_LEDGERS`);
   const at = new Date().toISOString();
   const base = {
     at,
@@ -85,13 +103,23 @@ function admit(call: Call) {
   if (stoppedModels.has(call.model))
     throw new StopRun(`${call.model} stopped: ${stoppedModels.get(call.model)}`);
   const others = (DAY_LEDGERS as string[]).filter((file) => file !== own).flatMap((file) => ledgerRows(file));
-  const check = budgetCheck(
+  // An item: its cap here; the unpriced-model rule below as for any ledger.
+  let check = budgetCheck(
     ledgerRows(own),
     { at, model: call.model, cost: call.estimate },
     confirmedModels(),
-    { budget: call.ledger ? Infinity : BUDGET, daily: DAILY },
+    item ? { budget: Infinity, daily: Infinity } : { budget: call.ledger ? Infinity : BUDGET, daily: DAILY },
     others,
   );
+  // Every ledger under test-results (item-ledger.ts): the item's cap, the UTC day's 9,000 and the
+  // Korean day's 150 calls together.
+  if (check.ok)
+    check = itemCheck(
+      item ? ledgerRows(own) : [],
+      allCloudflareRows(INPUTS as string),
+      { at, cost: call.estimate },
+      { cap: item ? item.cap : Infinity },
+    );
   if (!check.ok) {
     write(call, {
       ...base,
