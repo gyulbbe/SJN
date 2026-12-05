@@ -5,6 +5,7 @@ import { fluxInputLayout } from '../src/lib/ai-export/contract';
 import { FACE_LIGHTNESS_BAND, refineCurrentResult } from '../src/lib/ai-export/current-refine';
 import {
   cropPixels,
+  CUT_PARTIAL,
   CUT_RESCUE,
   cutoutMask,
   MIN_IOU,
@@ -245,6 +246,27 @@ describe('the finishing steps of today\x27s method', () => {
       Math.abs(at(plain.shown!, 102, 80) - at(plain.shown!, 60, 80)),
     );
   });
+
+  it('adds a failing cut-out near the render basin by default (CUT_PARTIAL, step 110); off as before', () => {
+    const size = { width: raw.width, height: raw.height };
+    const crop = outlineCrops([basin], size)[0];
+    // Only the basin's lower third: the cut-out fails, its pixels lie on the render's basin.
+    const alpha = new Uint8Array(crop.width * crop.height);
+    for (let y = 0; y < crop.height; y++)
+      for (let x = 0; x < crop.width; x++) {
+        const i = ((crop.top + y) * raw.width + crop.left + x) * 4;
+        const v = (crop.top + y) / 2 - layout.y;
+        if (raw.data[i] === 245 && v >= 87 * layout.scale) alpha[y * crop.width + x] = 255;
+      }
+    const input = { ...base, behind: { image: behindImage, mask: behind }, cuts: [{ ...crop, alpha }] };
+    // A third of a basin also reads as another shape (BASIN_RESHAPE puts it back as the render's): off
+    // here, so the cut-out stays in the steps.
+    const app = refineCurrentResult({ ...input, tuning: { shapeBelow: false } });
+    expect(app.outline?.verdicts[0]).toMatchObject({ used: false, partial: { used: true } });
+    const before = refineCurrentResult({ ...input, tuning: { shapeBelow: false, partial: false } });
+    expect(before.outline?.verdicts[0].used).toBe(false);
+    expect(before.outline?.verdicts[0].partial).toBeUndefined();
+  }, 20000);
 });
 
 describe('the rescue of a cut-out that fails MIN_IOU (CUT_RESCUE, 2026-11-26)', () => {
@@ -302,7 +324,7 @@ describe('the rescue of a cut-out that fails MIN_IOU (CUT_RESCUE, 2026-11-26)', 
   });
 });
 
-describe('item 9-a trial: the render outline plus the cut-out near it (U1)', () => {
+describe('the render outline plus the cut-out near it (CUT_PARTIAL, item 9-a U1, step 110)', () => {
   const run = (held: (x: number, y: number) => boolean, options: object = {}) =>
     cutoutMask({
       model: model(),
@@ -319,18 +341,19 @@ describe('item 9-a trial: the render outline plus the cut-out near it (U1)', () 
   const lostTank = (x: number, y: number) => y >= 35 && y < 60 && x >= 40 && x < 64;
 
   it('keeps the render outline and adds the cut-out near it when its cut-out fails (U1)', () => {
-    const partial = { clip: 12, ratio: 2.5 };
+    const partial = CUT_PARTIAL;
     const outline = run(lostTank, { partial });
     expect(outline.verdicts[0]).toMatchObject({ used: false, partial: { used: true } });
     // The model's body past the render outline stays the model's fixture; the tank stays the render's.
     expect(label(outline.mask, 62, 40)).toBe(FIXTURE_REGION);
     expect(label(outline.mask, 50, 22)).toBe(FIXTURE_REGION);
-    const today = run(lostTank);
-    expect(label(today.mask, 62, 40)).toBe(1);
-    expect(label(today.mask, 50, 22)).toBe(FIXTURE_REGION);
-    // Too large together: as today.
+    // Without it (before step 110) the model's body past the render outline was painted as wall.
+    const off = run(lostTank);
+    expect(label(off.mask, 62, 40)).toBe(1);
+    expect(label(off.mask, 50, 22)).toBe(FIXTURE_REGION);
+    // Too large together: as without it.
     const big = run(lostTank, { partial: { ...partial, ratio: 1.01 } });
     expect(big.verdicts[0].partial).toMatchObject({ used: false });
-    expect(big.mask.data).toEqual(today.mask.data);
+    expect(big.mask.data).toEqual(off.mask.data);
   });
 });

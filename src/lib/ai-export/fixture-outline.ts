@@ -49,6 +49,14 @@ export const CUT_RESCUE = {
   minIou: 0.5,
   rescueGuard: { recall: 0.75, top: 0.5, ratio: 2.5 },
 } as const;
+/**
+ * A ceramic whose cut-outs all fail (after CUT_RESCUE) keeps the render's outline plus the pixels of its
+ * cut-out within `clip` px of the render fixture, when the two together are at most `ratio` times the
+ * render fixture (item 9-a U1, docs/cutout-haze-2-20261205.md, the app since step 110): a white tank
+ * toilet whose cut-out took only the body no longer gets a straight cut where the model drew it wider.
+ * Supervisor's blind set 1 / 4 / 0 (step 109); held trees: 2 of 35 pictures change.
+ */
+export const CUT_PARTIAL = { clip: 12, ratio: 2.5 } as const;
 /** A render fixture pixel becomes wall only this near (sRGB distance, a few pixels' mean) the model's wall colour around. */
 export const WALL_NEAR = 30;
 /**
@@ -94,7 +102,7 @@ export type FixtureVerdict = {
   used: boolean;
   /** Trial rescue (clipCuts): the clipped cut-out's scores, when the plain one did not pass. */
   rescue?: { iou: number; recall: number; top: number; ratio: number; used: boolean };
-  /** Trial (item 9-a, `partial`): the render outline plus the cut-out near it, with its area ratio. */
+  /** CUT_PARTIAL (`partial`): the render outline plus the cut-out near it, with its area ratio. */
   partial?: { ratio: number; used: boolean };
 };
 export type FixtureOutline = {
@@ -176,10 +184,10 @@ export function cutoutMask(input: {
    */
   rescueGuard?: { recall: number; top: number; ratio: number };
   /**
-   * Trial (item 9-a, default off): a ceramic whose cut-out fails keeps the render's outline, plus the
-   * pixels of its cut-out within `clip` px of the render
-   * fixture, when the two together are at most `ratio` times the render fixture: the model's fixture
-   * reaching past the render's outline stays the model's instead of being painted over with wall.
+   * CUT_PARTIAL (the app passes it; absent here: off): a ceramic whose cut-out fails keeps the render's
+   * outline, plus the pixels of its cut-out within `clip` px of the render fixture, when the two
+   * together are at most `ratio` times the render fixture: the model's fixture reaching past the
+   * render's outline stays the model's instead of being painted over with wall.
    */
   partial?: { clip: number; ratio: number };
 }): FixtureOutline {

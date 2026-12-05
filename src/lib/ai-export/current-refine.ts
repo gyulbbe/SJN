@@ -40,7 +40,14 @@ import type { FluxInputLayout } from './contract';
 import { finishFixtureBodies, type FixtureBody } from './fixture-body';
 import { finishFixtureEdges } from './fixture-edge';
 import { restoreFixtureLightness } from './fixture-light';
-import { BATH_WALL_LIKE, CUT_RESCUE, cutoutMask, type Cut, type FixtureOutline } from './fixture-outline';
+import {
+  BATH_WALL_LIKE,
+  CUT_PARTIAL,
+  CUT_RESCUE,
+  cutoutMask,
+  type Cut,
+  type FixtureOutline,
+} from './fixture-outline';
 import {
   metalCeramics,
   metalScores,
@@ -148,10 +155,10 @@ export type RefineTuning = {
   /** Trial (item 10, step 44): checks a rescued (clipped) cut-out must also pass (fixture-outline.ts). */
   rescueGuard?: { recall: number; top: number; ratio: number };
   /**
-   * Trial (item 9-a, docs/cutout-haze-2-20261205.md U1): a ceramic whose cut-outs all fail keeps the
-   * render outline plus its cut-out within `clip` px (fixture-outline.ts `partial`). Absent: off.
+   * A ceramic whose cut-outs all fail keeps the render outline plus its cut-out within `clip` px
+   * (fixture-outline.ts `partial`). Absent: CUT_PARTIAL (the app since step 110); false: off (before).
    */
-  partial?: { clip: number; ratio: number };
+  partial?: { clip: number; ratio: number } | false;
   /**
    * docs/photo-shape-20261121.md (S2): a basin whose outline score (fixture-shape.ts outlineScores)
    * is under this goes back as the render's, as P1 does. `shapeFallback`: also when its cut-out was
@@ -299,7 +306,7 @@ function refineSteps(input: RefineInput): CurrentRefine {
           cuts,
           ...(tuning.wallLike !== false ? { wallLike: tuning.wallLike ?? BATH_WALL_LIKE } : {}),
           ...rescueOptions(tuning),
-          ...(tuning.partial ? { partial: tuning.partial } : {}),
+          ...(tuning.partial !== false ? { partial: tuning.partial ?? CUT_PARTIAL } : {}),
         })
       : undefined;
   const joints =
