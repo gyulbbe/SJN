@@ -148,6 +148,11 @@ export type RefineTuning = {
   /** Trial (item 10, step 44): checks a rescued (clipped) cut-out must also pass (fixture-outline.ts). */
   rescueGuard?: { recall: number; top: number; ratio: number };
   /**
+   * Trial (item 9-a, docs/cutout-haze-2-20261205.md U1): a ceramic whose cut-outs all fail keeps the
+   * render outline plus its cut-out within `clip` px (fixture-outline.ts `partial`). Absent: off.
+   */
+  partial?: { clip: number; ratio: number };
+  /**
    * docs/photo-shape-20261121.md (S2): a basin whose outline score (fixture-shape.ts outlineScores)
    * is under this goes back as the render's, as P1 does. `shapeFallback`: also when its cut-out was
    * not used (the render's outline). Absent: BASIN_RESHAPE (the app since item 7, 2026-12-03);
@@ -189,6 +194,11 @@ type RefineInput = {
    */
   soft?: Pixels;
   cuts?: readonly Cut[];
+  /**
+   * Trial (item 9-a K1): cut-outs of bigger windows (fixture-outline.ts `retryCrop`), tried for a
+   * ceramic whose cut-out fails. Absent: none (the app).
+   */
+  retryCuts?: readonly Cut[];
   tuning?: RefineTuning;
 };
 
@@ -283,6 +293,18 @@ function refineSteps(input: RefineInput): CurrentRefine {
       : undefined;
   if (trim && carried?.trimmed.length) trim.trimmed.push(...carried.trimmed);
   const cuts = carried?.cuts ?? trim?.cuts ?? input.cuts;
+  // The bigger windows' cut-outs (trial, item 9-a) go through the same trims as the first ones.
+  const retryCuts =
+    input.retryCuts && renderMask
+      ? (() => {
+          const tapped =
+            tapLimits && input.behind
+              ? trimBasinTaps({ cuts: input.retryCuts, renderMask, fixtures, ...tapLimits }).cuts
+              : input.retryCuts;
+          const trimmed = trimProtrusions({ cuts: tapped, renderMask, fixtures }).cuts;
+          return carry ? trimCarried({ cuts: trimmed, renderMask, fixtures, ...carry }).cuts : trimmed;
+        })()
+      : undefined;
   const outline =
     input.behind && cuts && frame?.aligned && renderMask
       ? cutoutMask({
@@ -294,6 +316,8 @@ function refineSteps(input: RefineInput): CurrentRefine {
           cuts,
           ...(tuning.wallLike !== false ? { wallLike: tuning.wallLike ?? BATH_WALL_LIKE } : {}),
           ...rescueOptions(tuning),
+          ...(retryCuts ? { retry: retryCuts } : {}),
+          ...(tuning.partial ? { partial: tuning.partial } : {}),
         })
       : undefined;
   const joints =

@@ -10,6 +10,8 @@ import {
   MIN_IOU,
   OUTLINE_PAD,
   outlineCrops,
+  RETRY_ASPECT,
+  retryCrop,
   type Cut,
 } from '../src/lib/ai-export/fixture-outline';
 import type { FluxFixture } from '../src/lib/ai-export/scene-contract';
@@ -299,5 +301,77 @@ describe('the rescue of a cut-out that fails MIN_IOU (CUT_RESCUE, 2026-11-26)', 
     expect(outline.verdicts[0]).toEqual({ fixture: 0, iou: expect.any(Number), used: true });
     expect(outline.verdicts[0].iou).toBeGreaterThanOrEqual(MIN_IOU);
     expect(run(above, {}).mask.data).toEqual(outline.mask.data);
+  });
+});
+
+describe('item 9-a trials: a bigger window cut again (K1) and the render outline plus the cut-out (U1)', () => {
+  const run = (held: (x: number, y: number) => boolean, options: object = {}) =>
+    cutoutMask({
+      model: model(),
+      renderMask,
+      behindMask,
+      fixtures: [toilet],
+      cuts: [cutOf(0, [toilet], held)],
+      ...CUT_RESCUE,
+      rescueGuard: { ...CUT_RESCUE.rescueGuard },
+      ...options,
+    });
+  const retryOf = (held: (x: number, y: number) => boolean): Cut => {
+    const crop = retryCrop(0, toilet.box!, { width: W, height: H })!;
+    const alpha = new Uint8Array(crop.width * crop.height);
+    for (let y = 0; y < crop.height; y++)
+      for (let x = 0; x < crop.width; x++)
+        if (held(crop.left + x, crop.top + y)) alpha[y * crop.width + x] = 255;
+    return { ...crop, alpha };
+  };
+  // The body only, wider than the render (x 40–64), its tank (rows 20–35) lost on the white wall.
+  const lostTank = (x: number, y: number) => y >= 35 && y < 60 && x >= 40 && x < 64;
+
+  it('grows a flat crop to at most RETRY_ASPECT wide to tall about the box, holding the box', () => {
+    const flat = fact('basin', [50 / W, 40 / H, 70 / W, 43 / H]);
+    const crop = retryCrop(0, flat.box!, { width: W, height: H })!;
+    expect(crop.width / crop.height).toBeLessThanOrEqual(RETRY_ASPECT + 0.05);
+    expect(crop.left).toBeLessThanOrEqual(50);
+    expect(crop.top).toBeLessThanOrEqual(40);
+    expect(crop.left + crop.width).toBeGreaterThanOrEqual(70);
+    expect(crop.top + crop.height).toBeGreaterThanOrEqual(43);
+    // About the box's middle (row 41.5).
+    expect(Math.abs(crop.top + crop.height / 2 - 41.5)).toBeLessThanOrEqual(1);
+    // The first crop of so flat a box is too small to cut out at all (outlineCrops skips it).
+    expect(outlineCrops([flat], { width: W, height: H })).toEqual([]);
+    expect(crop.height).toBeGreaterThan(20);
+  });
+
+  it('uses the bigger window’s cut-out when the first one is empty, by the same rules', () => {
+    const outline = run(() => false, { retry: [retryOf(inModel)] });
+    expect(outline.verdicts[0]).toMatchObject({ iou: 0, used: true, retry: { used: true } });
+    // The model's toilet past the render outline is a fixture, as with a first cut-out that passes.
+    expect(label(outline.mask, 62, 40)).toBe(FIXTURE_REGION);
+    // Without the retry (the app): the render outline, as before.
+    const today = run(() => false);
+    expect(today.verdicts[0]).toMatchObject({ used: false });
+    expect(label(today.mask, 62, 40)).toBe(1);
+  });
+
+  it('never looks at a retry for a cut-out that passes', () => {
+    const outline = run(inModel, { retry: [retryOf(() => false)] });
+    expect(outline.verdicts[0].retry).toBeUndefined();
+    expect(outline.mask.data).toEqual(run(inModel).mask.data);
+  });
+
+  it('keeps the render outline and adds the cut-out near it when every cut-out fails (U1)', () => {
+    const partial = { clip: 12, ratio: 2.5 };
+    const outline = run(lostTank, { partial });
+    expect(outline.verdicts[0]).toMatchObject({ used: false, partial: { used: true } });
+    // The model's body past the render outline stays the model's fixture; the tank stays the render's.
+    expect(label(outline.mask, 62, 40)).toBe(FIXTURE_REGION);
+    expect(label(outline.mask, 50, 22)).toBe(FIXTURE_REGION);
+    const today = run(lostTank);
+    expect(label(today.mask, 62, 40)).toBe(1);
+    expect(label(today.mask, 50, 22)).toBe(FIXTURE_REGION);
+    // Too large together: as today.
+    const big = run(lostTank, { partial: { ...partial, ratio: 1.01 } });
+    expect(big.verdicts[0].partial).toMatchObject({ used: false });
+    expect(big.mask.data).toEqual(today.mask.data);
   });
 });
