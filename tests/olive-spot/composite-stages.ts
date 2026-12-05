@@ -6,12 +6,17 @@
  * spread of L* less its 3 px blur inside the face, picture over design) and the app's joint score.
  * No AI call. Checks that the steps rebuild composeFluxResult's own corrected room byte for byte.
  *
- *   node tests/run-browser-test.mjs tests/olive-spot/composite-stages.ts [--scenes white-0,olive-0,olive-90]
+ * Since 2026-12-05 the app composes on the capture's grid (R1); `jointGrid: 'result'` replays L0, and
+ * the steps below are L0's.
  *
- * Output: test-results/olive-spot/stages/<scene>/<step>.png and stages.json.
+ *   node tests/run-browser-test.mjs tests/olive-spot/composite-stages.ts [--scenes white-0,olive-0,olive-90]
+ *     [--tree <side-tile-ai rev folder>] [--seeds 424242] [--out stages]
+ *
+ * Step 106: --tree test-results/olive-spot/s106/app --seeds 515151,909090 --out stages-106.
+ * Output: test-results/olive-spot/<out>/<scene>-<seed>/<step>.png and <out>/stages.json.
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import sharp from 'sharp';
 import {
   deltaE2000,
@@ -38,13 +43,14 @@ import {
 import type { FluxInputLayout } from '../../src/lib/ai-export/contract';
 import { blurInside, faceScores, restoreResultJoints } from '../../src/lib/ai-export/joints';
 
-const ROOT = join(process.cwd(), 'test-results', 'side-tile-ai-20261121', 'after');
-const OUT = join(process.cwd(), 'test-results', 'olive-spot', 'stages');
 const arg = (name: string, fallback: string) => {
   const i = process.argv.indexOf(`--${name}`);
   return i > 0 ? process.argv[i + 1] : fallback;
 };
+const ROOT = resolve(arg('tree', join('test-results', 'side-tile-ai-20261121', 'after')));
+const OUT = join(process.cwd(), 'test-results', 'olive-spot', arg('out', 'stages'));
 const SCENES = arg('scenes', 'white-0,olive-0,olive-90').split(',');
+const SEEDS = arg('seeds', '424242').split(',');
 
 async function rgba(file: string): Promise<Pixels & { data: Uint8ClampedArray }> {
   const { data, info } = await sharp(file).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
@@ -87,8 +93,9 @@ function fineSpread(p: Pixels, labels: Uint8Array, k: number) {
 
 type Step = { picture: Pixels; mask: RegionMask; design: Pixels; designMask: RegionMask };
 const rows: Record<string, unknown>[] = [];
-for (const id of SCENES) {
-  const dir = join(ROOT, 'composite', id);
+for (const [scene, seed] of SCENES.flatMap((scene) => SEEDS.map((seed) => [scene, seed]))) {
+  const id = `${scene}-${seed}`;
+  const dir = join(ROOT, 'composite', scene);
   const full = await rgba(join(dir, 'full.png'));
   const layers: RoomLayers = {
     width: full.width,
@@ -112,7 +119,7 @@ for (const id of SCENES) {
     number,
   ][];
   const jointsImage = await rgba(join(dir, 'joints.png'));
-  const result = await rgba(join(ROOT, 'composite-raw', `${id}-424242.png`));
+  const result = await rgba(join(ROOT, 'composite-raw', `${id}.png`));
   const input: Pixels = { width: layers.width, height: layers.height, data: layers.empty };
   const capSize = { width: layers.width, height: layers.height };
   const resSize = { width: result.width, height: result.height };
@@ -137,7 +144,8 @@ for (const id of SCENES) {
   });
   const correctedRoom = resultOnCapture(review.corrected ?? joints.image!, layout, capSize);
   const base = { result, input, layers, mask, layout, boxes, joints: jointsImage };
-  const composed = composeFluxResult(base);
+  // The composite before 2026-12-05 (L0, the result's grid) and today's (R1, the capture's grid).
+  const composed = composeFluxResult({ ...base, jointGrid: 'result' });
   // The steps rebuild the app's corrected picture byte for byte (fixtures on, as composeFluxResult).
   const shadow = shadowLayer(layers);
   const rebuilt = compositeFixtures({
@@ -148,8 +156,7 @@ for (const id of SCENES) {
     feather: true,
   });
   const same = Buffer.compare(Buffer.from(rebuilt.data), Buffer.from(composed.corrected!.data)) === 0;
-  const onCapture = composeFluxResult({ ...base, jointGrid: 'capture' });
-  const repaint = composeFluxResult({ ...base, jointGrid: 'repaint' });
+  const onCapture = composeFluxResult(base);
 
   // The design on each grid: at capture size, on the result's grid, and back.
   const resMask = projectMask(mask, layout, resSize);
@@ -160,6 +167,10 @@ for (const id of SCENES) {
   // The restored room keeps the design where the model's room is (shifted by `frame`, result px).
   const capShift = { dx: Math.round(frame.dx / toResult), dy: Math.round(frame.dy / toResult) };
   const movedMask = shiftMask(mask, capShift.dx, capShift.dy);
+  // R1's own shift (capture px): the floor line's, else its own search on the capture's grid, which
+  // may differ from L0's where the model moved the room (olive-90 seed 909090 in step 106).
+  const r1Shift = { dx: onCapture.review.framing.dx, dy: onCapture.review.framing.dy };
+  const r1Mask = shiftMask(mask, r1Shift.dx, r1Shift.dy);
   const movedResMask = shiftMask(resMask, frame.dx, frame.dy);
 
   const steps: Record<string, Step> = {
@@ -181,8 +192,7 @@ for (const id of SCENES) {
     },
     'g-corrected-on-capture': { picture: correctedRoom, mask: movedMask, design: input, designMask: mask },
     'h-final-L0': { picture: composed.corrected!, mask: movedMask, design: input, designMask: mask },
-    'i-final-R1-capture': { picture: onCapture.corrected!, mask: movedMask, design: input, designMask: mask },
-    'j-final-R2-repaint': { picture: repaint.corrected!, mask: movedMask, design: input, designMask: mask },
+    'i-final-R1-capture': { picture: onCapture.corrected!, mask: r1Mask, design: input, designMask: mask },
   };
   const out = join(OUT, id);
   mkdirSync(out, { recursive: true });
@@ -239,27 +249,40 @@ for (const id of SCENES) {
   });
   // The finished pictures against L0: every face's mean L*, chroma and fine contrast, and the
   // products' pixels (fully covered) as ΔE.
-  const finals = { L0: composed.corrected!, R1: onCapture.corrected!, R2: repaint.corrected! };
+  const finals = { L0: composed.corrected!, R1: onCapture.corrected! };
   const lab = (p: Pixels, i: number) => rgbToLab(p.data[i * 4], p.data[i * 4 + 1], p.data[i * 4 + 2]);
   const compare: Record<string, unknown> = {};
+  // A face's mean L* and chroma off the fixtures, in a picture with its regions `labels`.
+  const faceMean = (picture: Pixels, labels: Uint8Array, k: number) => {
+    let n = 0,
+      sl = 0,
+      sc = 0;
+    for (let i = 0; i < labels.length; i++)
+      if (labels[i] === k && layers.coverage[i] === 0) {
+        const [l, a, b] = lab(picture, i);
+        n++;
+        sl += l;
+        sc += Math.hypot(a, b);
+      }
+    return { L: sl / Math.max(1, n), C: sc / Math.max(1, n) };
+  };
   for (const [name, picture] of Object.entries(finals)) {
+    const shift = name === 'R1' ? r1Shift : capShift,
+      moved = name === 'R1' ? r1Mask : movedMask;
+    const scores = new Map(faceScores(input, picture, mask, shift.dx, shift.dy).map((f) => [f.key, f.score]));
     const faces = mask.regions.map((region, j) => {
       const k = j + 1;
-      let n = 0,
-        sl = 0,
-        sc = 0;
-      for (let i = 0; i < movedMask.data.length; i++)
-        if (movedMask.data[i] === k && layers.coverage[i] === 0) {
-          const [l, a, b] = lab(picture, i);
-          n++;
-          sl += l;
-          sc += Math.hypot(a, b);
-        }
+      const own = faceMean(picture, moved.data, k),
+        design = faceMean(input, mask.data, k);
       return {
         face: region.kind === 'floor' ? 'floor' : `wall${k}`,
-        L: r2(sl / Math.max(1, n)),
-        C: r2(sc / Math.max(1, n)),
-        contrast: r2(fineSpread(picture, movedMask.data, k) / fineSpread(input, mask.data, k)),
+        L: r2(own.L),
+        C: r2(own.C),
+        // After the colour check: how far the face's mean stays from the design's.
+        dLdesign: r2(own.L - design.L),
+        dCdesign: r2(own.C - design.C),
+        contrast: r2(fineSpread(picture, moved.data, k) / fineSpread(input, mask.data, k)),
+        joints: r3(scores.get(region.key) ?? NaN),
       };
     });
     let de = 0,

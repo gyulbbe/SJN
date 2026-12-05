@@ -7,7 +7,7 @@
  * fixtures' boxes and the widened-joints frame. composite-replay.ts puts a saved answer back on them.
  * The step-1 scene folders are left alone: this writes beside them.
  *
- * Usage: node tests/run-browser-test.mjs tests/side-tile-ai/composite-capture.ts [--rev before|after] [--only olive-0,white-0]
+ * Usage: node tests/run-browser-test.mjs tests/side-tile-ai/composite-capture.ts [--rev before|after|app] [--only olive-0,white-0]
  * Output: test-results/side-tile-ai-20261121/<rev>/composite/<scene>/
  *   input-empty.png prompt-empty.txt full.png shadowed.png empty.png coverage.png joints.png
  *   mask.png regions.json boxes.json layout.json spec.json
@@ -26,10 +26,13 @@ const arg = (name: string) => {
   const i = process.argv.indexOf(`--${name}`);
   return i > 0 ? process.argv[i + 1] : undefined;
 };
-const rev = (arg('rev') ?? 'after') as keyof typeof REVISIONS;
-if (!(rev in REVISIONS)) throw new Error('--rev before|after');
+// --rev app: the app as checked out (HEAD, nothing swapped), as capture.ts --rev app.
+const rev = arg('rev') ?? 'after';
+if (!(rev in REVISIONS) && rev !== 'app') throw new Error('--rev before|after|app');
 const only = arg('only')?.split(',');
-const { plugin, swapped } = revisionPlugin((REVISIONS as Record<string, string>)[rev]);
+const { plugin, swapped } = revisionPlugin(
+  rev === 'app' ? 'HEAD' : (REVISIONS as Record<string, string>)[rev],
+);
 const { records, files, imageFiles } = trialCatalog();
 const SPECS = trialSpecs(Object.keys(records)).filter((s) => !only || only.includes(s.id));
 const bundle = await build({

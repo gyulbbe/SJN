@@ -253,7 +253,9 @@ describe('the composite with joints', () => {
     expect(withJoints.corrected).toBeDefined();
     expect(withJoints.corrected!.data).not.toEqual(without.corrected?.data ?? without.raw.data);
   });
-  it("trial grids (item 4-b step 104) keep the design's 1 px joints sharper than the result's grid, the rest as it was", () => {
+  it("puts the joints back on the capture's grid: 1 px joints sharper than on the result's grid (before 2026-12-05), the rest as it was", () => {
+    // Item 4-b R1 (blind step-104: better than the result's grid 2/3, at full size 3/3): the result's
+    // grid resampled the design to the model's grid and the finished room back, softening thin joints.
     const n = W * H;
     const empty = capture(24);
     const coverage = new Uint8Array(n);
@@ -273,6 +275,7 @@ describe('the composite with joints', () => {
       joints: capture(24, 3),
     };
     const now = composeFluxResult(base);
+    const before = composeFluxResult({ ...base, jointGrid: 'result' });
     // How far each wall pixel (off the fixture, inside the wall) is from its 3 × 3 mean, summed.
     const fine = (image: Pixels) => {
       let sum = 0;
@@ -285,28 +288,38 @@ describe('the composite with joints', () => {
         }
       return sum;
     };
-    for (const jointGrid of ['capture', 'repaint'] as const) {
-      const trial = composeFluxResult({ ...base, jointGrid });
-      expect(trial.joints?.restored.map((face) => face.key)).toEqual(['face:back']);
-      expect(trial.raw.data).toEqual(now.raw.data);
-      expect(fine(trial.corrected!)).toBeGreaterThan(fine(now.corrected!) * 1.1);
-      expect(
-        Math.abs(mean(trial.corrected!, 10, 10, 90, 50) - mean(now.corrected!, 10, 10, 90, 50)),
-      ).toBeLessThan(2);
-    }
-    // Without the option: the same picture as before the option was added.
-    expect(composeFluxResult({ ...base, jointGrid: undefined }).corrected!.data).toEqual(now.corrected!.data);
+    expect(now.joints?.restored.map((face) => face.key)).toEqual(['face:back']);
+    expect(before.joints?.restored.map((face) => face.key)).toEqual(['face:back']);
+    // As it came: the same on both grids.
+    expect(now.raw.data).toEqual(before.raw.data);
+    expect(fine(now.corrected!)).toBeGreaterThan(fine(before.corrected!) * 1.1);
+    expect(
+      Math.abs(mean(now.corrected!, 10, 10, 90, 50) - mean(before.corrected!, 10, 10, 90, 50)),
+    ).toBeLessThan(2);
   });
 });
 
 describe('the joints notice', () => {
   const colors = { status: 'corrected' as const, warnings: [] };
-  it('says which faces got the design joints back and their light softened, after the colour line, and that only the products are the model’s', () => {
+  it('says which faces got the design joints back and the model’s light streaks removed (today’s method keeps none of it, 2026-12-05), after the colour line, and that only the products are the model’s', () => {
     const notices = fluxResultNotices({ products: [], colors, corrected: true, showTiles: false, joints: 2 });
     expect(notices.infos.map((info) => info.key)).toEqual(['color', 'joints']);
     expect(notices.infos[0].text).toContain('. 제품·유리는 AI 결과 그대로예요.');
     expect(notices.infos[0].text).not.toContain('빛과');
     expect(notices.infos[1].text).toBe(
+      '벽·바닥 2면의 타일 줄눈·무늬를 설계대로 되돌리고, AI가 그린 빛 줄기·그림자는 지웠어요. 그 면에 AI가 그린 작은 물건은 지워졌을 수 있어요.',
+    );
+  });
+  it('says the light was only softened in the composite, which keeps a quarter of it (RESTORE_LIGHT_KEEP)', () => {
+    const notices = fluxResultNotices({
+      products: [],
+      colors,
+      corrected: true,
+      showTiles: false,
+      joints: 2,
+      composite: { shifted: false },
+    });
+    expect(notices.infos.find((info) => info.key === 'joints')?.text).toBe(
       '벽·바닥 2면의 타일 줄눈·무늬를 설계대로 되돌리고, AI가 그린 빛 줄기·그림자는 옅게 했어요. 그 면에 AI가 그린 작은 물건은 지워졌을 수 있어요.',
     );
   });

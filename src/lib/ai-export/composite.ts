@@ -4,12 +4,11 @@ import {
   framing,
   projectCapture,
   reviewResultColors,
-  shiftMask,
   type ColorReview,
   type Pixels,
   type RegionMask,
 } from './color';
-import { restoreJoints, restoreResultJoints, type JointRestore } from './joints';
+import { restoreResultJoints, type JointRestore } from './joints';
 import { applyRefined, type OwnMask, type RefinedLayer } from './refine';
 
 /**
@@ -485,13 +484,12 @@ export function composeFluxResult(input: {
    */
   jointTuning?: { lightKeep?: number; lightCap?: number; detailMax?: number; aiDetail?: number };
   /**
-   * Trial only (item 4-b step 104, docs/olive-spot-20261205.md 6절): the grid the design's joints go
-   * back on. Absent: the result's (the design resampled to it and the room back to capture size, as
-   * the app runs). 'capture': the joints and the colour check on the capture's own grid, the model's
-   * room resampled once. 'repaint': as now, then the design's fine detail once more at capture size
-   * on the restored faces, over the finished room's light.
+   * Trial only: the grid the design's joints go back on. Absent: the capture's own (composeOnCapture,
+   * the app since 2026-12-05). 'result': the composite before that, on the model's result grid (the
+   * design resampled to it and the finished room back to capture size), which softened 1 px joints
+   * twice (item 4-b, docs/olive-spot-20261205.md 6·8절).
    */
-  jointGrid?: 'capture' | 'repaint';
+  jointGrid?: 'result';
 }): ComposedResult {
   const { result, layers, mask, layout, boxes } = input;
   const fixtures = input.refine?.layers.length
@@ -506,13 +504,13 @@ export function composeFluxResult(input: {
   const floor = floorLineOffset(room, mask, layers.coverage);
   const measured = floor.columns >= 8;
   const offFloor = Math.abs(floor.offset) > (MAX_FLOOR_OFFSET * layers.width) / 1024;
+  if (input.jointGrid !== 'result')
+    return composeOnCapture(input, fixtures, shadow, room, floor, measured, offFloor);
   const toResult = layout.scale * (result.width / layout.width);
   const floorAlignment =
     measured && !offFloor ? { dx: 0, dy: Math.round(floor.offset * toResult) } : undefined;
   // The design's joints go back on the faces where the model moved them, before the colour check
   // (as rated, docs/tile-ai-trials-20261113.md), at the shift the colour check would use.
-  if (input.jointGrid === 'capture')
-    return composeOnCapture(input, fixtures, shadow, room, floor, measured, offFloor);
   const frame = input.joints
     ? (floorAlignment ?? framing(projectCapture(input.input, layout, result), result))
     : undefined;
@@ -551,42 +549,26 @@ export function composeFluxResult(input: {
       gains: fixtureGains({ ai: model, layers, mask, shadow, boxes }),
       feather: true,
     });
-  const back = (model: Pixels) => {
-    const onCapture = resultOnCapture(model, layout, size);
-    if (input.jointGrid !== 'repaint' || !joints?.image || !frame) return onCapture;
-    const shift = floorAlignment
-      ? { dx: 0, dy: floor.offset }
-      : { dx: Math.round(frame.dx / toResult), dy: Math.round(frame.dy / toResult) };
-    return restoreJoints(
-      input.input,
-      onCapture,
-      shiftMask(mask, shift.dx, shift.dy),
-      restoredLabels(mask, joints),
-      shift,
-      1,
-      undefined,
-      0,
-      Infinity,
-    );
-  };
   return {
     review,
     floor,
     shifted,
     raw: on(room),
-    ...(review.corrected || joints?.image ? { corrected: on(back(review.corrected ?? joints!.image!)) } : {}),
+    ...(review.corrected || joints?.image
+      ? { corrected: on(resultOnCapture(review.corrected ?? joints!.image!, layout, size)) }
+      : {}),
     ...(joints ? { joints } : {}),
   };
 }
 
-const restoredLabels = (mask: RegionMask, joints: JointRestore) =>
-  new Set(joints.restored.map((face) => mask.regions.findIndex((region) => region.key === face.key) + 1));
-
 /**
- * composeFluxResult's steps after the model answers on the capture's own grid (trial `jointGrid`
- * 'capture'): the model's room is resampled to capture size once, and the joint restore and the
- * colour check read the design at its own pixels (an identity layout), the floor line's shift in
- * capture pixels.
+ * composeFluxResult's steps after the model answers, on the capture's own grid (the app since
+ * 2026-12-05, R1 of item 4-b): the model's room is resampled to capture size once, and the joint
+ * restore and the colour check read the design at its own pixels (an identity layout), the floor
+ * line's shift in capture pixels. On the result's grid (`jointGrid` 'result', before) the design was
+ * resampled to the model's 0.97× grid and the finished room back, which softened the side walls' 1 px
+ * joints to about 0.7 of the design's fine contrast (R1 about 0.92; blind step-104: the candidates
+ * beat it 2/3, at full size 3/3). The colour review's shift (`framing`) is in capture pixels here.
  */
 function composeOnCapture(
   input: Parameters<typeof composeFluxResult>[0],

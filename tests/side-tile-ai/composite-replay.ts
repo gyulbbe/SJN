@@ -103,8 +103,8 @@ const composed = lib.composeFluxResult({
   joints: await rgba(join(dir, 'joints.png')),
   // --tuning '{json}': the joint restore's trial options (composite.ts jointTuning, item 4-b).
   ...(arg('tuning', false) ? { jointTuning: JSON.parse(arg('tuning')!) } : {}),
-  // --grid capture|repaint: the grid the joints go back on (composite.ts jointGrid, item 4-b step 104).
-  ...(arg('grid', false) ? { jointGrid: arg('grid') as 'capture' | 'repaint' } : {}),
+  // --grid result: the composite before 2026-12-05, joints on the result's grid (composite.ts jointGrid).
+  ...(arg('grid', false) === 'result' ? { jointGrid: 'result' as const } : {}),
 });
 writeFileSync(join(out, 'raw.png'), await png(composed.raw));
 if (composed.corrected) writeFileSync(join(out, 'corrected.png'), await png(composed.corrected));
