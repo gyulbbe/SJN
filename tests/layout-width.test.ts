@@ -13,10 +13,10 @@ import type { FixtureInstance, MaterialVersion, Scene } from '../src/lib/types';
 import type { RoomDefinition } from '../src/lib/room-types';
 
 /**
- * Open issue 13-a (docs/layout-width-20261205.md): 기본 배치 measures photo products with their
- * registered width, a new product from the panel with the width its photo shows (since 2026-12-01).
- * A layout is registered from a scene placed from the panel, then pressed in rooms of other sizes,
- * with the app's rule ('registered') and the trial candidates L1 ('shown') and L2 ('between').
+ * Open issue 13-a (docs/layout-width-20261205.md): 기본 배치 measures photo products with the width
+ * their photo shows, as a new product from the panel (L1, the user's choice 2026-12-05; before, the
+ * registered width). A layout is registered from a scene placed from the panel, then pressed in rooms
+ * of other sizes with the app's rule ('app') and the rule before ('before', measure 'registered').
  *
  * The products are the local catalog's registered photos (tests/front-photo-width.test.ts):
  * 스마트 변기 정면 shows 489 mm for its registered 400, 사각 욕조 정면 899 mm for 1700.
@@ -115,7 +115,8 @@ function along(r: RoomDefinition, fixtures: FixtureInstance[]) {
     rightWall: Math.round(r.widthMm - spans.at(-1)!.right),
   };
 }
-type Measure = 'registered' | 'shown' | 'between';
+type Measure = 'app' | 'before';
+const MEASURES = ['app', 'before'] as const;
 function press(
   registered: RoomDefinition,
   scene: FixtureInstance[],
@@ -148,7 +149,7 @@ function press(
     kept,
     materials,
     newId: () => `p${next++}`,
-    ...(measure === 'registered' ? {} : { measure }),
+    ...(measure === 'before' ? { measure: 'registered' as const } : {}),
   });
   return { ...result, view: along(to, [...kept, ...result.fixtures]) };
 }
@@ -160,7 +161,7 @@ function row(name: string, from: RoomDefinition, ids: string[], to: RoomDefiniti
   const registered = panel(from, ids);
   const keptFixtures = kept ? panel(to, kept).map((f) => ({ ...f, locked: true })) : [];
   const out: Record<string, unknown> = { case: name, to: to.widthMm };
-  for (const measure of ['registered', 'shown', 'between'] as const) {
+  for (const measure of MEASURES) {
     const r = press(from, registered, to, measure, keptFixtures);
     out[measure] = { ...r.view, crowded: r.crowded, tooBig: r.tooBig };
   }
@@ -169,38 +170,37 @@ function row(name: string, from: RoomDefinition, ids: string[], to: RoomDefiniti
   rows.push(out);
   return out as Record<Measure | 'panel', ReturnType<typeof along> & { crowded: string[] }>;
 }
-/** Today the photos overlap; both candidates keep the panel's 50 mm, not 100 mm more than the panel. */
-function overlapsToday(out: ReturnType<typeof row>) {
-  expect(Math.min(...out.registered.gaps)).toBeLessThan(0);
-  for (const measure of ['shown', 'between'] as const) {
-    expect(Math.min(...out[measure].gaps)).toBeGreaterThanOrEqual(50);
-    expect(Math.max(...out[measure].gaps)).toBeLessThanOrEqual(Math.max(...out.panel.gaps) + 100);
-    expect(out[measure].leftWall).toBeGreaterThanOrEqual(0);
-    expect(out[measure].rightWall).toBeGreaterThanOrEqual(0);
-    expect(out[measure].crowded).toEqual([]);
-  }
+/** Before, the photos overlapped; the app keeps the panel's 50 mm, not 100 mm more than the panel. */
+function apartNow(out: ReturnType<typeof row>, gaps: number[]) {
+  expect(Math.min(...out.before.gaps)).toBeLessThan(0);
+  expect(out.app.gaps).toEqual(gaps);
+  expect(Math.min(...out.app.gaps)).toBeGreaterThanOrEqual(50);
+  expect(Math.max(...out.app.gaps)).toBeLessThanOrEqual(Math.max(...out.panel.gaps) + 100);
+  expect(out.app.leftWall).toBeGreaterThanOrEqual(0);
+  expect(out.app.rightWall).toBeGreaterThanOrEqual(0);
+  expect(out.app.crowded).toEqual([]);
 }
 
-describe('13-a: 기본 배치를 다른 크기의 방에 놓으면 (지금 = 등록 가로)', () => {
+describe('13-a: 기본 배치를 다른 크기의 방에 놓으면 (앱 = 보이는 폭, 전 = 등록 가로)', () => {
   it('A1 스마트 변기 둘(2.4m에서 등록)', () => {
     const same = row('A1', A1.from, A1.ids, room(2400));
     // The registered room: exactly where registered, whatever the measure.
-    expect(same.registered.centres).toEqual(same.shown.centres);
-    expect(same.between.centres).toEqual(same.shown.centres);
-    // 31 and 26 mm overlapping today (centres 458 and 463 mm apart for photos 489 mm wide).
-    overlapsToday(row('A1', A1.from, A1.ids, room(2000)));
-    overlapsToday(row('A1', A1.from, A1.ids, room(1800)));
+    expect(same.before.centres).toEqual(same.app.centres);
+    expect(same.app.gaps).toEqual(same.panel.gaps);
+    // Before, 31 and 26 mm overlapping (centres 458 and 463 mm apart for photos 489 mm wide).
+    apartNow(row('A1', A1.from, A1.ids, room(2000)), [69]);
+    apartNow(row('A1', A1.from, A1.ids, room(1800)), [74]);
   });
   it('A2 사각 욕조 + 스마트 변기(3.6m에서 등록)', () => {
     const same = row('A2', A2.from, A2.ids, room(3600));
-    expect(same.registered.centres).toEqual(same.shown.centres);
-    // The bath's registered 1700 mm keeps the toilet only 850 mm from its centre: 37 and 162 mm into it.
-    overlapsToday(row('A2', A2.from, A2.ids, room(3000)));
-    overlapsToday(row('A2', A2.from, A2.ids, room(2400)));
+    expect(same.before.centres).toEqual(same.app.centres);
+    // Before, the bath's registered 1700 mm kept the toilet 850 mm from its centre: 37 and 162 mm into it.
+    apartNow(row('A2', A2.from, A2.ids, room(3000)), [63]);
+    apartNow(row('A2', A2.from, A2.ids, room(2400)), [88]);
   });
   it('A3 A1 배치를 잠근 스마트 변기가 있는 2.4m 방에', () => {
-    // Around the kept one by its registered 400 mm: one 39 mm into it, one 11 mm from it.
-    overlapsToday(row('A3', A1.from, A1.ids, room(2400), ['smart']));
+    // Before, around the kept one by its registered 400 mm: one 39 mm into it, one 11 mm from it.
+    apartNow(row('A3', A1.from, A1.ids, room(2400), ['smart']), [61, 61]);
   });
   it('A4 왼쪽 벽 가까이 등록한 스마트 변기(2.4m) → 1.8m', () => {
     // Placed from the panel, then dragged left until its visible left edge is 20 mm from the wall.
@@ -212,32 +212,31 @@ describe('13-a: 기본 배치를 다른 크기의 방에 놓으면 (지금 = 등
     p.u = (20 + share * shownWidthMm(p)!) / from.widthMm;
     for (const to of [room(1800), room(1600)]) {
       const out: Record<string, unknown> = { case: 'A4', to: to.widthMm };
-      for (const measure of ['registered', 'shown', 'between'] as const) {
+      for (const measure of MEASURES) {
         const r = press(from, [toilet!], to, measure);
         out[measure] = { ...r.view, crowded: r.crowded, tooBig: r.tooBig };
       }
       rows.push(out);
       const view = out as Record<Measure, ReturnType<typeof along>>;
-      // Today (and L2, the walls by the registered width) its photo stands 38–39 mm past the wall.
-      expect(view.registered.leftWall).toBeLessThan(-30);
-      expect(view.between.leftWall).toBe(view.registered.leftWall);
-      expect(view.shown.leftWall).toBeGreaterThanOrEqual(0);
+      // Before, its photo stood 38–39 mm past the wall; now it touches it.
+      expect(view.before.leftWall).toBeLessThan(-30);
+      expect(view.app.leftWall).toBe(0);
     }
   });
   it('A5 사각 욕조 하나(3.6m) → 1.6m 방(등록 가로 1700은 넘고 보이는 폭 899는 들어감)', () => {
     const from = room(3600);
     const registered = panel(from, ['bath']);
     const out: Record<string, unknown> = { case: 'A5', to: 1600 };
-    for (const measure of ['registered', 'shown', 'between'] as const) {
+    for (const measure of MEASURES) {
       const r = press(from, registered, room(1600), measure);
       out[measure] = r.fixtures.length ? { ...r.view, tooBig: r.tooBig } : { tooBig: r.tooBig };
     }
     out.panel = along(room(1600), panel(room(1600), ['bath']));
     rows.push(out);
-    // Today (and L2) it is left out as bigger than the room; the panel places it, and so does L1.
-    expect((out.registered as { tooBig: string[] }).tooBig).toEqual(['사각 욕조']);
-    expect((out.between as { tooBig: string[] }).tooBig).toEqual(['사각 욕조']);
-    expect((out.shown as ReturnType<typeof along>).centres).toEqual(
+    // Before, it was left out as bigger than the room; the panel places it, and so does the app now.
+    expect((out.before as { tooBig: string[] }).tooBig).toEqual(['사각 욕조']);
+    expect((out.app as { tooBig: string[] }).tooBig).toEqual([]);
+    expect((out.app as ReturnType<typeof along>).centres).toEqual(
       (out.panel as ReturnType<typeof along>).centres,
     );
   });

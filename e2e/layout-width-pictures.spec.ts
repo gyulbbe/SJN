@@ -9,12 +9,12 @@ import type { LayoutItem } from '../src/lib/fixture-layout-contract';
 import type { FixtureInstance } from '../src/lib/types';
 
 /**
- * Open issue 13-a (docs/layout-width-20261205.md 5절): pictures to ask the user with, not a check of
- * the app. A layout is made as a person would (products placed from the panel in one room), then
- * pressed in a room of another size with the app's rule ("지금") and the trial candidate L1 (the
- * width the photo shows), set through the trial flag `sjn:trial-layout-measure`. Each press saves the
- * editor and the space viewer from the front. Runs only with PICTURES=<folder> and the local
- * catalog's photos (스마트 변기·사각 욕조 정면).
+ * Open issue 13-a (docs/layout-width-20261205.md 7절): 기본 배치 measures photo products with the
+ * width the photo shows (L1, the user's choice 2026-12-05). A layout is made as a person would
+ * (products placed from the panel in one room), then pressed in a room of another size. Each press
+ * saves the editor and the space viewer from the front, and the products' centres must be where the
+ * candidate put them in the before/after pictures of step 113 (5절). Runs only with
+ * PICTURES=<folder> and the local catalog's photos (스마트 변기·사각 욕조 정면).
  */
 const PICTURES = process.env.PICTURES;
 let app: AuthenticatedApp | undefined;
@@ -99,25 +99,13 @@ async function register(name: string, fixtures: FixtureInstance[], widthMm: numb
     )
     .run();
 }
-/** Presses the layout in a new room `widthM` wide, with or without the trial measure; saves pictures. */
-async function press(
-  page: Page,
-  widthM: string,
-  measure: 'shown' | undefined,
-  picture: string,
-  count: number,
-) {
+/** Presses the layout in a new room `widthM` wide; saves pictures; the products' centres (mm). */
+async function press(page: Page, widthM: string, picture: string, count: number) {
   const projectId = await newRoom(page, widthM);
-  await page.evaluate((value) => {
-    if (value) window.localStorage.setItem('sjn:trial-layout-measure', value);
-    else window.localStorage.removeItem('sjn:trial-layout-measure');
-  }, measure ?? '');
   await panel(page).getByRole('button', { name: '기본 배치', exact: true }).click();
   await page.getByTestId('fixture-layout-card').first().click();
-  if (count)
-    await expect.poll(async () => (await sceneOf(projectId)).fixtures.length, { timeout: 45000 }).toBe(count);
-  else
-    await expect(page.getByText('공간보다 커서 뺀 제품', { exact: false })).toBeVisible({ timeout: 45000 });
+  await expect.poll(async () => (await sceneOf(projectId)).fixtures.length, { timeout: 45000 }).toBe(count);
+  await expect(page.getByText('공간보다 커서 뺀 제품', { exact: false })).toHaveCount(0);
   await expect(page.getByTestId('save-status')).toHaveText('클라우드에 저장됨', { timeout: 30000 });
   await page.waitForTimeout(1500);
   mkdirSync(PICTURES!, { recursive: true });
@@ -135,24 +123,25 @@ async function press(
     shown: Math.round(shownWidthMm(f.roomPlacement!)!),
   }));
 }
-async function both(page: Page, widthM: string, place: string, count: number) {
-  const now = await press(page, widthM, undefined, `${place}-now`, count);
-  const l1 = await press(page, widthM, 'shown', `${place}-l1`, count);
-  console.log(JSON.stringify({ place, now, l1 }));
+/** Pressed in a room `widthM` wide: the centres the candidate L1 gave in step 113 (left to right). */
+async function after(page: Page, widthM: string, place: string, centres: number[]) {
+  const placed = await press(page, widthM, place, centres.length);
+  console.log(JSON.stringify({ place, placed }));
+  expect(placed.map((p) => p.centre).sort((a, b) => a - b)).toEqual(centres);
 }
 
 test('그림 1: 스마트 변기 둘(2.4m에서 등록) → 1.8m 방', async ({ page }) => {
   await seed(page);
   const scene = await fromPanel(page, '2.4', [TOILET, TOILET]);
   await register('스마트 변기 둘', scene.fixtures, 2400, scene.room!.depthMm);
-  await both(page, '1.8', 'place-1', 2);
+  await after(page, '1.8', 'place-1', [338, 900]);
 });
 
 test('그림 2: 사각 욕조 + 스마트 변기(3.6m에서 등록) → 2.4m 방', async ({ page }) => {
   await seed(page);
   const scene = await fromPanel(page, '3.6', [BATH, TOILET]);
   await register('욕조와 변기', scene.fixtures, 3600, scene.room!.depthMm);
-  await both(page, '2.4', 'place-2', 2);
+  await after(page, '2.4', 'place-2', [1200, 1950]);
 });
 
 test('그림 3: 왼쪽 벽 가까이 등록한 스마트 변기(2.4m) → 1.8m 방', async ({ page }) => {
@@ -164,15 +153,13 @@ test('그림 3: 왼쪽 벽 가까이 등록한 스마트 변기(2.4m) → 1.8m �
   // Its visible left edge 20 mm from the left wall, as if dragged there.
   p.u = (20 + share * shownWidthMm(p)!) / 2400;
   await register('벽 가까이 변기', [toilet], 2400, scene.room!.depthMm);
-  await both(page, '1.8', 'place-3', 1);
+  await after(page, '1.8', 'place-3', [212]);
 });
 
 test('그림 4: 사각 욕조(3.6m에서 등록) → 1.6m 방', async ({ page }) => {
   await seed(page);
   const scene = await fromPanel(page, '3.6', [BATH]);
   await register('욕조 하나', scene.fixtures, 3600, scene.room!.depthMm);
-  // Today the bath is left out ("공간보다 커서 뺀 제품"); L1 places it.
-  const now = await press(page, '1.6', undefined, 'place-4-now', 0);
-  const l1 = await press(page, '1.6', 'shown', 'place-4-l1', 1);
-  console.log(JSON.stringify({ place: 'place-4', now, l1 }));
+  // Before, the bath was left out ("공간보다 커서 뺀 제품"); its photo shows 899 mm and fits.
+  await after(page, '1.6', 'place-4', [800]);
 });

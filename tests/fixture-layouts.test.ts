@@ -76,6 +76,16 @@ const prepared = (it: LayoutItem, m: MaterialVersion, viewIndex = 0): PreparedIt
   imageAspect: 1,
   contentBounds: { left: 0, top: 0, right: 1, bottom: 1 },
 });
+/**
+ * As `prepared`, with a photo as wide as `acrossMm` (the registered width; a photo facing a side wall
+ * shows the depth across). 기본 배치 measures photo products with the width the photo shows (2026-12-05,
+ * item 13-a); `prepared`'s whole-picture photo shows 700 mm (the registered height), not the
+ * registered 300–400, so the tests of the room's walls and size give their photo the registered width.
+ */
+const fitted = (it: LayoutItem, m: MaterialVersion, viewIndex = 0, acrossMm = m.widthMm): PreparedItem => ({
+  ...prepared(it, m, viewIndex),
+  imageAspect: acrossMm / m.heightMm,
+});
 let next = 0;
 const place = (input: {
   to?: RoomDefinition;
@@ -170,10 +180,11 @@ describe('다른 크기의 방', () => {
   it('왼쪽 벽을 등진 변기는 사진 방향으로 그 벽에 붙는다(정면 벽으로 가지 않는다)', () => {
     const m = material(1);
     const to = room(1800, 2000);
+    // Its photo shows the 600 mm depth across (with the whole-picture photo, 700 mm: 50 mm off the wall).
     const { fixtures } = place({
       to,
       from: room(),
-      items: [prepared(item(1, { u: 0.125, v: 0.5, direction: '오른쪽', againstWall: true }), m, 1)],
+      items: [fitted(item(1, { u: 0.125, v: 0.5, direction: '오른쪽', againstWall: true }), m, 1, m.depthMm)],
     });
     const f = fixtures[0]!;
     expect(behindWall(f, { [m.id]: m })).toBe('left');
@@ -228,10 +239,11 @@ describe('다른 크기의 방', () => {
   it('방보다 큰 제품은 빼고 알린다', () => {
     const big = material(1, { widthMm: 2000 }),
       small = material(2);
+    // The big one's photo shows its 2000 mm (the whole-picture photo shows 700 and fits).
     const { fixtures, tooBig } = place({
       to: room(1500, 1500),
       from: room(3000, 3000),
-      items: [prepared(item(1), big), prepared(item(2, { u: 0.7 }), small)],
+      items: [fitted(item(1), big), fitted(item(2, { u: 0.7 }), small)],
     });
     expect(tooBig).toEqual([big.name]);
     expect(fixtures.map((f) => f.materialVersionId)).toEqual([small.id]);
@@ -242,7 +254,8 @@ describe('다른 크기의 방', () => {
     const input = () => ({
       to: room(1800, 1800),
       from: room(3600, 3600),
-      items: [prepared(item(1, { u: 0.2, v: 0.5 }), small), prepared(item(2, { u: 0.4, v: 0.5 }), big)],
+      // Photos as wide as registered (whole-picture photos would show both 700 mm wide: no biggest).
+      items: [fitted(item(1, { u: 0.2, v: 0.5 }), small), fitted(item(2, { u: 0.4, v: 0.5 }), big)],
     });
     const first = place(input()),
       second = place(input());

@@ -167,8 +167,6 @@ export function freeWallSlot(
   box: SlotBox,
   obstacles: readonly PlacedBox[],
   measure: InsideMeasure = 'shown',
-  /** The box kept inside the room, when not `box` (trial, item 13-a L2). */
-  inside?: SlotBox,
 ): FreeSlot | undefined {
   const wall = behindWall(fixture, materials);
   const start = wall && wallContactPlace(room, fixture, materials, wall, measure);
@@ -176,7 +174,6 @@ export function freeWallSlot(
   const slot = findFreeSlot(room, 'floor', box, obstacles, {
     defaultSlot: start,
     along: wall === 'back' ? 'u' : 'v',
-    ...(inside ? { insideItem: inside } : {}),
   });
   return slot.status === 'crowded' ? undefined : slot;
 }

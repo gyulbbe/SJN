@@ -1,8 +1,10 @@
-// Open issue 13-a (docs/layout-width-20261205.md 6절): the pictures to ask the user with. Per place,
-// "지금 | L1 보이는 폭으로" side by side, the editor above and the space viewer from the front below,
-// from e2e/layout-width-pictures.spec.ts (PICTURES=<dir>/raw).
+// Open issue 13-a (docs/layout-width-20261205.md 6–7절): per place, the editor above and the space
+// viewer from the front below, from e2e/layout-width-pictures.spec.ts (PICTURES=<dir>/raw). With the
+// step-113 pictures (<place>-now-*, <place>-l1-*) "지금 | L1 보이는 폭으로" side by side; with the
+// app's own (<place>-*, step 114 on) "고친 뒤" alone.
 //
 // Usage: node tests/layout-width/sheet.mjs <dir>
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
 
@@ -35,26 +37,30 @@ const text = (t, width, size, bold = false) =>
   );
 for (const [place, title, now, l1] of places) {
   const columns = [];
-  for (const [kind, label] of [
-    ['now', `지금 — ${now}`],
-    ['l1', `L1 보이는 폭으로 — ${l1}`],
-  ]) {
-    const editor = await sharp(join(dir, 'raw', `${place}-${kind}-editor.png`))
+  const kinds = existsSync(join(dir, 'raw', `${place}-now-editor.png`))
+    ? [
+        ['now-', `지금 — ${now}`],
+        ['l1-', `L1 보이는 폭으로 — ${l1}`],
+      ]
+    : [['', `고친 뒤 — ${l1}`]];
+  for (const [kind, label] of kinds) {
+    const editor = await sharp(join(dir, 'raw', `${place}-${kind}editor.png`))
       .resize({ width: W })
       .png()
       .toBuffer();
-    const viewer = await sharp(join(dir, 'raw', `${place}-${kind}-viewer.png`))
+    const viewer = await sharp(join(dir, 'raw', `${place}-${kind}viewer.png`))
       .resize({ width: W })
       .png()
       .toBuffer();
     columns.push({ label, editor, viewer });
   }
+  const n = columns.length;
   const eh = (await sharp(columns[0].editor).metadata()).height;
   const vh = (await sharp(columns[0].viewer).metadata()).height;
   const top = 44,
     labelH = 38,
     gap = 20;
-  const layers = [{ input: text(title, 2 * W + gap, 26, true), left: 0, top: 0 }];
+  const layers = [{ input: text(title, n * W + (n - 1) * gap, 26, true), left: 0, top: 0 }];
   columns.forEach((c, i) => {
     const left = i * (W + gap);
     layers.push({ input: text(c.label, W, 22, true), left, top });
@@ -65,7 +71,7 @@ for (const [place, title, now, l1] of places) {
   });
   await sharp({
     create: {
-      width: 2 * W + gap,
+      width: n * W + (n - 1) * gap,
       height: top + labelH + 30 + eh + 38 + vh + 10,
       channels: 3,
       background: 'white',
