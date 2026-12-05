@@ -52,6 +52,7 @@ const row = async (tiles, zoom, file) => {
     .toFile(file);
 };
 const key = {};
+let first;
 for (const [n, place] of places.entries()) {
   const name = `place-${String(n + 1).padStart(2, '0')}`;
   const root = join(ROOT, 'test-results', ...place.tree.split('/'), place.rev);
@@ -64,6 +65,11 @@ for (const [n, place] of places.entries()) {
   for (let k = order.length - 1; k > 0; k--) {
     const j = Math.floor(random() * (k + 1));
     [order[k], order[j]] = [order[j], order[k]];
+  }
+  // Two answers: the first place's order drawn, then alternating, so neither stays on one side.
+  if (suffixes.length === 2) {
+    first ??= order.slice();
+    Object.assign(order, n % 2 ? first.slice().reverse() : first);
   }
   // The ceramic and as much again around it (fractions of the picture).
   const bw = r - l,
