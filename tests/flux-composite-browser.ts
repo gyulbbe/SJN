@@ -395,16 +395,17 @@ try {
   await writeFile(`${output}/summary${gpu ? '-gpu' : ''}.json`, JSON.stringify(report, null, 2));
   const angles = run.angles as Record<string, { planes: number[]; shown: number; box: number[] }>;
   // A camera sees a product that faces the front as facing away from where the camera stands: from
-  // the right it shows the left-facing photo ('왼쪽', the same outline as the front photo here),
-  // but only once the camera is within 25 degrees of that name; the corner view (less than 45 degrees
-  // round) stays on the front photo. The export never builds the narrow right photo (another
-  // footprint); the footprint and the saved choice stay.
+  // the right it shows the left-facing photo ('왼쪽'); the corner view (less than 45 degrees round)
+  // stays on the front photo (view-photo.ts choosePhotoForView). Since 2026-10-05 (0b248d2) every
+  // horizontal photo gets its own plane sized by what it shows across, the narrow right photo too
+  // (the old same-footprint rule is gone), and only the chosen one is visible; the corner view's
+  // footprint and the saved choice stay.
   assert.equal(angles['live-right-corner'].shown, 0);
   assert.equal(angles['export-center'].shown, 0);
   assert.equal(angles['export-right-corner'].shown, 0);
   assert.equal(angles['live-orbit-right'].shown, 1);
   assert.equal(angles['export-orbit-right'].shown, 1);
-  assert.deepEqual(angles['export-orbit-right'].planes.sort(), [0, 1]);
+  assert.deepEqual(angles['export-orbit-right'].planes.sort(), [0, 1, 2]);
   assert.deepEqual(angles['export-right-corner'].box, angles['live-right-corner'].box);
   assert.equal(run.angles.savedViewIndex, 0);
   console.log(JSON.stringify(report, null, 2));
