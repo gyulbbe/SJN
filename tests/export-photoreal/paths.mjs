@@ -19,8 +19,10 @@ export const LEDGER = join(OUT, 'ledger.jsonl');
  * total, each instruction's call count is its limit; it shares the day's share with this ledger.
  */
 export const BASIN_SIDE_LEDGER = join(INPUTS, 'basin-side-20261204', 'cf-ledger.jsonl');
+/** Item 7-a's own ledger (docs/basin-hole-20261205.md): the basin side trial's N1R / N1C1 / N1C2 calls. */
+export const BASIN_HOLE_LEDGER = join(INPUTS, 'basin-hole', 'cf-ledger.jsonl');
 /** Every ledger of calls on the signed-in account through this caller: the day's share is their sum. */
-export const DAY_LEDGERS = [LEDGER, BASIN_SIDE_LEDGER];
+export const DAY_LEDGERS = [LEDGER, BASIN_SIDE_LEDGER, BASIN_HOLE_LEDGER];
 export const MODELS = join(ROOT, 'tmp', 'export-photoreal', 'models');
 /** The public catalogue snapshot of 2026-11-02 (catalog-match), read only. */
 export const SNAPSHOT = join(INPUTS, 'catalog-match', 'snapshot');

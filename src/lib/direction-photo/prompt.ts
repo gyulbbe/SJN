@@ -208,16 +208,35 @@ function once(text: string, from: string, to: string) {
   return text.replace(from, () => to);
 }
 /**
+ * Item 7-a trial (docs/basin-hole-20261205.md, default off; the server never passes it): with no photo,
+ * N1 drew a round hole on the inner wall of a boxy bowl seen from its side (3 of 21 held out, 1 of 14
+ * development). C1 drops the side's hidden-part sentence (it names a drain hole); C2 says the inside is
+ * plain instead, with no word for a hole. Only a side (left or right); the back's sentence stays.
+ */
+export type BasinHoleTrial = 'C1' | 'C2';
+export const BASIN_PLAIN_INSIDE = 'The inside walls of the bowl are plain, smooth ceramic.';
+function basinHoleText(text: string, spec: DirectionPhotoSpec, trial?: BasinHoleTrial): string {
+  if (!trial || (spec.direction !== 'left' && spec.direction !== 'right')) return text;
+  const hidden = hiddenSentence(hiddenParts(spec));
+  return once(text, `${hidden} `, trial === 'C1' ? '' : `${BASIN_PLAIN_INSIDE} `);
+}
+
+/**
  * N1, a basin's side or back from a guide shape: the one-photo text of the nearest standard form with
  * the shape's noun, the photo's sentence out and the colour said before the studio sentence, as the
  * trial sent it (tests/basin-side/methods.ts basinPrompt N1, held-out 16 of 21).
  */
-function basinGuideShapePrompt(spec: DirectionPhotoSpec, feedback?: DirectionPhotoFeedback): string {
+function basinGuideShapePrompt(
+  spec: DirectionPhotoSpec,
+  feedback?: DirectionPhotoFeedback,
+  holeTrial?: BasinHoleTrial,
+): string {
   const { shape, colour, ...standard } = spec;
   let text = buildDirectionPhotoPrompt(standard, 1);
   text = once(text, `of ${productInImageZero(standard)}.`, `of ${BASIN_SHAPE_NOUNS[shape!]}.`);
   text = once(text, `${ONE_PHOTO} `, '');
   text = once(text, BASIN_STUDIO, `${basinMaterialSentence(colour!)} ${BASIN_STUDIO}`);
+  text = basinHoleText(text, spec, holeTrial);
   return feedback ? `${text} ${feedbackSentence(feedback, 1, false)}` : text;
 }
 
@@ -231,11 +250,14 @@ export function buildDirectionPhotoPrompt(
   spec: DirectionPhotoSpec,
   photos: number,
   feedback?: DirectionPhotoFeedback,
+  /** Item 7-a trial only (basinHoleText); the app never passes it. */
+  holeTrial?: BasinHoleTrial,
 ): string {
   if (photoFree(spec)) {
     if (photos !== 0) throw new Error('세면대 옆·뒤를 가이드 모양으로 만들 때는 사진을 보내지 않아요.');
-    return basinGuideShapePrompt(spec, feedback);
+    return basinGuideShapePrompt(spec, feedback, holeTrial);
   }
+  if (holeTrial) throw new Error('구멍 시험 문장은 가이드 모양 세면대 옆에만 써요.');
   if (spec.shape || spec.colour) throw new Error('가이드 모양과 색은 세면대 옆·뒤에만 보내요.');
   if (!Number.isInteger(photos) || photos < 1 || photos > 3) throw new Error('참고 사진은 1~3장이에요.');
   if (feedback && photos > 2) throw new Error('고칠 때는 참고 사진을 2장까지 보내요.');

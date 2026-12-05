@@ -6,7 +6,8 @@
  * nothing is retried. Reads the sanitary-ware trial's prep (prepare.ts) and writes
  * every answer to <OUT>/runs/<engine>/<class>/<who>/<method>/<view>-<seed>.png with its prompt.
  *
- *   node tests/run-browser-test.mjs tests/basin-side/run.ts <local|cf> <dev|holdout> <C0G2,G2,N1,N2,N4> [seeds] [--max N]
+ *   node tests/run-browser-test.mjs tests/basin-side/run.ts <local|cf> <dev|holdout> <C0G2,G2,N1,N2,N4,N1R,N1C1,N1C2> [seeds] [--max N]
+ *     N1R, N1C1 and N1C2 (item 7-a) are written to item 7-a's ledger (BASIN_HOLE_LEDGER).
  *     seeds: default 1001,1002. N2 needs N1's answer of the same place and seed.
  *     cf: EXPORT_PHOTOREAL_ROOT must be this checkout, EXPORT_PHOTOREAL_AI_URL the temporary Worker.
  *   DRY=1 counts the calls and sends nothing. ONLY=B17:left limits the places.
@@ -21,7 +22,7 @@ import { FLUX_MODEL } from '../../src/lib/ai-export/contract';
 import { sendFlux } from '../direction-photo-methods/flux-send';
 import { fluxCall, StopRun } from '../export-photoreal/ai';
 import { fluxNeurons } from '../export-photoreal/budget';
-import { BASIN_SIDE_LEDGER, ROOT as CF_ROOT } from '../export-photoreal/paths.mjs';
+import { BASIN_HOLE_LEDGER, BASIN_SIDE_LEDGER, ROOT as CF_ROOT } from '../export-photoreal/paths.mjs';
 import { CLASSES } from '../sanitary-guides/classes';
 import { PREP } from '../sanitary-guides/paths.mjs';
 import type { Manifest } from '../sanitary-guides/prepare';
@@ -39,12 +40,15 @@ if (engine === 'cf') {
   const here = (p: string) => resolve(p).toLowerCase().replace(/\\/g, '/');
   if (!process.env.EXPORT_PHOTOREAL_ROOT || here(process.env.EXPORT_PHOTOREAL_ROOT) !== here(process.cwd()))
     throw new Error('EXPORT_PHOTOREAL_ROOT must be this checkout (the ledger must stay here)');
-  if (!here(BASIN_SIDE_LEDGER as string).startsWith(here(CF_ROOT as string)))
-    throw new Error('ledger outside');
+  for (const ledger of [BASIN_SIDE_LEDGER, BASIN_HOLE_LEDGER])
+    if (!here(ledger as string).startsWith(here(CF_ROOT as string))) throw new Error('ledger outside');
 }
 if (setName !== 'dev' && setName !== 'holdout') throw new Error('set: dev or holdout');
 const methods = methodList.split(',') as Exclude<Method, 'N3'>[];
-for (const m of methods) if (!['C0G2', 'G2', 'N1', 'N2', 'N4'].includes(m)) throw new Error(`method ${m}?`);
+for (const m of methods)
+  if (!['C0G2', 'G2', 'N1', 'N2', 'N4', 'N1R', 'N1C1', 'N1C2'].includes(m)) throw new Error(`method ${m}?`);
+/** Item 7-a's methods: no photo, as N1, and their own ledger. */
+const HOLE = new Set(['N1R', 'N1C1', 'N1C2']);
 const seeds = seedList.split(',').map(Number);
 const DRY = !!process.env.DRY;
 const ONLY = process.env.ONLY ? new Set(process.env.ONLY.split(',')) : undefined;
@@ -98,7 +102,7 @@ for (const method of methods) {
           seed,
           image0: readFileSync(guide),
           refs:
-            method === 'N1'
+            method === 'N1' || HOLE.has(method)
               ? []
               : method === 'N4'
                 ? [await swatchOf(product.cutout)]
@@ -134,14 +138,14 @@ for (const method of methods) {
           try {
             const { image, ms } = await fluxCall(
               {
-                round: 'basin-side',
+                round: HOLE.has(method) ? 'basin-hole' : 'basin-side',
                 method: method,
                 scene: `${job.p.id}-${who}-${job.p.view}`,
                 seed: job.seed,
                 model: FLUX_MODEL,
                 estimate: fluxNeurons(sizes, output),
                 sizes: { inputs: inputs.length, output: [output.width, output.height] },
-                ledger: BASIN_SIDE_LEDGER as string,
+                ledger: (HOLE.has(method) ? BASIN_HOLE_LEDGER : BASIN_SIDE_LEDGER) as string,
               },
               {
                 images: inputs,
