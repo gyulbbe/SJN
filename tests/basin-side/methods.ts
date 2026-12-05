@@ -13,11 +13,12 @@
  *   the colour and finish without a pose to copy.
  * - Item 7-a (docs/basin-hole-20261205.md), a side only: N1R is N1 sent again (a Cloudflare answer is
  *   not the same at the same seed); N1C1 is N1 without the hidden-part sentence (it names a drain
- *   hole); N1C2 says the inside is plain in its place (prompt.ts BASIN_PLAIN_INSIDE).
+ *   hole); N1C2 says the inside is plain in its place (PLAIN_INSIDE). Both failed the blind check
+ *   (step 120) and were never in the app; kept as the record of what was sent.
  *
  * Every change is found exactly once in the text (`once`) or the prompt is not made.
  */
-import { BASIN_PLAIN_INSIDE, photoAngleSentence } from '../../src/lib/direction-photo/prompt';
+import { photoAngleSentence } from '../../src/lib/direction-photo/prompt';
 import { basinMaterialSentence, type BasinColour } from '../../src/lib/direction-photo/categories/basin';
 import type { DirectionPhotoView } from '../../src/lib/direction-photo/contract';
 import { once } from '../direction-photo-methods/methods';
@@ -35,6 +36,8 @@ export const SWATCH_SENTENCE =
 const STUDIO = 'Turn image 0 into a photorealistic studio product photograph of that real washbasin:';
 /** N1's sentence on a side (the trial's text as sent on 2026-12-04, held out 21). */
 const SIDE_HIDDEN = 'In this view the drain hole in the bowl is not visible; do not draw it.';
+/** Item 7-a's C2 sentence (step 120, rejected). */
+export const PLAIN_INSIDE = 'The inside walls of the bowl are plain, smooth ceramic.';
 
 /**
  * The colour as words and N1's sentence: the app's since 2026-12-04 (step 90 moved them there,
@@ -62,7 +65,7 @@ export function basinPrompt(
     return once(
       basinPrompt(c, view, 'N1', sizeMm, colour),
       `${SIDE_HIDDEN} `,
-      method === 'N1C1' ? '' : `${BASIN_PLAIN_INSIDE} `,
+      method === 'N1C1' ? '' : `${PLAIN_INSIDE} `,
     );
   }
   const g2 = promptFor(c, view, 'G2', sizeMm);

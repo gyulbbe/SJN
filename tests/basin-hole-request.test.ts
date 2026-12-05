@@ -1,26 +1,27 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { basinRequestForm, type BasinGuideShape } from '../src/lib/direction-photo/basin-shape-names';
 import { directionPhotoSpecSchema, type DirectionPhotoSpec } from '../src/lib/direction-photo/contract';
-import { BASIN_PLAIN_INSIDE, buildDirectionPhotoPrompt } from '../src/lib/direction-photo/prompt';
-import { basinPrompt } from './basin-side/methods';
+import { buildDirectionPhotoPrompt } from '../src/lib/direction-photo/prompt';
+import { basinPrompt, PLAIN_INSIDE } from './basin-side/methods';
 import { CLASSES } from './sanitary-guides/classes';
 import { viewsOf } from './sanitary-guides/prompts';
 
 /**
- * Item 7-a (step 119, docs/basin-hole-20261205.md): the two trial sentences for a guide-shape basin's
- * side (C1: N1 without the hidden-part sentence; C2: "the inside is plain" in its place) are the same,
- * word for word, in the app's request text and in the trial tool that will send them. The app never
- * passes the trial (default off), so its N1 text is unchanged (tests/basin-n1-request.test.ts).
+ * Item 7-a (steps 119–121, docs/basin-hole-20261205.md): the trial sentences C1 (N1 without the
+ * hidden-part sentence) and C2 ("the inside is plain" in its place) failed the blind check (step 120) and
+ * were taken out of the app (step 121). The app's guide-shape basin side and back text is again the text
+ * before step 119, letter for letter (the hash below, made from main 36ec338); the trial tool keeps
+ * N1R / N1C1 / N1C2 as the record of what was sent.
  */
 const basins = CLASSES.filter((c) => c.category === 'basin');
-const shapeOf = (id: string) => (CLASSES.find((c) => c.id === id)!.model as { shape: BasinGuideShape }).shape;
+const COLOURS = ['white', 'black', 'ivory'] as const;
 const appSpec = (
-  id: string,
+  c: (typeof CLASSES)[number],
   view: DirectionPhotoSpec['direction'],
   colour: DirectionPhotoSpec['colour'],
 ): DirectionPhotoSpec => {
-  const c = CLASSES.find((k) => k.id === id)!;
-  const shape = shapeOf(id);
+  const shape = (c.model as { shape: BasinGuideShape }).shape;
   return directionPhotoSpecSchema.parse({
     category: 'basin',
     form: basinRequestForm(shape),
@@ -32,43 +33,44 @@ const appSpec = (
   });
 };
 const SIDE_HIDDEN = 'In this view the drain hole in the bowl is not visible; do not draw it.';
+/** sha256 over every basin class's side and back × white, black, ivory, each text + '\n' (main 36ec338). */
+const BEFORE_119 = '2abc5d6c65648cd0f4cc3df51bb72c32abc5578e8d89dc0aa104b464d2461208';
 
-describe('item 7-a trial sentences (C1, C2)', () => {
-  it('are the trial tool’s text, word for word, on every basin class’s side and colour', () => {
+describe('item 7-a closed: the app request text', () => {
+  it('is the text before step 119, letter for letter, on every basin class’s side and back', () => {
+    const hash = createHash('sha256');
+    let n = 0;
+    for (const c of basins)
+      for (const view of viewsOf(c).filter((v) => v !== 'front'))
+        for (const colour of COLOURS) {
+          const text = buildDirectionPhotoPrompt(appSpec(c, view, colour), 0);
+          expect(text, `${c.id} ${view} ${colour}`).toBe(basinPrompt(c, view, 'N1', c.sizeMm, colour));
+          if (view !== 'back') expect(text).toContain(SIDE_HIDDEN);
+          hash.update(text + '\n');
+          n++;
+        }
+    expect(n).toBe(108);
+    expect(hash.digest('hex')).toBe(BEFORE_119);
+  });
+
+  it('takes no trial argument', () => {
+    expect(buildDirectionPhotoPrompt.length).toBeLessThanOrEqual(3);
+  });
+});
+
+describe('item 7-a trial tool (record of step 120)', () => {
+  it('keeps N1R = N1 and C1 / C2 as only the hidden-part sentence changed', () => {
     let checked = 0;
     for (const c of basins)
       for (const view of viewsOf(c).filter((v) => v === 'left' || v === 'right'))
-        for (const colour of ['white', 'black', 'ivory'] as const) {
-          const spec = appSpec(c.id, view, colour);
-          const n1 = buildDirectionPhotoPrompt(spec, 0);
-          const c1 = buildDirectionPhotoPrompt(spec, 0, undefined, 'C1');
-          const c2 = buildDirectionPhotoPrompt(spec, 0, undefined, 'C2');
-          expect(c1, `${c.id} ${view} ${colour} C1`).toBe(basinPrompt(c, view, 'N1C1', c.sizeMm, colour));
-          expect(c2, `${c.id} ${view} ${colour} C2`).toBe(basinPrompt(c, view, 'N1C2', c.sizeMm, colour));
-          // N1R is N1 sent again.
+        for (const colour of COLOURS) {
+          const n1 = basinPrompt(c, view, 'N1', c.sizeMm, colour);
           expect(basinPrompt(c, view, 'N1R', c.sizeMm, colour)).toBe(n1);
-          // Only the hidden-part sentence changes; no word for a hole is left.
-          expect(n1).toContain(SIDE_HIDDEN);
-          expect(c1).toBe(n1.replace(`${SIDE_HIDDEN} `, ''));
-          expect(c2).toBe(n1.replace(SIDE_HIDDEN, BASIN_PLAIN_INSIDE));
-          for (const text of [c1, c2]) expect(text).not.toMatch(/hole|drain|overflow|tap/i);
+          expect(basinPrompt(c, view, 'N1C1', c.sizeMm, colour)).toBe(n1.replace(`${SIDE_HIDDEN} `, ''));
+          expect(basinPrompt(c, view, 'N1C2', c.sizeMm, colour)).toBe(n1.replace(SIDE_HIDDEN, PLAIN_INSIDE));
           checked++;
         }
     expect(checked).toBeGreaterThanOrEqual(26 * 3);
-  });
-
-  it('leaves the back and the photo requests alone', () => {
-    const back = appSpec('B19', 'back', 'white');
-    expect(buildDirectionPhotoPrompt(back, 0, undefined, 'C2')).toBe(buildDirectionPhotoPrompt(back, 0));
-    const photo = directionPhotoSpecSchema.parse({
-      category: 'basin',
-      form: 'wall-rectangular',
-      direction: 'left',
-      installation: 'wall',
-      sizeMm: [600, 130, 420],
-    });
-    expect(buildDirectionPhotoPrompt(photo, 1)).toContain(SIDE_HIDDEN);
-    expect(() => buildDirectionPhotoPrompt(photo, 1, undefined, 'C1')).toThrow();
     const c = CLASSES.find((k) => k.id === 'B19')!;
     expect(() => basinPrompt(c, 'back', 'N1C1', c.sizeMm, 'white')).toThrow();
   });
