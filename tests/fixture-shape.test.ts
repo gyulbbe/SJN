@@ -7,6 +7,7 @@ import {
   METAL_RATIO,
   metalCeramics,
   metalScores,
+  PASTE_E12,
   pasteRenderFixtures,
   recolouredCeramics,
   TAP_RISE,
@@ -301,6 +302,15 @@ describe('P1: a ceramic the model drew as metal goes back as the render', () => 
     expect(r2).toBeGreaterThan(px(plain, 220, 180)[1]);
     expect(r2).toBeLessThan(240);
     expect(px(e2, 240, 180)).toEqual([230, 230, 230]);
+    // E12: both; the strip is filled with the render lit by E2's grey gain, the basin as E2's.
+    const e12 = pasteRenderFixtures({ ...base, reshaped: new Set([0]), tuning: PASTE_E12 });
+    expect(PASTE_E12).toEqual(tuning);
+    expect(px(e12, 220, 180)).toEqual(px(e2, 220, 180));
+    const [r3, g3, b3] = px(e12, 240, 180);
+    expect(r3).toBe(g3);
+    expect(g3).toBe(b3);
+    expect(Math.abs(g3 - 150)).toBeLessThan(10);
+    expect(px(e12, 246, 180)).toEqual([128, 132, 145]);
   }, 30_000);
 });
 

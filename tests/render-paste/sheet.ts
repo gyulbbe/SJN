@@ -4,8 +4,11 @@
  * size), then the basin with its foot at the original size and at twice. A second sheet per place has the
  * answers in reverse order (the swapped view). Which letter is which method: key.json only.
  *
- *   npx tsx tests/render-paste/sheet.ts <out dir> <faces suffix> <name>=<suffix> ...
+ *   npx tsx tests/render-paste/sheet.ts <out dir> <faces suffix> <name>=<suffix> ... [--seed n]
+ *     [--places p01,p03] [--diff <name>=<suffix>:p06,p11]
  *   e.g. sheet.ts docs/plans/pictures/2-d/blind-step-124 d124 now=r122 E1=pe1 E2=pe2
+ * Places are numbered as in step 124 (RESHAPED's order). `--diff`: for those places also a picture of
+ * the method `now`, the named run and the pixels it changes (red; the rest of `now` dimmed), twice size.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -13,10 +16,21 @@ import sharp, { type OverlayOptions, type Region } from 'sharp';
 import { CERAMIC_KINDS, fixtureMask } from '../../src/lib/ai-export/fixture-light';
 import { RESHAPED, sceneOf } from './cause';
 
-const [outDir, faces, ...pairs] = process.argv.slice(2);
+const argv = process.argv.slice(2);
+const option = (name: string) => {
+  const i = argv.indexOf(name);
+  return i < 0 ? undefined : argv.splice(i, 2)[1];
+};
+const seedArg = option('--seed'),
+  placesArg = option('--places'),
+  diffArg = option('--diff');
+const [outDir, faces, ...pairs] = argv;
 if (!outDir || !faces || pairs.length < 2)
   throw new Error('usage: sheet.ts <out dir> <faces> name=suffix ...');
 const methods = pairs.map((p) => p.split('=') as [string, string]);
+const places = placesArg ? new Set(placesArg.split(',')) : undefined;
+const [diffMethod, diffPlaces] = diffArg ? diffArg.split(':') : [];
+const diffOf = diffMethod ? (diffMethod.split('=') as [string, string]) : undefined;
 mkdirSync(outDir, { recursive: true });
 const HEAD = 28,
   GAP = 8,
@@ -26,7 +40,7 @@ const label = (text: string, width: number) =>
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${HEAD}"><text x="4" y="20" font-family="Malgun Gothic" font-size="16">${text}</text></svg>`,
   );
 // A fixed shuffle (mulberry32), so the sheets can be made again the same.
-let seed = 124;
+let seed = Number(seedArg ?? 124);
 const random = () => {
   seed = (seed + 0x6d2b79f5) | 0;
   let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
@@ -77,6 +91,8 @@ async function sheet(
 }
 
 for (const [p, [tree, id, fixture]] of RESHAPED.entries()) {
+  const place = `p${String(p + 1).padStart(2, '0')}`;
+  if (places && !places.has(place)) continue;
   const s = await sceneOf(tree, id, methods[0][1], faces);
   const { width, height } = s.size;
   const own = fixtureMask(s.render, s.fixtures).mask.data;
@@ -115,7 +131,6 @@ for (const [p, [tree, id, fixture]] of RESHAPED.entries()) {
     .map((m) => ({ m, r: random() }))
     .sort((a, b) => a.r - b.r)
     .map(({ m }) => m);
-  const place = `p${String(p + 1).padStart(2, '0')}`;
   key[place] = { answer: `${tree}/${id}` };
   const answers: [string, Buffer][] = [];
   for (const [i, [name, suffix]] of order.entries()) {
@@ -136,6 +151,40 @@ for (const [p, [tree, id, fixture]] of RESHAPED.entries()) {
     crop,
     s.size,
   );
+  if (diffOf && diffPlaces?.split(',').includes(place)) {
+    const now = methods.find(([name]) => name === 'now');
+    if (!now) throw new Error('--diff needs a method named now');
+    const raw = async (suffix: string) =>
+      new Uint8Array(
+        await sharp(join(s.root, `refined-${suffix}`, `${id}.png`))
+          .removeAlpha()
+          .raw()
+          .toBuffer(),
+      );
+    const [a, b] = [await raw(now[1]), await raw(diffOf[1])];
+    const marked = new Uint8Array(a.length);
+    let count = 0;
+    for (let i = 0; i < a.length / 3; i++) {
+      const moved = a[i * 3] !== b[i * 3] || a[i * 3 + 1] !== b[i * 3 + 1] || a[i * 3 + 2] !== b[i * 3 + 2];
+      count += +moved;
+      for (let c = 0; c < 3; c++) marked[i * 3 + c] = moved ? [255, 0, 0][c] : 128 + (a[i * 3 + c] >> 2);
+    }
+    const png = (data: Uint8Array) =>
+      sharp(Buffer.from(data), { raw: { width, height, channels: 3 } })
+        .png()
+        .toBuffer();
+    await sheet(
+      `${place}-diff-${diffOf[0]}.png`,
+      `${place} — 지금 대 ${diffOf[0]}만 쓴 판, 바뀐 픽셀 ${count}개(빨강)`,
+      [
+        ['지금', await png(a)],
+        [diffOf[0], await png(b)],
+        ['바뀐 픽셀', await png(marked)],
+      ],
+      crop,
+      s.size,
+    );
+  }
 }
 writeFileSync(join(outDir, 'key.json'), JSON.stringify(key, null, 1));
 console.log('sheets →', outDir);

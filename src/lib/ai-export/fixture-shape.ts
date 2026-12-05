@@ -681,6 +681,9 @@ export type PasteTuning = {
   light?: { keep: number };
 };
 
+/** E1 and E2 together (step 125, after both passed the step-124 blind check): still a trial. */
+export const PASTE_E12: PasteTuning = { edge: { reach: 4, diff: 12 }, light: { keep: 0.25 } };
+
 const lightness = (r: number, g: number, b: number) => {
   const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
   return y > 216 / 24389 ? 116 * Math.cbrt(y) - 16 : (24389 / 27) * y;
