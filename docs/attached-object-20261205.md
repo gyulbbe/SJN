@@ -102,3 +102,20 @@
 - `tests/fixture-outline.test.ts`: 붙은 어두운 조각(벽 위 밸브)은 D2에서 벽, 바닥 조각·2px 선·흰 몸체는 제품 그대로, 세면대 옆은 D2 그대로·D1 벽.
 - `tests/side-tile-ai/refine.ts`: `REFINE_STAGES=1`이면 결과 마스크를 `refined-<s>-outline/`에 남긴다.
 - `tests/attached-object/look.mjs`(설계 | 원본 | 최종), `zoom.mjs`(제품 둘레 원래 크기), `diff.mjs`(오늘 | 후보 | 차이 ×4, 바뀐 픽셀 수).
+
+## 8. 감독 판정과 앱 기본 (지시 117)
+
+- 감독 가린 채점(`pictures/6-a/blind-step-116/verdict.md`): **D2 승 1 / 같음 0 / 패 0.** 밸브가 지워지고 벽 무늬가 이어진다. 물탱크·몸통·시트·욕조 테두리는 두 답이 같다.
+- 앱 기본(fb08a19):
+  - `fixture-outline.ts` `ATTACHED`(D2 숫자: 어둡기 0.7, 40px, 두께 4, 24px 안, 변기만)를 `current-refine.ts`가 기본으로 넘긴다.
+  - D1(`ATTACHED_D1`)과 시험용 규칙 넘기기는 지웠다. `RefineTuning.attached: false`면 예전 그대로다(전후 비교용).
+  - AI에 보내는 그림·문장·호출 수·저장 형식·API·SQL은 그대로다.
+- 바이트 확인: 앱 기본으로 저장 답 87장 + 새 16장을 다시 다듬었다(`a117`). D2 시험 그림(`d2x116`, `d2`)과 **103/103 바이트까지 같다**(`node tests/attached-object/same.mjs a117 d2x116 d2`).
+- 단위(`fixture-outline.test.ts`):
+  - 앱 다듬기가 기본으로 밸브를 벽으로 두고, `attached: false`면 제품으로 남는다.
+  - `ATTACHED`가 D2 숫자다.
+  - 흰 물탱크 뚜껑, 몸통, 가장자리 선, 바닥 그림자, 세면대 수전 자리, 욕조 테두리 자리는 그대로 제품이다.
+- 남는 한계:
+  - 밸브 자리에 1–2px 점이 남는다.
+  - 변기 뒤 바닥 쪽 회색 관은 남는다(바닥 면이라 이 규칙 밖).
+  - 고친 사례는 밸브 장면 하나뿐이다. 휴지걸이 같은 다른 붙은 물건과 Cloudflare 답에서는 아직 보지 못했다.
