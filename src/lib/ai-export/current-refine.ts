@@ -38,7 +38,7 @@ import {
 } from './color';
 import type { FluxInputLayout } from './contract';
 import { finishFixtureBodies, type FixtureBody } from './fixture-body';
-import { finishFixtureEdges } from './fixture-edge';
+import { finishFixtureEdges, keepRimLines } from './fixture-edge';
 import { restoreFixtureLightness } from './fixture-light';
 import {
   ATTACHED,
@@ -91,6 +91,8 @@ export type CurrentRefine = {
   outline?: FixtureOutline;
   /** The ceramics whose shading was narrowed toward the render's (on the model's outline only). */
   bodies?: FixtureBody[];
+  /** The picture after the edge step (fixture-edge.ts), before the bodies step: for stage pictures. */
+  edged?: Pixels;
   /** Thin pieces taken out of the cut-outs (T1). */
   trimmed?: TrimmedPiece[];
   /** The ceramics the model drew as metal, put back as the render's (P1). */
@@ -170,6 +172,12 @@ export type RefineTuning = {
   shapeFallback?: boolean;
   /** Absent: PASTE_E12 on the basins C2 puts back (the app since step 126); false: the paste before. */
   paste?: false;
+  /**
+   * Trials for the dark line on a used cut-out's rim (open issue 9-b, docs/edge-line-20261206.md); absent:
+   * off. K1: rim pixels that ended far darker go back to the colour stage (fixture-edge.ts keepRimLines);
+   * K2: the edge step keeps a partly held pixel and changes only the model's wall in it.
+   */
+  edgeLine?: 'K1' | 'K2';
   /**
    * docs/photo-shape-20261121.md (T2): taps the model drew on a basin leave its cut-out with their
    * stem (fixture-shape.ts trimBasinTaps); absent: TAP_RISE / TAP_THIN, false: T1 only.
@@ -371,7 +379,13 @@ function refineSteps(input: RefineInput): CurrentRefine {
   const trimmed = trim?.trimmed.length ? { trimmed: trim.trimmed } : {};
   if (!outline || !finished || !cuts)
     return { joints, review, ceramics, shown: finished, ...(outline ? { outline } : {}), ...trimmed };
-  const edges = finishFixtureEdges({ shown: finished, outline, cuts, fixtures });
+  const edges = finishFixtureEdges({
+    shown: finished,
+    outline,
+    cuts,
+    fixtures,
+    ...(tuning.edgeLine === 'K2' ? { raw } : {}),
+  });
   const bodies = finishFixtureBodies({
     result: edges.image,
     capture,
@@ -383,11 +397,17 @@ function refineSteps(input: RefineInput): CurrentRefine {
     ...(tuning.bodyBright !== undefined ? { bright: tuning.bodyBright } : {}),
     ...(tuning.bodyRaise !== undefined ? { raise: tuning.bodyRaise } : {}),
   });
+  const body = bodies.image ?? edges.image;
+  const kept =
+    tuning.edgeLine === 'K1' && corrected
+      ? keepRimLines({ shown: body, before: corrected, outline, cuts, fixtures }).image
+      : body;
   return {
     joints,
     review,
     ceramics,
-    shown: bodies.image ?? edges.image,
+    shown: kept,
+    edged: edges.image,
     outline,
     bodies: bodies.fixtures,
     ...trimmed,

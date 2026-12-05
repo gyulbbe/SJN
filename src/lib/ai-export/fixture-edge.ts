@@ -13,7 +13,7 @@
  *   the cut-out does not hold (the render's fixture, kept by the outline rule) within 2 px of the face
  *   takes the wall beside it. Where hardly any fixture is inside near (a thin tap) nothing changes.
  */
-import { FIXTURE_REGION, type Pixels } from './color';
+import { FIXTURE_REGION, rgbToLab, type Pixels } from './color';
 import { CERAMIC_KINDS } from './fixture-light';
 import type { Cut, FixtureOutline } from './fixture-outline';
 import { blurInside } from './joints';
@@ -36,6 +36,12 @@ export function finishFixtureEdges(input: {
   outline: FixtureOutline;
   cuts: readonly Cut[];
   fixtures: readonly FluxFixture[];
+  /**
+   * Trial K2 (open issue 9-b, docs/edge-line-20261206.md): the model's picture on the same grid. A partly
+   * held pixel then keeps its own value and only the model's wall in it changes for the wall put back:
+   * own + (1 − alpha) × (wall − the model's wall), both blurred alike. Absent: mixed again (today).
+   */
+  raw?: Pixels;
 }): FixtureEdge {
   const { shown, outline, cuts, fixtures } = input;
   const mask = outline.mask;
@@ -71,11 +77,16 @@ export function finishFixtureEdges(input: {
     const p = plane(shown.data, c);
     const wall = blurInside(p, face, width, height, SOFT_RADIUS);
     const fixture = blurInside(p, solid, width, height, SOFT_RADIUS);
+    const model = input.raw
+      ? blurInside(plane(input.raw.data, c), face, width, height, SOFT_RADIUS)
+      : undefined;
     for (let i = 0; i < n; i++) {
       const a = alpha[i];
       if (a === 0 || a === 255 || wall.cover[i] < MIN_COVER || fixture.cover[i] < MIN_COVER) continue;
       const k = a / 255;
-      out[i * 4 + c] = k * fixture.mean[i] + (1 - k) * wall.mean[i];
+      out[i * 4 + c] = model
+        ? p[i] + (1 - k) * (wall.mean[i] - model.mean[i])
+        : k * fixture.mean[i] + (1 - k) * wall.mean[i];
       if (c === 0) mixed++;
     }
   }
@@ -127,4 +138,74 @@ export function finishFixtureEdges(input: {
     lifted++;
   }
   return { image: { width, height, data: out }, mixed, lifted };
+}
+
+/** Trial K1 (open issue 9-b): how much darker than the colour stage and than the fixture inside a rim pixel may end. */
+export const RIM_KEEP_DROP = 20;
+
+/**
+ * Trial K1 (open issue 9-b, docs/edge-line-20261206.md): after the fixture steps, a pixel of a used ceramic
+ * cut-out 1–2 px from a face that ended more than RIM_KEEP_DROP L* darker than the colour stage (`before`)
+ * and than the fixture inside (its solid pixels 4+ px from a face, within 4 px) takes the colour stage's.
+ */
+export function keepRimLines(input: {
+  shown: Pixels;
+  before: Pixels;
+  outline: FixtureOutline;
+  cuts: readonly Cut[];
+  fixtures: readonly FluxFixture[];
+}): { image: Pixels; kept: number } {
+  const { shown, before, outline, cuts, fixtures } = input;
+  const mask = outline.mask;
+  const { width, height } = shown;
+  const n = width * height;
+  const used = new Set(outline.verdicts.filter((v) => v.used).map((v) => v.fixture));
+  const alpha = new Uint8Array(n);
+  for (const cut of cuts) {
+    if (!used.has(cut.fixture) || !CERAMIC_KINDS.includes(fixtures[cut.fixture].kind)) continue;
+    for (let y = 0; y < cut.height; y++)
+      for (let x = 0; x < cut.width; x++) {
+        const i = (cut.top + y) * width + cut.left + x;
+        alpha[i] = Math.max(alpha[i], cut.alpha[y * cut.width + x]);
+      }
+  }
+  const dist = new Uint8Array(n).fill(255);
+  let front: number[] = [];
+  for (let i = 0; i < n; i++)
+    if (mask.data[i] && mask.data[i] !== FIXTURE_REGION) {
+      dist[i] = 0;
+      front.push(i);
+    }
+  for (let step = 1; step <= 4 && front.length; step++) {
+    const next: number[] = [];
+    for (const i of front) {
+      const x = i % width;
+      for (const j of [i - 1, i + 1, i - width, i + width]) {
+        if (j < 0 || j >= n || dist[j] !== 255) continue;
+        if ((j === i - 1 && x === 0) || (j === i + 1 && x === width - 1)) continue;
+        dist[j] = step;
+        next.push(j);
+      }
+    }
+    front = next;
+  }
+  const lightness = (p: Pixels, i: number) =>
+    rgbToLab(p.data[i * 4], p.data[i * 4 + 1], p.data[i * 4 + 2])[0];
+  const L = new Float32Array(n),
+    solid = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    L[i] = lightness(shown, i);
+    if (mask.data[i] === FIXTURE_REGION && alpha[i] >= 128 && dist[i] >= 4) solid[i] = 1;
+  }
+  const inside = blurInside(L, solid, width, height, 4);
+  const out = new Uint8ClampedArray(shown.data);
+  let kept = 0;
+  for (let i = 0; i < n; i++) {
+    if (mask.data[i] !== FIXTURE_REGION || !alpha[i] || dist[i] < 1 || dist[i] > 2 || !inside.cover[i])
+      continue;
+    if (L[i] > lightness(before, i) - RIM_KEEP_DROP || L[i] > inside.mean[i] - RIM_KEEP_DROP) continue;
+    for (let c = 0; c < 3; c++) out[i * 4 + c] = before.data[i * 4 + c];
+    kept++;
+  }
+  return { image: { width, height, data: out }, kept };
 }

@@ -8,7 +8,7 @@ import {
 } from '../src/lib/ai-export/color';
 import { fluxInputLayout } from '../src/lib/ai-export/contract';
 import { BODY_MIN_L, finishFixtureBodies } from '../src/lib/ai-export/fixture-body';
-import { finishFixtureEdges, RIM_GAP, RIM_LIFT } from '../src/lib/ai-export/fixture-edge';
+import { finishFixtureEdges, keepRimLines, RIM_GAP, RIM_LIFT } from '../src/lib/ai-export/fixture-edge';
 import {
   cutoutMask,
   outlineCrops,
@@ -171,6 +171,36 @@ describe('the ceramic edges mixed again', () => {
     });
     expect(lifted).toBe(0);
     expect(value(image, 30, 40)).toBe(70);
+  });
+
+  // Open issue 9-b (docs/edge-line-20261206.md): a black wall put back beside the model's bright rim.
+  const black = grey(W, H, (x) => (x === 30 ? 191 : x >= 31 && x < 70 ? 240 : 20));
+  it('K2 keeps a half-held pixel and changes only the model wall in it', () => {
+    const today = finishFixtureEdges({ shown: black, outline, cuts, fixtures: [basin] });
+    // Today the black wall comes in: (240 × 128 + 20 × 127) / 255.
+    expect(Math.abs(value(today.image, 30, 40) - 130)).toBeLessThanOrEqual(1);
+    // The model drew its wall 38 there: 191 + (1 − 128/255) × (20 − 38).
+    const raw = grey(W, H, (x) => (x === 30 ? 191 : x >= 31 && x < 70 ? 230 : 38));
+    const k2 = finishFixtureEdges({ shown: black, outline, cuts, fixtures: [basin], raw });
+    expect(Math.abs(value(k2.image, 30, 40) - (191 + (127 / 255) * (20 - 38)))).toBeLessThanOrEqual(1);
+    expect(value(k2.image, 50, 40)).toBe(240);
+    expect(value(k2.image, 10, 40)).toBe(20);
+  });
+
+  it('K1 puts rim pixels that ended far darker back to the colour stage, only within 2 px', () => {
+    const before = grey(W, H, (x) => (x >= 30 && x < 33 ? 191 : x >= 33 && x < 70 ? 230 : 20));
+    const shown = grey(W, H, (x) => (x >= 30 && x < 33 ? 70 : x >= 33 && x < 70 ? 240 : 20));
+    const { image, kept } = keepRimLines({ shown, before, outline, cuts, fixtures: [basin] });
+    expect(kept).toBe(2 * H);
+    expect(value(image, 30, 40)).toBe(191);
+    expect(value(image, 31, 40)).toBe(191);
+    // 3 px in, the wall and the basin inside stay.
+    expect(value(image, 32, 40)).toBe(70);
+    expect(value(image, 10, 40)).toBe(20);
+    expect(value(image, 50, 40)).toBe(240);
+    // A rim only a little darker than the colour stage stays.
+    const near = grey(W, H, (x) => (x >= 30 && x < 33 ? 180 : x >= 33 && x < 70 ? 240 : 20));
+    expect(keepRimLines({ shown: near, before, outline, cuts, fixtures: [basin] }).kept).toBe(0);
   });
 });
 

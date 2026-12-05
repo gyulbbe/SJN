@@ -304,6 +304,9 @@ try {
         for (const [stage, image] of [
           ['joints', refined.joints?.image],
           ['colour', refined.review.corrected],
+          // Item 9-b (step 128): after the ceramics' lightness step and after the edge step.
+          ['light', refined.ceramics?.image],
+          ['edges', refined.edged],
         ] as const)
           if (image) {
             mkdirSync(join(root, `${refinedDir}-${stage}`), { recursive: true });
