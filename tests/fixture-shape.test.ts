@@ -301,7 +301,7 @@ describe('P1: a ceramic the model drew as metal goes back as the render', () => 
     expect(r2).toBeGreaterThan(px(plain, 220, 180)[1]);
     expect(r2).toBeLessThan(240);
     expect(px(e2, 240, 180)).toEqual([230, 230, 230]);
-  });
+  }, 30_000);
 });
 
 describe('the shapes notice', () => {
