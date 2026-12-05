@@ -45,6 +45,7 @@ import {
   CUT_PARTIAL,
   CUT_RESCUE,
   cutoutMask,
+  type AttachedRule,
   type Cut,
   type FixtureOutline,
 } from './fixture-outline';
@@ -176,6 +177,11 @@ export type RefineTuning = {
    * Objects the cut-out carried along (fixture-shape.ts trimCarried). Absent: DETACHED_CARRY only (the app
    * since 2026-11-26); false: none (before); an object: these rules (trials).
    */
+  /**
+   * Trial (item 6-a, docs/attached-object-20261205.md): dark pieces a used cut-out adds outside the
+   * render fixtures stay wall (fixture-outline.ts ATTACHED_D1 / ATTACHED_D2). Absent: off (the app).
+   */
+  attached?: AttachedRule;
   carried?:
     | false
     | {
@@ -307,6 +313,7 @@ function refineSteps(input: RefineInput): CurrentRefine {
           ...(tuning.wallLike !== false ? { wallLike: tuning.wallLike ?? BATH_WALL_LIKE } : {}),
           ...rescueOptions(tuning),
           ...(tuning.partial !== false ? { partial: tuning.partial ?? CUT_PARTIAL } : {}),
+          ...(tuning.attached ? { attached: tuning.attached } : {}),
         })
       : undefined;
   const joints =

@@ -287,6 +287,19 @@ try {
           ),
         );
       }
+      // REFINE_STAGES=1: also the result mask the joints step used (the fixture outline as 255, item 6-a).
+      if (process.env.REFINE_STAGES === '1' && refined.outline) {
+        const { width, height, data } = refined.outline.mask;
+        const grey = Buffer.alloc(width * height);
+        for (let i = 0; i < grey.length; i++) grey[i] = data[i] === 255 ? 255 : data[i] * 40;
+        mkdirSync(join(root, `${refinedDir}-outline`), { recursive: true });
+        writeFileSync(
+          join(root, `${refinedDir}-outline`, file),
+          await sharp(grey, { raw: { width, height, channels: 1 } })
+            .png()
+            .toBuffer(),
+        );
+      }
       if (process.env.REFINE_STAGES === '1')
         for (const [stage, image] of [
           ['joints', refined.joints?.image],

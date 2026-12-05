@@ -190,6 +190,11 @@ export function cutoutMask(input: {
    * render's outline stays the model's instead of being painted over with wall.
    */
   partial?: { clip: number; ratio: number };
+  /**
+   * Trial (item 6-a, docs/attached-object-20261205.md, default off): a dark piece a used cut-out adds
+   * outside every render fixture (a valve on the wall beside a tank) stays wall (attachedPieces).
+   */
+  attached?: AttachedRule;
 }): FixtureOutline {
   const { renderMask, behindMask, fixtures, cuts } = input;
   const { width, height } = renderMask;
@@ -364,12 +369,25 @@ export function cutoutMask(input: {
     height,
     wallLike: input.wallLike,
   });
+  const kept = input.attached
+    ? attachedPieces({
+        planes,
+        wallColour,
+        claimed,
+        renderMask,
+        own,
+        ownIndex,
+        fixtures,
+        rule: input.attached,
+      })
+    : undefined;
   const data = Uint8Array.from(renderMask.data);
   const colour = Uint8Array.from(renderMask.data);
   let added = 0,
     removed = 0;
   for (let i = 0; i < n; i++) {
     const render = renderMask.data[i] === FIXTURE_REGION;
+    if (kept?.[i]) continue;
     if (piece[i] === PIECE_WALL) {
       const face = behindMask.data[i];
       if (face && face !== FIXTURE_REGION) {
@@ -403,6 +421,153 @@ export function cutoutMask(input: {
     added,
     removed,
   };
+}
+
+/**
+ * Item 6-a (trial): which dark pieces a cut-out adds outside the render fixtures stay wall. Only on a
+ * wall face (a contact shadow on the floor stays). `share`: a pixel and its piece at most this share
+ * of the lightness of the model's wall around (and the piece of its fixture beside it), at least
+ * SHADOW_GAP darker; `min`: pixels a piece needs; `thick`: its pixels over its box's longer side at
+ * least this (an outline's dark edge is a thin line); `kinds`: only beside these fixtures (the
+ * nearest render fixture within `near` px; absent: every ceramic).
+ */
+export type AttachedRule = {
+  share: number;
+  min: number;
+  thick: number;
+  near: number;
+  kinds?: readonly FluxFixture['kind'][];
+};
+/** D1 (every ceramic) and D2 (beside a toilet only), docs/attached-object-20261205.md 3절. */
+export const ATTACHED_D1: AttachedRule = { share: 0.7, min: 40, thick: 4, near: 24 };
+export const ATTACHED_D2: AttachedRule = { ...ATTACHED_D1, kinds: ['toilet'] };
+/** How far (px) and how dark against the wall (share) a piece's edge is taken with it. */
+const ATTACHED_GROW = 3,
+  ATTACHED_EDGE = 0.95;
+
+/**
+ * The pixels a used cut-out claims outside every render fixture (they would become fixture) that are
+ * dark pieces attached beside a ceramic: a valve, a pipe or a holder the model drew on the wall against
+ * the product, which the cut-out took along. 1 per pixel that stays the wall's. The product's own
+ * parts outside the render are its colour (white ceramic, its rim and lid) and stay added.
+ */
+function attachedPieces(input: {
+  planes: Float32Array[];
+  wallColour: { mean: Float32Array }[];
+  claimed: Uint8Array;
+  renderMask: RegionMask;
+  own: Uint8Array;
+  ownIndex: (label: number) => number;
+  fixtures: readonly FluxFixture[];
+  rule: AttachedRule;
+}): Uint8Array {
+  const { planes, wallColour, claimed, renderMask, own, ownIndex, fixtures, rule } = input;
+  const { width, height } = renderMask;
+  const n = width * height;
+  const lum = (i: number) => 0.299 * planes[0][i] + 0.587 * planes[1][i] + 0.114 * planes[2][i];
+  const wallLum = (i: number) =>
+    0.299 * wallColour[0].mean[i] + 0.587 * wallColour[1].mean[i] + 0.114 * wallColour[2].mean[i];
+  const onWall = (label: number) => renderMask.regions[label - 1]?.kind === 'wall';
+  const added = (i: number) =>
+    claimed[i] && renderMask.data[i] && renderMask.data[i] !== FIXTURE_REGION && onWall(renderMask.data[i]);
+  const dark = new Uint8Array(n);
+  for (let i = 0; i < n; i++) if (added(i) && lum(i) < rule.share * wallLum(i)) dark[i] = 1;
+  const out = new Uint8Array(n);
+  const seen = new Uint8Array(n);
+  const steps = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ];
+  for (let s = 0; s < n; s++) {
+    if (!dark[s] || seen[s]) continue;
+    const members: number[] = [];
+    const stack = [s];
+    seen[s] = 1;
+    let pieceLum = 0,
+      aroundLum = 0,
+      fixLum = 0,
+      fixSteps = 0,
+      x0 = width,
+      y0 = height,
+      x1 = -1,
+      y1 = -1;
+    while (stack.length) {
+      const i = stack.pop()!;
+      members.push(i);
+      pieceLum += lum(i);
+      aroundLum += wallLum(i);
+      const x = i % width,
+        y = (i - x) / width;
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y);
+      y1 = Math.max(y1, y);
+      for (const [dx, dy] of steps) {
+        const nx = x + dx,
+          ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+        const j = ny * width + nx;
+        if (dark[j]) {
+          if (!seen[j]) {
+            seen[j] = 1;
+            stack.push(j);
+          }
+        } else if (claimed[j] || renderMask.data[j] === FIXTURE_REGION) {
+          // The model's fixture beside the piece, 2 px into it.
+          const fx = nx + 2 * dx,
+            fy = ny + 2 * dy;
+          const inside =
+            fx >= 0 && fy >= 0 && fx < width && fy < height && !dark[fy * width + fx] ? fy * width + fx : j;
+          fixLum += lum(inside);
+          fixSteps++;
+        }
+      }
+    }
+    if (members.length < rule.min || fixSteps < 3) continue;
+    if (members.length / Math.max(x1 - x0 + 1, y1 - y0 + 1) < rule.thick) continue;
+    const mean = pieceLum / members.length;
+    const beside = Math.min(aroundLum / members.length, fixLum / fixSteps);
+    if (!(mean < beside * rule.share && beside - mean >= SHADOW_GAP)) continue;
+    // The nearest render fixture (within `near` px of the piece's box): its kind.
+    let best = -1,
+      bestD = Infinity;
+    for (let y = Math.max(0, y0 - rule.near); y <= Math.min(height - 1, y1 + rule.near); y++)
+      for (let x = Math.max(0, x0 - rule.near); x <= Math.min(width - 1, x1 + rule.near); x++) {
+        const i = y * width + x;
+        if (renderMask.data[i] !== FIXTURE_REGION) continue;
+        const d = Math.max(x0 - x, x - x1, 0) + Math.max(y0 - y, y - y1, 0);
+        if (d < bestD) {
+          bestD = d;
+          best = ownIndex(own[i]);
+        }
+      }
+    if (best < 0) continue;
+    const kind = fixtures[best].kind;
+    if (!CERAMIC_KINDS.includes(kind) || (rule.kinds && !rule.kinds.includes(kind))) continue;
+    for (const i of members) out[i] = 1;
+  }
+  // Up to ATTACHED_GROW px around each piece, where the added pixel is still a little darker than the
+  // wall (the piece's soft edge and lighter parts: a chrome valve's highlights).
+  let grown = out;
+  for (let pass = 0; pass < ATTACHED_GROW; pass++) {
+    const next = Uint8Array.from(grown);
+    for (let i = 0; i < n; i++) {
+      if (!grown[i]) continue;
+      const x = i % width,
+        y = (i - x) / width;
+      for (const [dx, dy] of steps) {
+        const nx = x + dx,
+          ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+        const j = ny * width + nx;
+        if (added(j) && lum(j) < wallLum(j) * ATTACHED_EDGE) next[j] = 1;
+      }
+    }
+    grown = next;
+  }
+  return grown;
 }
 
 /**
