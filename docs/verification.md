@@ -2,6 +2,15 @@
 
 검증일: 2026-09-06. 작업 환경: Windows, Node.js 22.13.1, npm 10.9.2. 외부 서버 연결·배포 없이 `127.0.0.1:3000`의 로컬 모드를 검증했습니다. 사용자가 입력한 실제 Supabase 자격 증명은 없습니다.
 
+## 2026-12-05 — 기본 배치도 사진의 보이는 폭으로 재기 (13-a, 지시 114)
+
+- 무엇: `fixture-layouts.ts` `placeLayout`이 사진 제품을 보이는 폭(`'shown'`)으로 잰다(사용자 결정 L1). 규격 3D 제품·보이는 영역을 읽을 수 없는 제품은 등록 상자 그대로. `'registered'`는 전후 시험용. 시험용 저장값 읽기는 지움. 2D·3D 그리기, 저장 형식, AI 입력, API·SQL은 그대로다. 13-b(비스듬한 사진)는 한계로 남김.
+- 확인:
+  - 단위 `layout-width` 6(앱 = L1 숫자, 전 = 등록 가로), `fixture-layouts` 21(시험 사진 3개를 등록 가로만큼 보이게), 전체 unit 285파일, typecheck, lint
+  - e2e(4123) fixture-layouts·front-photo-width·room-fixtures·fixture-contact·wall-contact·editor-four-view 17 통과, 그림 4곳(제품 가운데가 지시 113 L1 그림과 같음) — 21 통과(17.4분)
+  - 다른 크기 방: 겹침 −26 – −162mm → 틈 61–88mm, 벽 너머 38mm → 0, 1.6m 방의 사각 욕조 빠짐 → 놓임. 등록한 방에서는 자리 그대로
+- 결과: [기본 배치 폭](layout-width-20261205.md).
+
 ## 2026-12-05 — 다듬기: 실패한 도기 컷아웃의 렌더 둘레 부분 쓰기(U1, 9-a, 지시 110)
 
 - 무엇: `ai-export/fixture-outline.ts` `CUT_PARTIAL`(12px, 2.5배)을 `current-refine.ts`가 기본으로 넘긴다. 구조까지 실패한 도기 컷아웃만, 렌더 윤곽에 렌더 제품 둘레 12px 안 컷아웃 픽셀을 더한다(제품은 렌더 윤곽 제품 그대로). 감독 판정 전이라 따로 둔 커밋이고, 떨어지면 되돌린다. AI에 보내는 그림·문장·호출 수·저장 형식·API·SQL은 그대로다.
@@ -137,7 +146,7 @@
   - 단위 `front-photo-width` 12(재현 `it.fails` 2 → 통과, 열기·다른 편집·3D 자리 그대로), 관련 39파일 517, typecheck, lint
   - e2e `front-photo-width` 2(로컬 등록 사진, 고치기 전 코드 실패 확인), room-fixtures·fixture-contact·wall-contact·fixture-layouts·editor-four-view 15/15, test:webgl
   - 전후: 변기 둘 틈 11 → 61mm, 욕조 옆 변기 406 → 약 56mm
-  - 남은 것: 기본 배치는 등록 가로, 비스듬한 사진은 3D에서 더 붙어 보일 수 있음
+  - 남은 것: 기본 배치는 등록 가로(2026-12-05 보이는 폭으로 바꿈, 아래), 비스듬한 사진은 3D에서 더 붙어 보일 수 있음(한계)
 - 결과: [사진 폭](front-photo-width-20261201.md).
 
 ## 2026-11-28 — D1 사용 줄이기 3차: 역할 확인 탭당 하나, 공개 배치 이미지 확인, 공개 이미지 캐시 5분, 준비 검사 재사용 5분

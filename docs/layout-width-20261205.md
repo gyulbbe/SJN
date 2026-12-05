@@ -94,3 +94,16 @@
 - 기본 배치도 보이는 폭으로 잴지(L1을 앱 기본으로 할지). 그림 `docs/plans/pictures/13/step-113/`(곳마다 "지금 | L1 보이는 폭으로", 편집 화면 + 공간 둘러보기 정면).
   - L1을 고르면 이미 등록된 배치를 **다른 크기의 방에** 놓을 때 자리가 바뀐다(겹침이 없어지고, 벽 너머가 안으로, 들어갈 욕조가 놓임). 등록한 방에서는 그대로다.
   - 운영의 등록 배치는 보지 않았다(로컬에는 0개).
+
+## 7. 사용자 결정과 반영 (지시 114, 2026-12-05)
+
+- 사용자 결정: **L1 보이는 폭으로.** 13-b는 감독 판정으로 한계로 남긴다(B1 안 함).
+- 바꾼 곳(1afcfe8)
+  - `fixture-layouts.ts` `placeLayout`: 사진 제품을 보이는 폭(`'shown'`)으로 잰다. 벽에 붙이기, 방보다 큰지, 잠근 제품·이웃 제품과의 빈자리 모두 같은 상자다. 규격 3D 제품과 보이는 영역·비율을 읽을 수 없는 제품은 지금처럼 등록 상자다(`shownWidthMm`이 없으면 등록 가로).
+  - `measure: 'registered'`는 전후 비교 시험(`tests/layout-width.test.ts`)에서만 쓴다. L2(`'between'`)와 그것만을 위한 `findFreeSlot` `insideItem`·`freeWallSlot` 8번째 인자는 지웠다.
+  - 편집 화면의 시험용 저장값 `sjn:trial-layout-measure` 읽기(`trialLayoutMeasure`)를 지웠다. 앱이 브라우저 저장값으로 배치 규칙을 바꾸는 길은 없다.
+- 시험
+  - `tests/layout-width.test.ts`: A1–A5를 "앱 = L1 숫자"로(틈 69·74·63·88·61/61, 벽 0, 욕조 놓임), 전 숫자는 `'registered'`로 비교.
+  - `fixture-layouts` 단위 3개: 기대값은 그대로 두고 시험 사진을 등록 가로만큼 보이게 했다(`fitted`). 시험 사진이 그림 전체라 보이는 폭이 등록 높이 700으로 등록 가로 300–400과 달라서, 벽에 붙는 자리(50mm 떨어짐), 방보다 큰 제품 빼기(700은 들어감), 큰 제품부터(둘 다 700) 시험이 뜻을 잃었다.
+  - 앱 그림 `docs/plans/pictures/13/step-114/place-1..4.jpg`("고친 뒤"): 기본 배치를 다른 크기 방에 눌러 찍었다. 제품 가운데가 step-113 L1 그림과 같다(e2e가 확인: 338·900, 1200·1950, 212, 800mm).
+  - e2e(포트 4123) fixture-layouts·front-photo-width·room-fixtures·fixture-contact·wall-contact·editor-four-view 17 통과, 그림 4 통과(21 통과, 17.4분). 단위 전체 285파일 통과(4 건너뜀), typecheck, lint.
