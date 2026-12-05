@@ -101,11 +101,21 @@ export type CurrentRefine = {
 export const FACE_LIGHTNESS_BAND = 0;
 
 /**
+ * How much of the model's own light shape a restored face keeps in today's method (joints.ts
+ * restoreResultJoints `lightKeep`): none since 2026-12-05 (backlog item 4-b, the user's choice B,
+ * docs/olive-spot-20261205.md 7절). With RESTORE_LIGHT_KEEP's quarter the olive front wall kept a broad
+ * light patch the model drew (blind set step-103: K2 > K1 > L0 on all four olive places). Only the
+ * model's overall level stays, on the render's light; GLARE_LIGHT_CAP still applies. The empty-room
+ * composite keeps RESTORE_LIGHT_KEEP.
+ */
+export const REFINE_LIGHT_KEEP = 0;
+
+/**
  * How far the steps take the model's picture back toward the design (docs/refine-level-20261120.md);
  * every field absent keeps the app's own values.
  */
 export type RefineTuning = {
-  /** A restored face's share of the model's light shape (joints.ts RESTORE_LIGHT_KEEP). */
+  /** A restored face's share of the model's light shape (REFINE_LIGHT_KEEP). */
   lightKeep?: number;
   /** A restored face's share of the model's own fine detail (joints.ts restoreJoints, 0). */
   aiDetail?: number;
@@ -296,7 +306,7 @@ function refineSteps(input: RefineInput): CurrentRefine {
           result: raw,
           frame,
           ...(outline ? { behind: input.behind!.image, resultMask: outline.mask, rims: OUTLINE_RIMS } : {}),
-          ...(tuning.lightKeep !== undefined ? { lightKeep: tuning.lightKeep } : {}),
+          lightKeep: tuning.lightKeep ?? REFINE_LIGHT_KEEP,
           ...(tuning.aiDetail ? { aiDetail: tuning.aiDetail } : {}),
           ...(tuning.lightCap !== undefined ? { lightCap: tuning.lightCap } : {}),
           ...(tuning.detailMax !== undefined ? { detailMax: tuning.detailMax } : {}),

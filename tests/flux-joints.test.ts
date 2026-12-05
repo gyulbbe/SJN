@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { FIXTURE_REGION, type Pixels, type RegionMask } from '../src/lib/ai-export/color';
 import { composeFluxResult, type RoomLayers } from '../src/lib/ai-export/composite';
 import { fluxInputLayout } from '../src/lib/ai-export/contract';
+import { REFINE_LIGHT_KEEP, refineCurrentResult } from '../src/lib/ai-export/current-refine';
 import {
   inputPxPerMm,
   JOINT_MIN_INPUT_PX,
@@ -207,6 +208,27 @@ describe('putting drifted joints back', () => {
     expect(most).toBeLessThanOrEqual(6);
     expect(Math.abs(mean(a, 10, 10, 230, 100) - mean(b, 10, 10, 230, 100))).toBeLessThan(1);
   });
+  it("today's method keeps none of the model's light shape (the user's choice B, 2026-12-05); the composite keeps a quarter", () => {
+    // Item 4-b: with a quarter the olive front wall kept a broad patch of the model's light (blind
+    // step-103: none beat a tenth beat a quarter on every olive place; docs/olive-spot-20261205.md 7절).
+    expect(REFINE_LIGHT_KEEP).toBe(0);
+    expect(RESTORE_LIGHT_KEEP).toBe(0.25);
+    const banded = tiled(24, (x, y) =>
+      y < 110 && x >= 60 && x < 120
+        ? Math.round((x % 24 < 1.5 || y % 24 < 1.5 ? 160 : 228) * 0.6)
+        : undefined,
+    );
+    const base = { raw: banded, capture: capture(24), joints, mask: mask(), layout, fixtures: [] };
+    const app = refineCurrentResult(base);
+    expect(app.joints?.restored.map((face) => face.key)).toEqual(['face:back']);
+    // The same picture as the trial's K2 (lightKeep 0 asked for).
+    expect(app.shown!.data).toEqual(refineCurrentResult({ ...base, tuning: { lightKeep: 0 } }).shown!.data);
+    const quarter = refineCurrentResult({ ...base, tuning: { lightKeep: RESTORE_LIGHT_KEEP } });
+    const band = (image: Pixels) => mean(image, 70, 20, 110, 100) / mean(image, 160, 20, 200, 100);
+    // The band the model drew: a quarter leaves about 0.88 of the wall's light there, none about 1.
+    expect(band(quarter.shown!)).toBeLessThan(0.95);
+    expect(band(app.shown!)).toBeGreaterThan(0.97);
+  }, 20000);
 });
 
 describe('the composite with joints', () => {

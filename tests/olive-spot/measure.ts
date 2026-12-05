@@ -12,11 +12,11 @@
  *   the render's fixture mask), and with --base <sub> the ceramics' mean ΔE2000 against that picture.
  *
  * No AI call. Usage:
- *   npx tsx tests/olive-spot/measure.ts [--subs refined,refined-k1] [--base refined] [--out name]
+ *   npx tsx tests/olive-spot/measure.ts [--subs refined,refined-k1] [--base refined] [--out name] [--root tree]
  * Output: test-results/olive-spot/<name>.json (default measure.json) and a table on stdout.
  */
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import sharp from 'sharp';
 import {
   deltaE2000,
@@ -32,11 +32,13 @@ import { fixtureMask } from '../../src/lib/ai-export/fixture-light';
 import { blurInside, faceScores } from '../../src/lib/ai-export/joints';
 import type { FluxScene } from '../../src/lib/ai-export/scene-contract';
 
-const OUT = join(process.cwd(), 'test-results', 'olive-spot');
+const RESULTS = join(process.cwd(), 'test-results', 'olive-spot');
 const arg = (name: string, fallback = '') => {
   const i = process.argv.indexOf(`--${name}`);
   return i > 0 ? process.argv[i + 1] : fallback;
 };
+// --root <tree>: another side-tile-ai results tree (step 105: test-results/olive-spot/s105).
+const OUT = arg('root') ? resolve(arg('root')) : RESULTS;
 const subs = arg('subs', 'original,refined').split(',');
 const base = arg('base');
 
@@ -314,4 +316,4 @@ for (const rev of readdirSync(OUT).filter((d) => existsSync(join(OUT, d, 'raw'))
     }
   }
 }
-writeFileSync(join(OUT, `${arg('out', 'measure')}.json`), JSON.stringify(rows, null, 1));
+writeFileSync(join(RESULTS, `${arg('out', 'measure')}.json`), JSON.stringify(rows, null, 1));
