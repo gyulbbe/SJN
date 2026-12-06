@@ -1,5 +1,6 @@
 import { readFluxAnswer } from '../ai-export/client';
 import type { DirectionPhotoFeedback, DirectionPhotoSpec } from './contract';
+import { fillBasinHoles } from './basin-hole';
 import { colourWords, medianOpaqueColour, type BasinColour } from './categories/basin';
 
 /**
@@ -107,6 +108,18 @@ export async function shrinkToGuide(blob: Blob, width: number, height: number): 
   } finally {
     bitmap.close();
   }
+}
+
+/**
+ * A side answer with its holes filled (basin-hole.ts, open issue 7-a), as a PNG; the answer itself,
+ * byte for byte, when H1 finds no hole.
+ */
+export async function fillHolesPng(blob: Blob): Promise<Blob> {
+  const { canvas, context, image } = await drawn(blob);
+  const filled = fillBasinHoles(image.data, image.width, image.height);
+  if (!filled) return blob;
+  context.putImageData(new ImageData(filled, image.width, image.height), 0, 0);
+  return png(canvas);
 }
 
 /** The picture turned over left to right, as a PNG (transparency kept). */

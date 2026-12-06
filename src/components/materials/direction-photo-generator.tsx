@@ -54,9 +54,11 @@ import {
   type ToiletSeatColor,
   type ToiletSkirt,
 } from '@/lib/direction-photo/categories/toilet';
+import { fillsBasinHoles } from '@/lib/direction-photo/basin-hole';
 import { guideOverlap, overlapOrder } from '@/lib/direction-photo/candidate-order';
 import {
   cutoutColour,
+  fillHolesPng,
   mirrorPng,
   readAlpha,
   requestDirectionPhoto,
@@ -514,6 +516,12 @@ export function DirectionPhotoGenerator({
           });
         },
       });
+      if (!alive.current) return;
+      // A basin's side from a guide shape: a hole the product does not have is filled quietly (7-a);
+      // the filled picture is the candidate, what is saved and what a "고칠 점" sends.
+      for (const outcome of outcomes)
+        if (outcome.status === 'made' && fillsBasinHoles(kind, !!guideShape, outcome.job.direction))
+          outcome.image = await fillHolesPng(outcome.image);
       if (!alive.current) return;
       // A toilet's side candidates, measured against their guide to be shown in that order.
       const overlaps = new Map<(typeof outcomes)[number], number | undefined>();

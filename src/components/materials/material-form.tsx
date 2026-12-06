@@ -12,6 +12,7 @@ import { defaultMaterialPricing, QUOTE_UNIT_LABELS } from '@/lib/quote';
 import { packagingCoverage } from '@/lib/material-usage';
 import type { MaterialPricing, QuoteUnit } from '@/lib/quote-types';
 import { type MaterialKind, type MaterialInput, type MaterialVersion, type Point } from '@/lib/types';
+import { checksFrontSymmetry, looksObliqueFront, photoSymmetry } from '@/lib/front-symmetry';
 import { AssetImage, useAsset } from './asset-image';
 import { ImagePreparer } from './image-preparer';
 import { BackgroundRemovalTest } from './background-removal-test';
@@ -83,18 +84,55 @@ function startingSize(category: MaterialKind, installation: MaterialInput['insta
   return { widthMm, heightMm, depthMm };
 }
 
+/**
+ * Open issue 13-b: a 정면 photo whose cut-out is far from left-right symmetric looks taken at an angle
+ * (front-symmetry.ts). Only told; registration goes on.
+ */
+function ObliqueFrontHint({ asset }: { asset?: { id: string; blob: Blob } }) {
+  const [symmetry, setSymmetry] = useState<{ id: string; value: number | undefined }>();
+  useEffect(() => {
+    if (!asset) return;
+    let alive = true;
+    photoSymmetry(asset)
+      .then((value) => alive && setSymmetry({ id: asset.id, value }))
+      .catch(() => alive && setSymmetry({ id: asset.id, value: undefined }));
+    return () => {
+      alive = false;
+    };
+  }, [asset]);
+  if (!asset || symmetry?.id !== asset.id) return null;
+  // The measured value stays on the card (data-symmetry), told or not.
+  return (
+    <div data-testid="front-symmetry" data-symmetry={symmetry.value?.toFixed(3) ?? ''}>
+      {looksObliqueFront(symmetry.value) && (
+        <p
+          role="status"
+          className="my-2 rounded-md border border-amber-500 bg-amber-50 px-3 py-2 text-sm"
+          data-testid="oblique-front-hint"
+        >
+          사진이 비스듬히 찍힌 것 같아요. 정면에서 찍은 사진을 쓰면 3D에서 옆 제품과의 간격이 더 정확해요.
+        </p>
+      )}
+    </div>
+  );
+}
+
 function AnchorPicker({
   assetId,
   anchor,
   onChange,
+  front = false,
 }: {
   assetId: string;
   anchor: Point;
   onChange: (point: Point) => void;
+  /** The 정면 photo: told when it looks angled (13-b). */
+  front?: boolean;
 }) {
   const { asset } = useAsset(assetId);
   return (
     <div>
+      {front && <ObliqueFrontHint asset={asset} />}
       <button
         type="button"
         className={`${styles.anchorPicker} ${styles.checkerboard}`}
@@ -950,6 +988,7 @@ export function MaterialForm({
                         assetId={view.assetId}
                         anchor={view.anchor}
                         onChange={(anchor) => setView(index, { anchor })}
+                        front={checksFrontSymmetry(view.direction)}
                       />
                       <AngleNameSelect
                         label={`촬영 방향 ${index + 1}`}
