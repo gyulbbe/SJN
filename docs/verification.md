@@ -2,15 +2,17 @@
 
 검증일: 2026-09-06. 작업 환경: Windows, Node.js 22.13.1, npm 10.9.2. 외부 서버 연결·배포 없이 `127.0.0.1:3000`의 로컬 모드를 검증했습니다. 사용자가 입력한 실제 Supabase 자격 증명은 없습니다.
 
-## 2026-12-06 — 다듬기: 빈 컷아웃 세면대 붙임·붙인 곳 아랫면 점 (9-a·2-d, 지시 134)
+## 2026-12-06 — 다듬기: 빈 컷아웃 세면대 붙임·붙인 곳 아랫면 점 (9-a·2-d, 지시 134·135)
 
 - 무엇: AI에 보내는 그림·문장·호출 수·저장 형식·API·SQL은 그대로다.
   - `ai-export/current-refine.ts` `EMPTY_CUT_BASIN`(F9): 컷아웃이 아무것도 더하지 않은 세면대(쓰지 않음, 부분 윤곽 1.05배 이하)도 렌더 + `PASTE_E12`로 붙인다. 다른 도기를 되돌리지 않은 장면에서만. `emptyCutPaste: false`면 예전.
   - `ai-export/fixture-shape.ts` `PASTE_SPECK`·`fillPasteSpecks`(pst): 붙인 세면대 아랫면 경계 줄에서 줄 이웃 7픽셀 가운데값보다 L\* 6 넘게 어두운 점을 그 값으로. `pasteSpeck: false`면 예전.
+  - 변환 창 안내(지시 135): C2·F9로 붙인 세면대(`reshaped`)는 "AI가 설계와 다른 모양으로 그린 세면대 N개는…"로 따로 센다. 금속 문구는 `metal`에서 `reshaped`를 뺀 수가 1 이상일 때만(`notices.ts` `shapes.reshaped`, `ai-export.tsx` `setShapes`).
 - 확인:
   - 감독 가린 평가(지시 133): F9 나음 9·같음 0·나쁨 0, pst 나음 2·같음 1·나쁨 0
   - 저장 답 105장(`tests/limits-ideas/check-134.mjs`): 둘 다 끔 = main 105/105 바이트, F9만 = 시험 그림 105/105 바이트, pst만 = 시험 그림 105/105 픽셀. 앱 기본은 F9 9장만 F9 시험 그림과 1–16픽셀(모두 아랫면 경계 줄) 다르고 나머지 96장은 pst만과 같음
-  - 단위 `fixture-shape`(pst)·`fixture-outline`(F9 기본·끄기, CUT_PARTIAL 시험은 F9 끄고), 전체 vitest, flux-composite-browser, typecheck, lint
+  - 감독 확인 시트(지시 134): 앱 기본 대 F9만 ×4에서 9곳 모두 같음(×16에서 2곳 흔적, 고치지 않음)
+  - 단위 `fixture-shape`(pst, 안내: 금속만·모양만·둘 다·솟은 것만)·`fixture-outline`(F9 기본·끄기, CUT_PARTIAL 시험은 F9 끄고), 전체 vitest, flux-composite-browser, typecheck, lint
 - 결과: [방안 조사](limits-ideas-20261206.md) 9절.
 
 ## 2026-12-06 — 운영 확인 때 본 반복 요청 재기 (지시 131)

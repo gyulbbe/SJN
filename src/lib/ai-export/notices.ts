@@ -259,10 +259,13 @@ export type FluxNoticeInput = {
    */
   ceramicShading?: boolean;
   /**
-   * What the corrected result changed in the shapes the model drew (fixture-shape.ts): ceramics drawn
-   * as metal put back as the design's (P1), thin pieces sticking up out of fixtures taken out (T1).
+   * What the corrected result changed in the shapes the model drew (fixture-shape.ts): ceramics put back
+   * as the design's (`metal`: P1 drawn as metal, and the basins of `reshaped`), thin pieces sticking up
+   * out of fixtures taken out (T1). `reshaped` (step 135): of those, the basins put back for their shape
+   * (C2, BASIN_RESHAPE) or because the cut-out added nothing (F9, EMPTY_CUT_BASIN); they are not called
+   * metal.
    */
-  shapes?: { metal: number; trimmed: number };
+  shapes?: { metal: number; trimmed: number; reshaped?: number };
   /** Tile-layout answers are shown only when they proved reliable enough. */
   showTiles: boolean;
   /** Walls with a region: another tile there is intended, so a tile-layout answer about them is no warning. */
@@ -425,12 +428,15 @@ export function fluxResultNotices(input: FluxNoticeInput): FluxNotices {
         : `AI가 어둡게 그린 도기(세면대·변기·욕조) ${input.ceramics}개는 밝기를 설계 쪽으로 되돌렸어요.`,
     });
   }
-  if (input.shapes && input.corrected && (input.shapes.metal || input.shapes.trimmed)) {
+  const reshaped = input.shapes?.reshaped ?? 0;
+  const metal = Math.max(0, (input.shapes?.metal ?? 0) - reshaped);
+  if (input.shapes && input.corrected && (metal || reshaped || input.shapes.trimmed)) {
     let at = 0;
     while (at < infos.length && ['color', 'joints', 'ceramics'].includes(infos[at].key)) at++;
     const parts = [
-      input.shapes.metal
-        ? `AI가 금속 물건처럼 그린 도기 ${input.shapes.metal}개는 설계 그림의 도기로 되돌렸어요.`
+      metal ? `AI가 금속 물건처럼 그린 도기 ${metal}개는 설계 그림의 도기로 되돌렸어요.` : '',
+      reshaped
+        ? `AI가 설계와 다른 모양으로 그린 세면대 ${reshaped}개는 설계 그림의 세면대로 되돌렸어요.`
         : '',
       input.shapes.trimmed
         ? `제품 위로 가늘게 솟은 것(AI가 지어낸 수전 등) ${input.shapes.trimmed}개는 지우고 벽으로 되돌렸어요.`

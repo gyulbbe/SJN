@@ -203,7 +203,7 @@ export default function AiExport({
   /** White ceramics whose lightness went back (fixture-light.ts); 0 when none did. */
   const [ceramicFixtures, setCeramicFixtures] = useState(0);
   const [ceramicShading, setCeramicShading] = useState(false);
-  const [shapes, setShapes] = useState<{ metal: number; trimmed: number }>();
+  const [shapes, setShapes] = useState<{ metal: number; trimmed: number; reshaped: number }>();
   const [shifted, setShifted] = useState(false);
   /** The model reframed an outside view, so its white margin could not be put back. */
   const [marginKept, setMarginKept] = useState(false);
@@ -611,6 +611,7 @@ export default function AiExport({
             ceramics,
             bodies,
             metal,
+            reshaped,
             trimmed,
             shown: shownPixels,
           } = refineCurrentResult({
@@ -642,7 +643,14 @@ export default function AiExport({
             );
             setCeramicShading(!!bodies?.length);
             setShapes(
-              metal || trimmed ? { metal: metal?.length ?? 0, trimmed: trimmed?.length ?? 0 } : undefined,
+              metal || trimmed
+                ? {
+                    metal: metal?.length ?? 0,
+                    trimmed: trimmed?.length ?? 0,
+                    // The basins C2 and F9 put back for their shape: not "drawn as metal" (step 135).
+                    reshaped: reshaped?.length ?? 0,
+                  }
+                : undefined,
             );
             if (review.corrected)
               setColors({ status: 'corrected', warnings: review.warnings, unmatched: review.unmatched });

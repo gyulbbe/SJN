@@ -352,6 +352,23 @@ describe('the shapes notice', () => {
       'AI가 금속 물건처럼 그린 도기 1개는 설계 그림의 도기로 되돌렸어요. 제품 위로 가늘게 솟은 것(AI가 지어낸 수전 등) 2개는 지우고 벽으로 되돌렸어요.',
     );
   });
+  it('names the basins put back for their shape apart from metal (C2, F9; step 135)', () => {
+    const text = (shapes: { metal: number; trimmed: number; reshaped?: number }) =>
+      fluxResultNotices({ ...base, corrected: true, shapes }).infos.find((info) => info.key === 'shapes')
+        ?.text;
+    const METAL = 'AI가 금속 물건처럼 그린 도기 1개는 설계 그림의 도기로 되돌렸어요.';
+    const SHAPE = (n: number) =>
+      `AI가 설계와 다른 모양으로 그린 세면대 ${n}개는 설계 그림의 세면대로 되돌렸어요.`;
+    const TRIM = '제품 위로 가늘게 솟은 것(AI가 지어낸 수전 등) 2개는 지우고 벽으로 되돌렸어요.';
+    // Metal only (P1): `metal` counts it, `reshaped` none.
+    expect(text({ metal: 1, trimmed: 0, reshaped: 0 })).toBe(METAL);
+    // Shape only (C2 or F9): `metal` holds the reshaped basins too; no metal line.
+    expect(text({ metal: 2, trimmed: 0, reshaped: 2 })).toBe(SHAPE(2));
+    // Both, and the thin pieces: metal → shape → trimmed, in one notice.
+    expect(text({ metal: 2, trimmed: 2, reshaped: 1 })).toBe(`${METAL} ${SHAPE(1)} ${TRIM}`);
+    // Trimmed only.
+    expect(text({ metal: 0, trimmed: 2, reshaped: 0 })).toBe(TRIM);
+  });
   it('says nothing with the model picture shown or nothing changed', () => {
     for (const notices of [
       fluxResultNotices({ ...base, corrected: false, shapes: { metal: 1, trimmed: 0 } }),
