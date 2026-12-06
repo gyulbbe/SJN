@@ -2,6 +2,14 @@
 
 검증일: 2026-09-06. 작업 환경: Windows, Node.js 22.13.1, npm 10.9.2. 외부 서버 연결·배포 없이 `127.0.0.1:3000`의 로컬 모드를 검증했습니다. 사용자가 입력한 실제 Supabase 자격 증명은 없습니다.
 
+## 2026-12-06 — 운영 확인 때 본 반복 요청 재기 (지시 131)
+
+- 무엇: 앱 코드는 그대로다. 측정 시험 둘을 더했다. 둘 다 변수를 켤 때만 돈다.
+  - `SJN_REQUEST_COUNT=1 npx playwright test e2e/request-count.spec.ts`: 로그인한 흐름(프로젝트 열기 → 자재 서랍 → AI 변환 창 → 변환 1회, 변환은 시험이 대답)의 `/api/` 요청 수와 `/api/d1/` 호출 위치. 관리자·회원. 결과는 `test-results/request-count/`
+  - `SJN_D1_COST=1 npx vitest run tests/d1-request-count.test.ts`(local-d1): 역할·자산 메타·목록 이미지·서랍 한 쪽·getVersions·프로젝트 목록·불러오기의 요청 1회 쿼리 수와 읽은 행, N과 5N, 예산 expect
+- 확인: 모두 기준 안(역할 4행, 자산 9–11행, N과 5N 쿼리 수 같음). 하루 약 2만 행/사용자라 사용자 결정(12-06)으로 그대로 둔다.
+- 결과: [요청 횟수](request-count-20261206.md).
+
 ## 2026-12-06 — 다듬기: 쓴 도기 조각 윗면 어두운 선 (9-b, 지시 129)
 
 - 무엇: `ai-export/fixture-edge.ts` `keepRimLines`(`RIM_KEEP_DROP` 20)를 도기 음영 뒤에 둔다. 쓴 AI 도기 조각 테두리 1–2px에서 색 단계보다, 그리고 안쪽 도기보다 L\* 20 넘게 어두워진 픽셀만 색 단계 값으로 되돌린다. AI에 보내는 그림·문장·호출 수·저장 형식·API·SQL은 그대로다. `edgeLine: false`면 예전.
