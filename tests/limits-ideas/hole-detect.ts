@@ -7,8 +7,10 @@
  * Thresholds were written before the first run (below, THRESHOLDS); a second set, if any, is reported as
  * tuned on the same data.
  *
- *   npx tsx tests/limits-ideas/hole-detect.ts [--json '{"drop":40,...}']
- * Output: test-results/limits-ideas/hole-detect.json and a table on stdout.
+ *   npx tsx tests/limits-ideas/hole-detect.ts [--json '{"drop":40,...}'] [--seed 1003]
+ * Output: test-results/limits-ideas/hole-detect.json and a table on stdout. Step 134: `--seed N` checks
+ * only the answers of that seed (new answers, no labels yet: the supervisor sets them by eye) and writes
+ * hole-detect-seed<N>.json.
  */
 import { mkdirSync, readdirSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -28,6 +30,8 @@ export const THRESHOLDS = {
 };
 const arg = process.argv.indexOf('--json');
 const T = { ...THRESHOLDS, ...(arg > 0 ? JSON.parse(process.argv[arg + 1]) : {}) };
+const seedAt = process.argv.indexOf('--seed');
+const SEED = seedAt > 0 ? process.argv[seedAt + 1] : undefined;
 
 /** Hole answers (interior wall hole) from the verdicts: stage 3 (blind-step-86) and blind-step-120. */
 export const HOLES = new Set([
@@ -197,7 +201,8 @@ for (const cls of readdirSync(RUNS))
       const dir = join(RUNS, cls, set, m);
       if (!existsSync(dir)) continue;
       for (const f of readdirSync(dir))
-        if (f.endsWith('.png')) answers.push(`${cls}/${set}/${m}/${f.slice(0, -4)}`);
+        if (f.endsWith('.png') && (!SEED || f.endsWith(`-${SEED}.png`)))
+          answers.push(`${cls}/${set}/${m}/${f.slice(0, -4)}`);
     }
 const rows = [];
 let tp = 0,
@@ -232,6 +237,10 @@ for (const a of answers.sort()) {
 console.log(`answers ${answers.length}: holes caught ${tp}/${tp + fn}, false flags ${fp}/${fp + tn}`);
 mkdirSync(join(ROOT, 'test-results/limits-ideas'), { recursive: true });
 writeFileSync(
-  join(ROOT, 'test-results/limits-ideas', arg > 0 ? 'hole-detect-tuned.json' : 'hole-detect.json'),
+  join(
+    ROOT,
+    'test-results/limits-ideas',
+    SEED ? `hole-detect-seed${SEED}.json` : arg > 0 ? 'hole-detect-tuned.json' : 'hole-detect.json',
+  ),
   JSON.stringify({ thresholds: T, tp, fp, fn, tn, rows }, null, 1),
 );

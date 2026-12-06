@@ -7,7 +7,9 @@
 // row with darker wall below.) Only the bottom boundary rows of a fixture region in the result outline
 // (refined-k1128-outline: a 255 pixel with a face pixel below it, or a face pixel with 255 above it), so
 // the pasted basin's inside and its tap are never touched; a row window leaves vertical edges alone. Other answers are copied. Output: refined-k1128-pst.
-//   node tests/limits-ideas/paste-speck.mjs [--drop 6]
+//   node tests/limits-ideas/paste-speck.mjs [--drop 6] [--base k1128 --old o126 --out k1128-pst]
+// Step 134: `--base m133 --old np134 --out m133-pst134` is the same rule against the paste before made with
+// today's code (o126 was made before K1, so its difference also held rim pixels K1 changed).
 import { copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -15,6 +17,13 @@ import { TREES } from './trees.mjs';
 
 const di = process.argv.indexOf('--drop');
 const DROP = di > 0 ? Number(process.argv[di + 1]) : 6;
+const opt = (name, fallback) => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i > 0 ? process.argv[i + 1] : fallback;
+};
+const BASE = opt('base', 'k1128'),
+  OLD = opt('old', 'o126'),
+  OUT = opt('out', 'k1128-pst');
 const lin = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
 const Lof = (r, g, b) => {
   const Y = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
@@ -22,9 +31,9 @@ const Lof = (r, g, b) => {
 };
 const report = [];
 for (const root of TREES) {
-  const a = join(root, 'refined-k1128'),
-    o = join(root, 'refined-o126'),
-    out = join(root, 'refined-k1128-pst');
+  const a = join(root, `refined-${BASE}`),
+    o = join(root, `refined-${OLD}`),
+    out = join(root, `refined-${OUT}`);
   if (!existsSync(a)) continue;
   mkdirSync(out, { recursive: true });
   for (const file of readdirSync(a).filter((f) => f.endsWith('.png'))) {
@@ -65,7 +74,7 @@ for (const root of TREES) {
             if (xx >= 0 && yy >= 0 && xx < w && yy < h) region[yy * w + xx] = 1;
           }
       }
-    const olFile = join(root, 'refined-k1128-outline', file);
+    const olFile = join(root, `refined-${BASE}-outline`, file);
     if (existsSync(olFile)) {
       const ol = await sharp(olFile).extractChannel(0).raw().toBuffer();
       for (let i = 0; i < n; i++) {
@@ -107,4 +116,7 @@ for (const r of report) console.log(`${r.tree} ${r.file}: ${r.px} px`);
 console.log(
   `paste speck drop ${DROP}: ${report.length} answers changed, ${report.reduce((s, r) => s + r.px, 0)} px`,
 );
-writeFileSync('test-results/limits-ideas/paste-speck.json', JSON.stringify({ DROP, report }, null, 1));
+writeFileSync(
+  `test-results/limits-ideas/paste-speck${OUT === 'k1128-pst' ? '' : `-${OUT}`}.json`,
+  JSON.stringify({ DROP, BASE, OLD, report }, null, 1),
+);

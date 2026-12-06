@@ -8,7 +8,11 @@ import {
 } from '../src/lib/ai-export/color';
 import { restoreFixtureLightness } from '../src/lib/ai-export/fixture-light';
 import { fluxInputLayout } from '../src/lib/ai-export/contract';
-import { FACE_LIGHTNESS_BAND, refineCurrentResult } from '../src/lib/ai-export/current-refine';
+import {
+  EMPTY_CUT_BASIN,
+  FACE_LIGHTNESS_BAND,
+  refineCurrentResult,
+} from '../src/lib/ai-export/current-refine';
 import {
   ATTACHED,
   cropPixels,
@@ -266,14 +270,51 @@ describe('the finishing steps of today\x27s method', () => {
         if (raw.data[i] === 245 && v >= 87 * layout.scale) alpha[y * crop.width + x] = 255;
       }
     const input = { ...base, behind: { image: behindImage, mask: behind }, cuts: [{ ...crop, alpha }] };
-    // A third of a basin also reads as another shape (BASIN_RESHAPE puts it back as the render's): off
-    // here, so the cut-out stays in the steps.
-    const app = refineCurrentResult({ ...input, tuning: { shapeBelow: false } });
+    // A third of a basin also reads as another shape (BASIN_RESHAPE puts it back as the render's), and a
+    // partial outline that adds little goes back too (EMPTY_CUT_BASIN, step 134): both off here, so the
+    // cut-out stays in the steps.
+    const tuning = { shapeBelow: false, emptyCutPaste: false } as const;
+    const app = refineCurrentResult({ ...input, tuning });
     expect(app.outline?.verdicts[0]).toMatchObject({ used: false, partial: { used: true } });
-    const before = refineCurrentResult({ ...input, tuning: { shapeBelow: false, partial: false } });
+    const before = refineCurrentResult({ ...input, tuning: { ...tuning, partial: false } });
     expect(before.outline?.verdicts[0].used).toBe(false);
     expect(before.outline?.verdicts[0].partial).toBeUndefined();
   }, 20000);
+
+  it('puts a basin whose cut-out added nothing back as the render by default (F9, 9-a, step 134); off as before', () => {
+    // An empty cut-out: not used, and CUT_PARTIAL adds nothing to the render's outline, so the steps keep
+    // the model's own pixels there (its wall at capture x 100–106). BASIN_RESHAPE is off here so that C2
+    // does not put the basin back first.
+    const size = { width: raw.width, height: raw.height };
+    const crop = outlineCrops([basin], size)[0];
+    const input = {
+      ...base,
+      behind: { image: behindImage, mask: behind },
+      cuts: [{ ...crop, alpha: new Uint8Array(crop.width * crop.height) }],
+    };
+    const app = refineCurrentResult({ ...input, tuning: { shapeBelow: false } });
+    const off = refineCurrentResult({ ...input, tuning: { shapeBelow: false, emptyCutPaste: false } });
+    expect(off.outline?.verdicts[0].used).toBe(false);
+    expect(off.outline?.verdicts[0].partial?.ratio ?? 0).toBeLessThanOrEqual(EMPTY_CUT_BASIN.ratio);
+    expect(off.metal).toBeUndefined();
+    expect(app.metal).toEqual([0]);
+    expect(app.reshaped).toEqual([0]);
+    const at = (image: Pixels, x: number, y: number) =>
+      image.data[
+        (Math.round((y * layout.scale + layout.y) * 2) * image.width +
+          Math.round((x * layout.scale + layout.x) * 2)) *
+          4
+      ];
+    // Before: the model's wall inside the render's basin; now the render's basin.
+    expect(at(app.shown!, 102, 80) - at(off.shown!, 102, 80)).toBeGreaterThan(10);
+    // PASTE_SPECK off changes only the outline's bottom boundary rows.
+    const plain = refineCurrentResult({ ...input, tuning: { shapeBelow: false, pasteSpeck: false } });
+    const ol = app.outline!.mask.data,
+      w = app.outline!.mask.width;
+    for (let i = 0; i < ol.length; i++)
+      if (app.shown!.data[i * 4] !== plain.shown!.data[i * 4])
+        expect((ol[i] === 255 && ol[i + w] !== 255) || (ol[i] !== 255 && ol[i - w] === 255)).toBe(true);
+  }, 30000);
 
   it('keeps a dark piece beside a toilet as wall by default (ATTACHED, step 117); off as before', () => {
     // The same picture with a toilet, and a valve the model drew on the wall right of it (capture x

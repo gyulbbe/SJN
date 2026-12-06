@@ -7,7 +7,9 @@ import {
   METAL_RATIO,
   metalCeramics,
   metalScores,
+  fillPasteSpecks,
   PASTE_E12,
+  PASTE_SPECK,
   pasteRenderFixtures,
   recolouredCeramics,
   TAP_RISE,
@@ -305,6 +307,33 @@ describe('P1: a ceramic the model drew as metal goes back as the render', () => 
     }
     expect(px(e12, 246, 180)).toEqual([128, 132, 145]);
   }, 30_000);
+
+  it("fills the dark points along a pasted basin's underside only (PASTE_SPECK, 2-d, step 134)", () => {
+    expect(PASTE_SPECK).toEqual({ drop: 6, grow: 2, row: 3, least: 300 });
+    const outline = maskOf(W, H, (x, y) => (inBasin(x, y) ? 255 : 1));
+    // After the paste: the basin 240, a light row 200 right under it (y 260) with one dark point at
+    // x 220, and the same dark point inside the basin (y 200) and on the wall away from it.
+    const dark = new Set(['220,260', '220,200', '100,50']);
+    const shown = image((x, y) =>
+      dark.has(`${x},${y}`) ? 120 : inBasin(x, y) ? 240 : y === 260 && x >= 190 && x < 250 ? 200 : 150,
+    );
+    // The paste before differed on the whole basin (the pixels E12 gave).
+    const before = image((x, y) => (inBasin(x, y) ? 230 : shown.data[(y * W + x) * 4]));
+    const out = fillPasteSpecks({ shown, before, outline });
+    const at = (p: Pixels, x: number, y: number) => p.data[(y * W + x) * 4];
+    expect(out.filled).toBe(1);
+    expect(at(out.image, 220, 260)).toBe(200);
+    expect(at(out.image, 220, 200)).toBe(120);
+    expect(at(out.image, 100, 50)).toBe(120);
+    for (let i = 0; i < W * H; i++)
+      if (i !== 260 * W + 220) expect(out.image.data[i * 4]).toBe(shown.data[i * 4]);
+    // A paste that changed fewer than `least` pixels, or none, is left alone.
+    const small = image((x, y) =>
+      x >= 200 && x < 210 && y >= 250 && y < 260 ? 230 : shown.data[(y * W + x) * 4],
+    );
+    expect(fillPasteSpecks({ shown, before: small, outline })).toEqual({ image: shown, filled: 0 });
+    expect(fillPasteSpecks({ shown, before: shown, outline })).toEqual({ image: shown, filled: 0 });
+  });
 });
 
 describe('the shapes notice', () => {

@@ -60,6 +60,7 @@ import {
   trimBasinTaps,
   trimCarried,
   DETACHED_CARRY,
+  fillPasteSpecks,
   trimProtrusions,
   type TrimmedPiece,
 } from './fixture-shape';
@@ -192,6 +193,16 @@ export type RefineTuning = {
    * fixtures, beside a toilet, stay wall. Absent: ATTACHED (the app since step 117); false: off (before).
    */
   attached?: false;
+  /**
+   * Open issue 9-a (docs/limits-ideas-20261206.md 9절): a basin whose cut-out added nothing goes back as
+   * the render's with PASTE_E12 (EMPTY_CUT_BASIN). Absent: on (the app since step 134); false: off (before).
+   */
+  emptyCutPaste?: false;
+  /**
+   * Open issue 2-d (docs/limits-ideas-20261206.md 9절): the dark points along a pasted basin's underside
+   * are filled (fixture-shape.ts fillPasteSpecks). Absent: on (the app since step 134); false: off (before).
+   */
+  pasteSpeck?: false;
   carried?:
     | false
     | {
@@ -228,6 +239,16 @@ type RefineInput = {
  */
 export const BASIN_RESHAPE = { below: 0.85, fallback: true } as const;
 
+/**
+ * A basin whose cut-out was not used and whose partial outline (CUT_PARTIAL) is at most `ratio` of the
+ * render's, so the render's outline is all the steps had, goes back as the render's with PASTE_E12, as C2
+ * puts back a redrawn basin (open issue 9-a, F9, docs/limits-ideas-20261206.md; the app since step 134).
+ * Before, such a thin basin kept the model's own blurred basin inside the render's outline (haze, another
+ * shape); on a photo-product basin it kept the photo's panel. Blind step 133: better 9 / same 0 / worse 0.
+ * Only when no other ceramic went back, so the other fixtures stay as they were.
+ */
+export const EMPTY_CUT_BASIN = { ratio: 1.05 } as const;
+
 export function refineCurrentResult(input: RefineInput): CurrentRefine {
   const first = refineSteps(input);
   if (!first.outline || !first.shown || !input.cuts) return first;
@@ -252,25 +273,62 @@ export function refineCurrentResult(input: RefineInput): CurrentRefine {
         reshaped.add(score.fixture);
     for (const k of reshaped) metal.add(k);
   }
-  if (!metal.size) return first;
+  if (!metal.size) return pasteEmptyBasins(input, first);
   const again = refineSteps({ ...input, cuts: input.cuts.filter((cut) => !metal.has(cut.fixture)) });
   if (!again.shown || !again.review.framing.aligned) return first;
-  const { dx, dy } = again.review.framing;
-  const { tuning, ...paste } = input;
   return {
     ...again,
-    shown: pasteRenderFixtures({
-      ...paste,
-      shown: again.shown,
-      metal,
-      dx,
-      dy,
-      reshaped,
-      ...(tuning?.paste === false ? { old: true } : {}),
-    }),
+    shown: pasteBack(input, again, metal, reshaped),
     metal: [...metal],
     ...(reshaped.size ? { reshaped: [...reshaped] } : {}),
   };
+}
+
+/** EMPTY_CUT_BASIN: the basins whose cut-out added nothing go back as the render's. */
+function pasteEmptyBasins(input: RefineInput, first: CurrentRefine): CurrentRefine {
+  if (input.tuning?.emptyCutPaste === false || !first.outline || !input.cuts) return first;
+  const empty = new Set(
+    first.outline.verdicts
+      .filter(
+        (v) =>
+          input.fixtures[v.fixture]?.kind === 'basin' &&
+          !v.used &&
+          (v.partial?.ratio ?? 0) <= EMPTY_CUT_BASIN.ratio,
+      )
+      .map((v) => v.fixture),
+  );
+  if (!empty.size) return first;
+  const again = refineCurrentResult({
+    ...input,
+    cuts: input.cuts.filter((cut) => !empty.has(cut.fixture)),
+    tuning: { ...input.tuning, emptyCutPaste: false },
+  });
+  if (!again.shown || !again.review.framing.aligned) return first;
+  return {
+    ...again,
+    shown: pasteBack(input, again, empty, empty),
+    metal: [...empty],
+    reshaped: [...empty],
+  };
+}
+
+/** The render's pixels of `metal` on `again`'s picture (pasteRenderFixtures), then PASTE_SPECK. */
+function pasteBack(
+  input: RefineInput,
+  again: CurrentRefine,
+  metal: ReadonlySet<number>,
+  reshaped: ReadonlySet<number>,
+): Pixels {
+  const { dx, dy } = again.review.framing;
+  const { tuning, ...paste } = input;
+  const base = { ...paste, shown: again.shown!, metal, dx, dy, reshaped };
+  const shown = pasteRenderFixtures({ ...base, ...(tuning?.paste === false ? { old: true } : {}) });
+  if (tuning?.paste === false || tuning?.pasteSpeck === false || !again.outline) return shown;
+  return fillPasteSpecks({
+    shown,
+    before: pasteRenderFixtures({ ...base, old: true }),
+    outline: again.outline.mask,
+  }).image;
 }
 
 function refineSteps(input: RefineInput): CurrentRefine {

@@ -783,3 +783,78 @@ export function pasteRenderFixtures(input: {
   }
   return { width, height, data: out };
 }
+
+/**
+ * The small dark points along a pasted basin's underside (open issue 2-d, docs/limits-ideas-20261206.md
+ * 9절; the app since step 134, blind step 133: better 2 / same 1 / worse 0). E1 fills the band outside the
+ * render's outline only where the model's own basin differed enough, so single darker pixels stay in a
+ * light row under the basin. `least`: a paste that changed fewer pixels is left alone; `grow`: the
+ * changed pixels grown by this many px; only on the bottom boundary rows of the fixture outline (a fixture
+ * pixel with a non-fixture pixel below, or a non-fixture pixel with a fixture pixel above), so the
+ * basin's inside, its tap and vertical edges are not touched. There a pixel `drop` L* darker than the
+ * median of its row's 2·`row`+1 pixels takes their per-channel median.
+ */
+export const PASTE_SPECK = { drop: 6, grow: 2, row: 3, least: 300 } as const;
+
+/**
+ * `shown`: the picture after the paste; `before`: the same picture pasted the way before step 126
+ * (`old`), so the pixels PASTE_E12 gave are where the two differ; `outline`: the fixture outline the
+ * steps used (255: fixture).
+ */
+export function fillPasteSpecks(input: { shown: Pixels; before: Pixels; outline: RegionMask }): {
+  image: Pixels;
+  filled: number;
+} {
+  const { shown, before, outline } = input;
+  const { width: w, height: h } = shown;
+  const n = w * h;
+  const { drop, grow, row, least } = PASTE_SPECK;
+  const changed: number[] = [];
+  for (let i = 0; i < n; i++)
+    if (
+      shown.data[i * 4] !== before.data[i * 4] ||
+      shown.data[i * 4 + 1] !== before.data[i * 4 + 1] ||
+      shown.data[i * 4 + 2] !== before.data[i * 4 + 2]
+    )
+      changed.push(i);
+  if (changed.length < least) return { image: shown, filled: 0 };
+  const region = new Uint8Array(n);
+  for (const i of changed) {
+    const x = i % w,
+      y = (i / w) | 0;
+    for (let dy = -grow; dy <= grow; dy++)
+      for (let dx = -grow; dx <= grow; dx++) {
+        const xx = x + dx,
+          yy = y + dy;
+        if (xx >= 0 && yy >= 0 && xx < w && yy < h) region[yy * w + xx] = 1;
+      }
+  }
+  const ol = outline.data;
+  for (let i = 0; i < n; i++) {
+    const bottom =
+      (ol[i] === 255 && i + w < n && ol[i + w] !== 255) || (ol[i] !== 255 && i - w >= 0 && ol[i - w] === 255);
+    if (!bottom) region[i] = 0;
+  }
+  const d = shown.data;
+  const L = new Float32Array(n);
+  for (let i = 0; i < n; i++) L[i] = lightness(linear(d[i * 4]), linear(d[i * 4 + 1]), linear(d[i * 4 + 2]));
+  const out = new Uint8ClampedArray(d);
+  const mid = row;
+  let filled = 0;
+  for (let y = 2; y < h - 2; y++)
+    for (let x = row; x < w - row; x++) {
+      const i = y * w + x;
+      if (!region[i]) continue;
+      const near: number[] = [];
+      for (let k = -row; k <= row; k++) near.push(L[i + k]);
+      near.sort((p, q) => p - q);
+      if (near[mid] - L[i] < drop) continue;
+      for (let c = 0; c < 3; c++) {
+        const values: number[] = [];
+        for (let k = -row; k <= row; k++) values.push(d[(i + k) * 4 + c]);
+        out[i * 4 + c] = values.sort((p, q) => p - q)[mid];
+      }
+      filled++;
+    }
+  return filled ? { image: { width: w, height: h, data: out }, filled } : { image: shown, filled: 0 };
+}

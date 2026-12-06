@@ -2,14 +2,17 @@
 // (test-results/limits-ideas/hole-detect-tuned.json, radius 40 / drop 30) with the ceramic around it: the
 // blob grown by 3 px takes, per pixel, the mean of the ring 4–8 px outside the blob in the same row
 // (left and right), so the bowl's vertical shading stays. Writes test-results/limits-ideas/hole-fill/<answer>.png
-//   node tests/limits-ideas/hole-fill.mjs
+//   node tests/limits-ideas/hole-fill.mjs [detect json]   (step 134: test-results/limits-ideas/hole-detect-seed1003.json)
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import sharp from 'sharp';
 
 const RUNS = 'test-results/basin-side-20261204/runs/cf';
 const det = JSON.parse(
-  (await import('node:fs')).readFileSync('test-results/limits-ideas/hole-detect-tuned.json', 'utf8'),
+  (await import('node:fs')).readFileSync(
+    process.argv[2] ?? 'test-results/limits-ideas/hole-detect-tuned.json',
+    'utf8',
+  ),
 );
 for (const row of det.rows.filter((r) => r.flagged)) {
   const { data, info } = await sharp(join(RUNS, `${row.answer}.png`))

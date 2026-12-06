@@ -32,6 +32,7 @@ import type { FluxInputLayout } from '../../src/lib/ai-export/contract';
 import { refineCurrentResult } from '../../src/lib/ai-export/current-refine';
 import { cropPixels, outlineCrops, type Cut } from '../../src/lib/ai-export/fixture-outline';
 import type { FluxScene } from '../../src/lib/ai-export/scene-contract';
+import { FETCH_BLOCKED_PORTS } from '../helpers/miniflare';
 import { BACKGROUND_MODEL, OUT, REVISIONS } from './paths.mjs';
 
 // --rev a,b: these result folders only (a room-depth candidate's too); default the two revisions.
@@ -150,7 +151,12 @@ const server = createServer(async (req, res) => {
     res.end(String(error));
   }
 });
-await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+// A port the browser accepts: Chrome refuses the Fetch standard's bad ports (step 134: 6667 stopped a run).
+for (;;) {
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  if (!FETCH_BLOCKED_PORTS.has((server.address() as { port: number }).port)) break;
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+}
 const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const summary: Record<string, unknown> = {};
