@@ -175,16 +175,12 @@ describe('the ceramic edges mixed again', () => {
 
   // Open issue 9-b (docs/edge-line-20261206.md): a black wall put back beside the model's bright rim.
   const black = grey(W, H, (x) => (x === 30 ? 191 : x >= 31 && x < 70 ? 240 : 20));
-  it('K2 keeps a half-held pixel and changes only the model wall in it', () => {
+  it('mixes the black wall into a half-held rim (the cause of 9-b; K1 puts it back later)', () => {
     const today = finishFixtureEdges({ shown: black, outline, cuts, fixtures: [basin] });
-    // Today the black wall comes in: (240 × 128 + 20 × 127) / 255.
+    // (240 × 128 + 20 × 127) / 255.
     expect(Math.abs(value(today.image, 30, 40) - 130)).toBeLessThanOrEqual(1);
-    // The model drew its wall 38 there: 191 + (1 − 128/255) × (20 − 38).
-    const raw = grey(W, H, (x) => (x === 30 ? 191 : x >= 31 && x < 70 ? 230 : 38));
-    const k2 = finishFixtureEdges({ shown: black, outline, cuts, fixtures: [basin], raw });
-    expect(Math.abs(value(k2.image, 30, 40) - (191 + (127 / 255) * (20 - 38)))).toBeLessThanOrEqual(1);
-    expect(value(k2.image, 50, 40)).toBe(240);
-    expect(value(k2.image, 10, 40)).toBe(20);
+    expect(value(today.image, 50, 40)).toBe(240);
+    expect(value(today.image, 10, 40)).toBe(20);
   });
 
   it('K1 puts rim pixels that ended far darker back to the colour stage, only within 2 px', () => {

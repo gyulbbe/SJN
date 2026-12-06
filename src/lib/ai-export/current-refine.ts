@@ -173,11 +173,11 @@ export type RefineTuning = {
   /** Absent: PASTE_E12 on the basins C2 puts back (the app since step 126); false: the paste before. */
   paste?: false;
   /**
-   * Trials for the dark line on a used cut-out's rim (open issue 9-b, docs/edge-line-20261206.md); absent:
-   * off. K1: rim pixels that ended far darker go back to the colour stage (fixture-edge.ts keepRimLines);
-   * K2: the edge step keeps a partly held pixel and changes only the model's wall in it.
+   * Absent: K1 on a used cut-out's rim (open issue 9-b, docs/edge-line-20261206.md; the app since step
+   * 129): rim pixels that ended far darker go back to the colour stage (fixture-edge.ts keepRimLines).
+   * false: the rim before.
    */
-  edgeLine?: 'K1' | 'K2';
+  edgeLine?: false;
   /**
    * docs/photo-shape-20261121.md (T2): taps the model drew on a basin leave its cut-out with their
    * stem (fixture-shape.ts trimBasinTaps); absent: TAP_RISE / TAP_THIN, false: T1 only.
@@ -379,13 +379,7 @@ function refineSteps(input: RefineInput): CurrentRefine {
   const trimmed = trim?.trimmed.length ? { trimmed: trim.trimmed } : {};
   if (!outline || !finished || !cuts)
     return { joints, review, ceramics, shown: finished, ...(outline ? { outline } : {}), ...trimmed };
-  const edges = finishFixtureEdges({
-    shown: finished,
-    outline,
-    cuts,
-    fixtures,
-    ...(tuning.edgeLine === 'K2' ? { raw } : {}),
-  });
+  const edges = finishFixtureEdges({ shown: finished, outline, cuts, fixtures });
   const bodies = finishFixtureBodies({
     result: edges.image,
     capture,
@@ -399,7 +393,7 @@ function refineSteps(input: RefineInput): CurrentRefine {
   });
   const body = bodies.image ?? edges.image;
   const kept =
-    tuning.edgeLine === 'K1' && corrected
+    tuning.edgeLine !== false && corrected
       ? keepRimLines({ shown: body, before: corrected, outline, cuts, fixtures }).image
       : body;
   return {

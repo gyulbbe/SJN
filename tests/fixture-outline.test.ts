@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { FIXTURE_REGION, reviewResultColors, type Pixels, type RegionMask } from '../src/lib/ai-export/color';
+import {
+  FIXTURE_REGION,
+  reviewResultColors,
+  rgbToLab,
+  type Pixels,
+  type RegionMask,
+} from '../src/lib/ai-export/color';
 import { restoreFixtureLightness } from '../src/lib/ai-export/fixture-light';
 import { fluxInputLayout } from '../src/lib/ai-export/contract';
 import { FACE_LIGHTNESS_BAND, refineCurrentResult } from '../src/lib/ai-export/current-refine';
@@ -305,6 +311,51 @@ describe('the finishing steps of today\x27s method', () => {
     expect(at(app.outline!.mask, 115, 80)).toBe(FIXTURE_REGION);
     const before = refineCurrentResult({ ...input, tuning: { attached: false } });
     expect(at(before.outline!.mask, 133, 75)).toBe(FIXTURE_REGION);
+  }, 20000);
+
+  it('keeps the top rim of a used basin off a black wall by default (K1, step 129); off as before', () => {
+    // Open issue 9-b (docs/edge-line-20261206.md): a black wall, and the cut-out holds the basin's top
+    // rows only half, so the edge step mixes the black wall put back into the bright rim.
+    const dark = paint(CW, CH, (x, y) => (inBasin(x, y) ? 245 : y < 110 ? 30 : 24));
+    const darkRaw = paint(layout.width * 2, layout.height * 2, (u, v) => {
+      const x = ((u + 0.5) / 2 - layout.x) / layout.scale,
+        y = ((v + 0.5) / 2 - layout.y) / layout.scale;
+      return inBasin(x, y) ? 245 : y < 110 ? 34 : 26;
+    });
+    const size = { width: darkRaw.width, height: darkRaw.height };
+    const crop = outlineCrops([basin], size)[0];
+    const rows: number[] = [];
+    const alpha = new Uint8Array(crop.width * crop.height);
+    for (let y = 0; y < crop.height; y++)
+      for (let x = 0; x < crop.width; x++)
+        if (darkRaw.data[((crop.top + y) * darkRaw.width + crop.left + x) * 4] === 245) {
+          if (!rows.includes(y)) rows.push(y);
+          alpha[y * crop.width + x] = rows.indexOf(y) < 2 ? 128 : 255;
+        }
+    const input = {
+      ...base,
+      raw: darkRaw,
+      capture: dark,
+      behind: { image: paint(CW, CH, (_x, y) => (y < 110 ? 30 : 24)), mask: behind },
+      cuts: [{ ...crop, alpha }],
+    };
+    const app = refineCurrentResult(input);
+    const off = refineCurrentResult({ ...input, tuning: { edgeLine: false } });
+    expect(app.outline?.verdicts[0].used).toBe(true);
+    const L = (image: Pixels, i: number) =>
+      rgbToLab(image.data[i * 4], image.data[i * 4 + 1], image.data[i * 4 + 2])[0];
+    const top = (crop.top + rows[0]) * darkRaw.width + crop.left + Math.floor(crop.width / 2);
+    const inner = top + 6 * darkRaw.width;
+    // Before: the top rim ends far darker than the basin inside; now it stays near it.
+    expect(L(off.shown!, inner) - L(off.shown!, top)).toBeGreaterThan(20);
+    expect(L(app.shown!, inner) - L(app.shown!, top)).toBeLessThan(20);
+    // Only rim pixels change.
+    for (let i = 0; i < size.width * size.height; i++)
+      if (app.shown!.data[i * 4] !== off.shown!.data[i * 4]) {
+        const y = Math.floor(i / size.width) - crop.top,
+          x = (i % size.width) - crop.left;
+        expect(alpha[y * crop.width + x]).toBeGreaterThan(0);
+      }
   }, 20000);
 });
 

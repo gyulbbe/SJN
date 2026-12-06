@@ -36,12 +36,6 @@ export function finishFixtureEdges(input: {
   outline: FixtureOutline;
   cuts: readonly Cut[];
   fixtures: readonly FluxFixture[];
-  /**
-   * Trial K2 (open issue 9-b, docs/edge-line-20261206.md): the model's picture on the same grid. A partly
-   * held pixel then keeps its own value and only the model's wall in it changes for the wall put back:
-   * own + (1 − alpha) × (wall − the model's wall), both blurred alike. Absent: mixed again (today).
-   */
-  raw?: Pixels;
 }): FixtureEdge {
   const { shown, outline, cuts, fixtures } = input;
   const mask = outline.mask;
@@ -77,16 +71,11 @@ export function finishFixtureEdges(input: {
     const p = plane(shown.data, c);
     const wall = blurInside(p, face, width, height, SOFT_RADIUS);
     const fixture = blurInside(p, solid, width, height, SOFT_RADIUS);
-    const model = input.raw
-      ? blurInside(plane(input.raw.data, c), face, width, height, SOFT_RADIUS)
-      : undefined;
     for (let i = 0; i < n; i++) {
       const a = alpha[i];
       if (a === 0 || a === 255 || wall.cover[i] < MIN_COVER || fixture.cover[i] < MIN_COVER) continue;
       const k = a / 255;
-      out[i * 4 + c] = model
-        ? p[i] + (1 - k) * (wall.mean[i] - model.mean[i])
-        : k * fixture.mean[i] + (1 - k) * wall.mean[i];
+      out[i * 4 + c] = k * fixture.mean[i] + (1 - k) * wall.mean[i];
       if (c === 0) mixed++;
     }
   }
@@ -140,11 +129,11 @@ export function finishFixtureEdges(input: {
   return { image: { width, height, data: out }, mixed, lifted };
 }
 
-/** Trial K1 (open issue 9-b): how much darker than the colour stage and than the fixture inside a rim pixel may end. */
+/** K1 (open issue 9-b): how much darker than the colour stage and than the fixture inside a rim pixel may end. */
 export const RIM_KEEP_DROP = 20;
 
 /**
- * Trial K1 (open issue 9-b, docs/edge-line-20261206.md): after the fixture steps, a pixel of a used ceramic
+ * K1 (open issue 9-b, docs/edge-line-20261206.md; the app since step 129): after the fixture steps, a pixel of a used ceramic
  * cut-out 1–2 px from a face that ended more than RIM_KEEP_DROP L* darker than the colour stage (`before`)
  * and than the fixture inside (its solid pixels 4+ px from a face, within 4 px) takes the colour stage's.
  */
