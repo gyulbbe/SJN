@@ -133,12 +133,69 @@ export function detect(data: ArrayLike<number>, w: number, h: number, o: DetectO
   return holes;
 }
 
+/**
+ * G2: the bright pieces (luma > `above`, 8-connected) that start within `near` steps of the blob and
+ * reach past its box by more than twice the box's size: a bowl's rim, not a hole's lip.
+ */
+function longBright(
+  L: Float32Array,
+  w: number,
+  h: number,
+  dist: Int16Array,
+  box: readonly number[],
+  above: number,
+  near: number,
+) {
+  const n = w * h;
+  const [bx0, by0, bx1, by1] = box;
+  const size = Math.max(bx1 - bx0 + 1, by1 - by0 + 1);
+  const seen = new Uint8Array(n);
+  const long = new Uint8Array(n);
+  for (let s = 0; s < n; s++) {
+    if (seen[s] || dist[s] < 0 || dist[s] > near || !(L[s] > above)) continue;
+    const px: number[] = [];
+    const stack = [s];
+    seen[s] = 1;
+    let x0 = w,
+      y0 = h,
+      x1 = 0,
+      y1 = 0;
+    while (stack.length) {
+      const p = stack.pop()!;
+      px.push(p);
+      const x = p % w,
+        y = (p / w) | 0;
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y);
+      y1 = Math.max(y1, y);
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx,
+            ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const q = ny * w + nx;
+          if (!seen[q] && L[q] > above) {
+            seen[q] = 1;
+            stack.push(q);
+          }
+        }
+    }
+    if (Math.max(bx0 - x0, x1 - bx1, by0 - y0, y1 - by1) > 2 * size) for (const p of px) long[p] = 1;
+  }
+  return long;
+}
+
 export type FillOptions = {
   /** T5: the darker-pixel growth's reach (BASIN_HOLE_GROW.reach 10). */
   reach?: number;
   /** T1 tuned on the saved answers (4절): pixels this many steps from the blob, brighter than the band by `brightBelow`, joined even when not connected. */
   brightNear?: number;
   brightBelow?: number;
+  /** G1 (9-2절): only pixels at most this much brighter than the band. */
+  brightMax?: number;
+  /** G2 (9-2절): not the pixels of a long bright run (a bowl's rim) past the blob's box. */
+  skipLongBright?: boolean;
   bright?: boolean;
   ringFilter?: boolean;
   smooth?: boolean;
@@ -206,9 +263,13 @@ export function fillVariant(
       }
       front = next;
     }
-    if (o.brightNear)
+    if (o.brightNear) {
+      const lo = ref + (o.brightBelow ?? G.below),
+        hi = o.brightMax === undefined ? Infinity : ref + o.brightMax;
+      const long = o.skipLongBright ? longBright(L, w, h, dist, hole.box, ref + 3, o.brightNear) : undefined;
       for (let i = 0; i < n; i++)
-        if (dist[i] >= 0 && dist[i] <= o.brightNear && L[i] > ref + (o.brightBelow ?? G.below)) grown[i] = 1;
+        if (dist[i] >= 0 && dist[i] <= o.brightNear && L[i] > lo && L[i] <= hi && !long?.[i]) grown[i] = 1;
+    }
     for (let i = 0; i < n; i++)
       if (grown[i]) {
         const x = i % w,

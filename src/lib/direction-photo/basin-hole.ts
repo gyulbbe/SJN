@@ -9,6 +9,9 @@
  * (2·radius+1)² box mean − drop), of 0.04–2 % of the picture, filling half its box at least, not long
  * (box sides ≤ 6 : 1), ringed by brighter ceramic (85 % of the 3-px ring brighter than its mean + 30),
  * in the upper 60 % of the object's box. On step 134's new answers: 7/8 holes, 0/13 false.
+ * Step 139 (docs/hole-trace-20261206.md 3·9절, M1): the box mean looks 80 px around (was 40), so a big
+ * crescent-shaped hole whose dark part fills less than half its box at 40 is still found (B14). On step
+ * 138's new app-path answers: 5/5 clear holes, 0/29 false (40 found 4/5).
  */
 
 import type { ProductDirection } from '../product-direction';
@@ -23,7 +26,7 @@ export const fillsBasinHoles = (
   direction: ProductDirection,
 ): boolean => kind === 'basin' && guideShape && (direction === '왼쪽' || direction === '오른쪽');
 
-/** H1's thresholds (step 133's THRESHOLDS with the tuned radius 40 and drop 30). */
+/** H1's thresholds (step 133's THRESHOLDS with drop 30; radius 80 since step 139, M1). */
 export const BASIN_HOLE = {
   drop: 30,
   minArea: 0.0004,
@@ -32,7 +35,7 @@ export const BASIN_HOLE = {
   aspect: 6,
   ring: 0.85,
   upper: 0.6,
-  radius: 40,
+  radius: 80,
 } as const;
 
 /**
