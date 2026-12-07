@@ -60,11 +60,14 @@ const manifest = JSON.parse(readFileSync(path.join(PREP, 'manifest.json'), 'utf8
 const stageCalls = () => {
   const file = 'test-results/hole-trace/cf-ledger.jsonl';
   if (!existsSync(file)) return 0;
-  return readFileSync(file, 'utf8')
-    .split(/\r?\n/)
-    .filter(Boolean)
-    .map((line) => JSON.parse(line) as { round?: string })
-    .filter((row) => row.round === 'hole-trace-app').length;
+  return (
+    readFileSync(file, 'utf8')
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as { round?: string; status?: unknown })
+      // A refused row was never sent (the ledger said no before the call).
+      .filter((row) => row.round === 'hole-trace-app' && row.status !== 'refused').length
+  );
 };
 
 /** The double of the browser's BiRefNet worker: the reference's prepared cut-out, else white → clear. */
