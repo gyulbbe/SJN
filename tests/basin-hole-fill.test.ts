@@ -106,7 +106,7 @@ describe('basin side holes, step 139 (M1 radius 80)', () => {
     expect(findBasinHoles(filled, S, S)).toHaveLength(0);
   });
 
-  it('leaves a bright rim beside a hole as it is (B12 rep: no grey groove cut into it)', () => {
+  it('does not widen into a bright rim beside a hole (B12 rep: no grey groove cut into it)', () => {
     // A small dark hole in ceramic 200 and, 2 px below it, a bright rim (245) running far past the hole.
     const data = picture((x, y) => {
       if ((x - 100) ** 2 + (y - 60) ** 2 <= 36) return 110;
@@ -116,7 +116,12 @@ describe('basin side holes, step 139 (M1 radius 80)', () => {
     expect(findBasinHoles(data, S, S)).toHaveLength(1);
     const filled = fillBasinHoles(data, S, S)!;
     expect(changedPixels(filled, data, [94, 106], [54, 66])).toBeGreaterThan(0);
-    expect(changedPixels(filled, data, [40, 199], [68, 71])).toBe(0);
+    // Step 140: only the 2-px pad right under the hole touches the rim's first row (the band's colour
+    // there, a small step); the rest of the rim is as received. Without the rim rule 82 px change.
+    expect(changedPixels(filled, data, [40, 199], [69, 71])).toBe(0);
+    expect(changedPixels(filled, data, [40, 93], [68, 68])).toBe(0);
+    expect(changedPixels(filled, data, [107, 199], [68, 68])).toBe(0);
+    expect(changedPixels(filled, data, [94, 106], [68, 68])).toBeLessThanOrEqual(5);
   });
 
   it('does not take a soft shadow on the inner wall for a hole', () => {
@@ -125,5 +130,26 @@ describe('basin side holes, step 139 (M1 radius 80)', () => {
     );
     expect(findBasinHoles(data, S, S)).toHaveLength(0);
     expect(fillBasinHoles(data, S, S)).toBeUndefined();
+  });
+});
+
+describe("basin side holes, step 140 (the user's choice: fill the crescent too)", () => {
+  it("fills a hole's bright lip (B6: a pale crescent left beside the filled hole before)", () => {
+    // A dark hole (110) in ceramic 200 with a lip 10 brighter (210) on its lower right, 1–4 px wide.
+    const lip = (x: number, y: number) => {
+      const r2 = (x - 100) ** 2 + (y - 60) ** 2;
+      return r2 > 36 && r2 <= 100 && x - 100 + (y - 60) > 2;
+    };
+    const data = picture((x, y) => ((x - 100) ** 2 + (y - 60) ** 2 <= 36 ? 110 : lip(x, y) ? 210 : 200));
+    expect(findBasinHoles(data, S, S)).toHaveLength(1);
+    const filled = fillBasinHoles(data, S, S)!;
+    let lipPixels = 0;
+    for (let y = 48; y <= 72; y++)
+      for (let x = 88; x <= 112; x++)
+        if (lip(x, y)) {
+          lipPixels++;
+          expect(Math.abs(filled[(y * S + x) * 4 + 1] - 200)).toBeLessThanOrEqual(2);
+        }
+    expect(lipPixels).toBe(87);
   });
 });

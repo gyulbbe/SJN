@@ -42,8 +42,26 @@ export const BASIN_HOLE = {
  * The fill's reach (docs/limits-ideas-20261206.md 12-1절, written before the results): from the blob, up
  * to `reach` 4-way steps into pixels more than `below` darker than the median of the band `band` steps
  * away, then `pad` px more; each row's run is joined between the rings 4–8 px left and right of it.
+ *
+ * Step 140 (the user's decision 12-07, "초승달까지 메우기", docs/hole-trace-20261206.md 9·11절): a hole's
+ * bright lip (3–14 brighter than the band) was left as a pale crescent. Now also
+ *   - `brightNear` / `brightAbove`: pixels within 8 steps of the blob and more than 3 brighter than the
+ *     band are filled too, even when not joined to it (step 138 X; blind 11 better / 5 same / 0 worse);
+ *   - but not a bowl's bright rim: a bright piece (more than `brightAbove` brighter, 8-way joined) that
+ *     reaches past the blob's box by more than `rimLength` × the box's size (step 139 G2; B12 rep's rim
+ *     notch 735 px with X, 490 with this, 458 before — the user chose this over the old fill);
+ *   - each row's end samples only where they are within `below` of the band, else the band's colour
+ *     (step 138 T2), so a bright rim or dark edge at a row's end does not streak into the fill.
  */
-export const BASIN_HOLE_GROW = { band: [8, 12], below: 6, reach: 10, pad: 2 } as const;
+export const BASIN_HOLE_GROW = {
+  band: [8, 12],
+  below: 6,
+  reach: 10,
+  pad: 2,
+  brightNear: 8,
+  brightAbove: 3,
+  rimLength: 2,
+} as const;
 
 export type BasinHole = {
   /** The blob's pixels (index y · width + x). */
@@ -174,6 +192,60 @@ export function findBasinHoles(data: ArrayLike<number>, w: number, h: number): B
 }
 
 /**
+ * A bowl's bright rim beside a hole (step 139 G2): the bright pieces (luma > `above`, 8-way joined) that
+ * start within `brightNear` steps of the blob and reach past its box by more than `rimLength` × its size.
+ */
+function longBrightRuns(
+  L: Float32Array,
+  w: number,
+  h: number,
+  dist: Int16Array,
+  box: readonly number[],
+  above: number,
+) {
+  const G = BASIN_HOLE_GROW;
+  const n = w * h;
+  const [bx0, by0, bx1, by1] = box;
+  const size = Math.max(bx1 - bx0 + 1, by1 - by0 + 1);
+  const seen = new Uint8Array(n);
+  const rim = new Uint8Array(n);
+  for (let s = 0; s < n; s++) {
+    if (seen[s] || dist[s] < 0 || dist[s] > G.brightNear || !(L[s] > above)) continue;
+    const piece: number[] = [];
+    const stack = [s];
+    seen[s] = 1;
+    let x0 = w,
+      y0 = h,
+      x1 = 0,
+      y1 = 0;
+    while (stack.length) {
+      const p = stack.pop()!;
+      piece.push(p);
+      const x = p % w,
+        y = (p / w) | 0;
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y);
+      y1 = Math.max(y1, y);
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx,
+            ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const q = ny * w + nx;
+          if (!seen[q] && L[q] > above) {
+            seen[q] = 1;
+            stack.push(q);
+          }
+        }
+    }
+    if (Math.max(bx0 - x0, x1 - bx1, by0 - y0, y1 - by1) > G.rimLength * size)
+      for (const p of piece) rim[p] = 1;
+  }
+  return rim;
+}
+
+/**
  * The holes filled (BASIN_HOLE_GROW): a new RGBA array, or undefined when there is no hole (the picture
  * is then kept byte for byte).
  */
@@ -188,6 +260,9 @@ export function fillBasinHoles(
   const L = lumaOf(data, n);
   const G = BASIN_HOLE_GROW;
   const mask = new Uint8Array(n);
+  // For each filled pixel, its hole's band luma and colour (the last hole's where two overlap).
+  const bandL = new Float32Array(n);
+  const bandC = new Float32Array(n * 3);
   for (const hole of holes) {
     // Steps from the blob, out to the band's far edge.
     const dist = new Int16Array(n).fill(-1);
@@ -210,6 +285,15 @@ export function fillBasinHoles(
     for (let i = 0; i < n; i++) if (dist[i] >= G.band[0] && dist[i] <= G.band[1]) band.push(L[i]);
     band.sort((a, b) => a - b);
     const ref = band.length ? band[band.length >> 1] : 255;
+    // The band's colour: the mean of its pixels within 3 of its median luma.
+    const colour = [0, 0, 0];
+    let cn = 0;
+    for (let i = 0; i < n; i++)
+      if (dist[i] >= G.band[0] && dist[i] <= G.band[1] && Math.abs(L[i] - ref) <= 3) {
+        for (let c = 0; c < 3; c++) colour[c] += data[i * 4 + c];
+        cn++;
+      }
+    for (let c = 0; c < 3; c++) colour[c] = cn ? colour[c] / cn : ref;
     // Grow through darker pixels only, at most `reach` steps.
     const grown = new Uint8Array(n);
     front = [...hole.pixels];
@@ -226,6 +310,10 @@ export function fillBasinHoles(
       }
       front = next;
     }
+    // The bright lip near the blob, but not a long bright rim.
+    const rim = longBrightRuns(L, w, h, dist, hole.box, ref + G.brightAbove);
+    for (let i = 0; i < n; i++)
+      if (dist[i] >= 0 && dist[i] <= G.brightNear && L[i] > ref + G.brightAbove && !rim[i]) grown[i] = 1;
     for (let i = 0; i < n; i++)
       if (grown[i]) {
         const x = i % w,
@@ -234,7 +322,12 @@ export function fillBasinHoles(
           for (let dx = -G.pad; dx <= G.pad; dx++) {
             const xx = x + dx,
               yy = y + dy;
-            if (xx >= 0 && yy >= 0 && xx < w && yy < h) mask[yy * w + xx] = 1;
+            if (xx >= 0 && yy >= 0 && xx < w && yy < h) {
+              const q = yy * w + xx;
+              mask[q] = 1;
+              bandL[q] = ref;
+              for (let c = 0; c < 3; c++) bandC[q * 3 + c] = colour[c];
+            }
           }
       }
   }
@@ -246,7 +339,9 @@ export function fillBasinHoles(
       const x0 = x;
       let x1 = x;
       while (x1 + 1 < w && mask[y * w + x1 + 1]) x1++;
-      const ring = (xs: number[]) => xs.filter((v) => v >= 0 && v < w && !mask[y * w + v]);
+      const ref = bandL[y * w + x0];
+      const ring = (xs: number[]) =>
+        xs.filter((v) => v >= 0 && v < w && !mask[y * w + v] && Math.abs(L[y * w + v] - ref) <= G.below);
       const left = ring([x0 - 8, x0 - 6, x0 - 4]),
         right = ring([x1 + 4, x1 + 6, x1 + 8]);
       const mean = (xs: number[], c: number) =>
@@ -254,7 +349,7 @@ export function fillBasinHoles(
       for (let xx = x0; xx <= x1; xx++) {
         const t = (xx - x0 + 1) / (x1 - x0 + 2);
         for (let c = 0; c < 3; c++) {
-          const a = left.length ? mean(left, c) : right.length ? mean(right, c) : data[(y * w + xx) * 4 + c];
+          const a = left.length ? mean(left, c) : right.length ? mean(right, c) : bandC[(y * w + x0) * 3 + c];
           const b = right.length ? mean(right, c) : a;
           out[(y * w + xx) * 4 + c] = Math.round((1 - t) * a + t * b);
         }
