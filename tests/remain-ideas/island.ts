@@ -6,8 +6,13 @@
  * px from the piece in the final. (In the app this would run before the colour step, which then colours
  * them; here the wall's own colour stands for it.) Over the 105 saved finals (refined-d134) and today's
  * 8 new ones (remain-ideas/cf/app refined-d141): which change, by how much, and the valve dot.
- *   npx tsx tests/remain-ideas/island.ts
+ *   npx tsx tests/remain-ideas/island.ts [--narrow]
  * Output: test-results/remain-ideas/island.json, changed finals test-results/remain-ideas/island/
+ *
+ * Step 143 `--narrow` (D1n, written before the results in progress.md): only a 1-px piece, and only when
+ * all eight pixels around it are at least 15 L* darker than that wall (the median 3–6 px out). Output
+ * island-narrow.json and island-narrow/. Every piece also notes whether another fixture pixel is within
+ * 2 px (a product edge) and whether a ring pixel is brighter than the wall + 8 (a grout line).
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -15,14 +20,17 @@ import sharp from 'sharp';
 import { lab } from '../hole-trace/measure';
 import { TREES } from '../limits-ideas/trees.mjs';
 
-const MAX = 4;
+const narrow = process.argv.includes('--narrow');
+const MAX = narrow ? 1 : 4;
+const DARK = 15;
+const TAG = narrow ? 'island-narrow' : 'island';
 const sets: [string, string][] = [
   ...(TREES as string[]).map((t) => [t, 'refined-d134'] as [string, string]),
   [join(process.cwd(), 'test-results/remain-ideas/cf/app'), 'refined-d141'],
 ];
 const regionsOf = (root: string, scene: string) =>
   JSON.parse(readFileSync(join(root, 'scenes', scene, 'regions.json'), 'utf8')).regions as { kind: string }[];
-mkdirSync('test-results/remain-ideas/island', { recursive: true });
+mkdirSync(`test-results/remain-ideas/${TAG}`, { recursive: true });
 const rows = [];
 let total = 0;
 for (const [root, dir] of sets) {
@@ -112,6 +120,16 @@ for (const [root, dir] of sets) {
         }
       if (ref.length < 8) continue;
       const med = [0, 1, 2].map((c) => ref.map((r) => r[c]).sort((a, b) => a - b)[ref.length >> 1]);
+      const wallL = lab(med[0], med[1], med[2])[0];
+      const Lat = (i: number) => lab(pic.data[i * 4], pic.data[i * 4 + 1], pic.data[i * 4 + 2])[0];
+      const around8 = ring.filter((i) => !px.includes(i));
+      const ringDark = Math.min(...around8.map((i) => wallL - Lat(i)));
+      const grout = around8.some((i) => Lat(i) > wallL + 8);
+      let edge = false;
+      for (let y = Math.max(0, y0 - 2); y <= Math.min(h - 1, y1 + 2); y++)
+        for (let x = Math.max(0, x0 - 2); x <= Math.min(w - 1, x1 + 2); x++)
+          if (lbl(y * w + x) === 255 && !px.includes(y * w + x)) edge = true;
+      if (narrow && ringDark < DARK) continue;
       let before = 0;
       for (const i of ring) {
         before = Math.max(
@@ -123,18 +141,26 @@ for (const [root, dir] of sets) {
         );
         for (let c = 0; c < 3; c++) out[i * 4 + c] = med[c];
       }
-      pieces.push({ at: [x0, y0], px: px.length, region, maxDeltaL: +before.toFixed(1) });
+      pieces.push({
+        at: [x0, y0],
+        px: px.length,
+        region,
+        maxDeltaL: +before.toFixed(1),
+        ringDark: +ringDark.toFixed(1),
+        edge,
+        grout,
+      });
     }
     const changed = pieces.length > 0;
     const name = `${root.split('test-results')[1].replace(/\\/g, '/')}/${file}`;
     if (changed) {
       await sharp(out, { raw: { width: w, height: h, channels: 4 } })
         .png()
-        .toFile(join('test-results/remain-ideas/island', name.replace(/^\//, '').replace(/\//g, '_')));
+        .toFile(join(`test-results/remain-ideas/${TAG}`, name.replace(/^\//, '').replace(/\//g, '_')));
       rows.push({ name, pieces });
       console.log(name, JSON.stringify(pieces));
     }
   }
 }
 console.log(`${total}장 중 바뀐 것 ${rows.length}`);
-writeFileSync('test-results/remain-ideas/island.json', JSON.stringify({ total, rows }, null, 1));
+writeFileSync(`test-results/remain-ideas/${TAG}.json`, JSON.stringify({ total, rows }, null, 1));
