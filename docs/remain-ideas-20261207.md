@@ -281,3 +281,18 @@
   - 밸브 장면 4곳 말고는 두 글자가 같은 바이트다.
 - 시험: `tests/fixture-outline.test.ts`에 꺼짐 = 켜짐(점 없을 때), 밸브 점 들어 올림, 밝거나 15 미만 둘레·2px 조각·바닥 픽셀은 그대로 4개 더함. 관련 vitest 7개 파일 95개 통과, tsc 0, eslint 0, prettier 통과.
 - 한계: 스위치는 기본 꺼짐이다(앱 바뀜 없음). 켜면 점이 있는 그림만 줄눈 단계와 색 되돌리기를 한 번 더 돌린다(걸리는 시간은 재지 않음).
+
+## 9. 앱에 넣음 (step-145, 12-08, 무료)
+
+- 감독 판정(12-08, 8절 가린 시트 `6-a-app` 11곳): 켜짐 나음 3·나쁨 0·같음 8, 부작용 자리 8곳 같음.
+- 앱 기본: `fixture-outline.ts` `SPECK_DARK = 15`. `current-refine.ts`는 `tuning.specks`가 없으면 `{ dark: SPECK_DARK }`로 `liftSpecks`를 돌리고, `false`면 예전(5c1b7c9 앱)이다. AI에 보내는 그림·문장·호출 수·저장 형식·API·SQL·화면은 그대로다.
+- 바이트 확인(113장, `tests/remain-ideas/refine-145.mjs`): 새 기본 = 144 켜짐 **113/113**, `specks: false` = 144 꺼짐 **113/113**.
+- 다듬기 시간(`tests/side-tile-ai/refine.ts`의 `refineMs`, 3번 잰 가운데값, 이 PC):
+
+| 장면                           | 기본(켜짐) | `specks: false` | 차이                      |
+| ------------------------------ | ---------- | --------------- | ------------------------- |
+| 밸브 장면 bath-white-90-424242 | 4.16 s     | 3.08 s          | +1.08 s(줄눈·색 한 번 더) |
+| 보통 장면 bath-white-90-777001 | 2.62 s     | 2.61 s          | 같음(점 없음)             |
+
+- 시험: `tests/fixture-outline.test.ts` — 기본이 D1n을 돌고 점 없는 장면은 `{ dark: SPECK_DARK }`·`false`와 같음, 컷아웃 없는 장면에서 `false` = 기본(윤곽·그림), `liftSpecks` 3개는 `SPECK_DARK`로.
+- 남는 것: 흰 샤워 수전 옆 점(둘레가 벽만큼 밝은 1–4px, 2장)은 그대로다.
