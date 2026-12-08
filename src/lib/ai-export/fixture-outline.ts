@@ -30,7 +30,7 @@
  * steps only, so it takes the wall's colour change and shows no lighter or darker patch; the joints
  * step keeps the model's pixel there.
  */
-import { FIXTURE_REGION, type Pixels, type RegionMask } from './color';
+import { FIXTURE_REGION, rgbToLab, type Pixels, type RegionMask } from './color';
 import { CERAMIC_KINDS, fixtureMask } from './fixture-light';
 import { blurInside } from './joints';
 import { FLUX_FIXTURE_KINDS, type FluxFixture } from './scene-contract';
@@ -112,6 +112,8 @@ export type FixtureOutline = {
   /** Pixels that became fixture, and fixture pixels that became wall. */
   added: number;
   removed: number;
+  /** D1n (trial `specks`): lone fixture pixels turned to wall. */
+  specks?: number;
 };
 
 /** Around every fixture box (fractions of the model's picture), the crop to cut out, in result pixels. */
@@ -421,6 +423,64 @@ export function cutoutMask(input: {
     added,
     removed,
   };
+}
+
+/**
+ * Open issue 6-a trial (D1n, docs/remain-ideas-20261207.md 7·8절): in `picture` (the result after the
+ * colour step, where such a point shows as a dark 3×3 spot), a fixture pixel of `outline.mask` with no
+ * fixture pixel among its eight neighbours, all of them one wall face and each at least `dark` L* darker
+ * than the median of that face's pixels 3–6 px away (at least 8 of them), becomes that face in both
+ * masks. Undefined when there is none (the outline stays as it is); the caller runs the joints and colour
+ * steps again with the new outline.
+ */
+export function liftSpecks(
+  picture: Pixels,
+  outline: FixtureOutline,
+  dark: number,
+): FixtureOutline | undefined {
+  const data = Uint8Array.from(outline.mask.data),
+    colour = Uint8Array.from(outline.colourMask.data);
+  const { width, height, regions } = outline.mask;
+  const src = outline.mask.data;
+  const L = (i: number) => rgbToLab(picture.data[i * 4], picture.data[i * 4 + 1], picture.data[i * 4 + 2])[0];
+  let turned = 0;
+  for (let y = 1; y < height - 1; y++)
+    for (let x = 1; x < width - 1; x++) {
+      const i = y * width + x;
+      if (src[i] !== FIXTURE_REGION) continue;
+      const face = src[i - 1];
+      if (!face || face === FIXTURE_REGION || regions[face - 1]?.kind !== 'wall') continue;
+      const ring: number[] = [];
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) if (dx || dy) ring.push(i + dy * width + dx);
+      if (ring.some((j) => src[j] !== face)) continue;
+      const ref: number[] = [];
+      for (let dy = -6; dy <= 6; dy++)
+        for (let dx = -6; dx <= 6; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) < 3) continue;
+          const nx = x + dx,
+            ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+          const j = ny * width + nx;
+          if (src[j] === face) ref.push(L(j));
+        }
+      if (ref.length < 8) continue;
+      ref.sort((a, b) => a - b);
+      const wallL = ref[ref.length >> 1];
+      if (ring.every((j) => L(j) <= wallL - dark)) {
+        data[i] = face;
+        colour[i] = face;
+        turned++;
+      }
+    }
+  return turned
+    ? {
+        ...outline,
+        mask: { ...outline.mask, data },
+        colourMask: { ...outline.colourMask, data: colour },
+        specks: turned,
+      }
+    : undefined;
 }
 
 /**

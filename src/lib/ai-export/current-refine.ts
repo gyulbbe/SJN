@@ -46,6 +46,7 @@ import {
   CUT_PARTIAL,
   CUT_RESCUE,
   cutoutMask,
+  liftSpecks,
   type Cut,
   type FixtureOutline,
 } from './fixture-outline';
@@ -193,6 +194,12 @@ export type RefineTuning = {
    * fixtures, beside a toilet, stay wall. Absent: ATTACHED (the app since step 117); false: off (before).
    */
   attached?: false;
+  /**
+   * Open issue 6-a trial (D1n, docs/remain-ideas-20261207.md 8절): lone fixture pixels on a wall whose
+   * ring is this much darker than the wall go back to the wall (fixture-outline.ts liftSpecks).
+   * Absent: off (the app).
+   */
+  specks?: { dark: number };
   /**
    * Open issue 9-a (docs/limits-ideas-20261206.md 9절): a basin whose cut-out added nothing goes back as
    * the render's with PASTE_E12 (EMPTY_CUT_BASIN). Absent: on (the app since step 134); false: off (before).
@@ -378,7 +385,7 @@ function refineSteps(input: RefineInput): CurrentRefine {
       : undefined;
   if (trim && carried?.trimmed.length) trim.trimmed.push(...carried.trimmed);
   const cuts = carried?.cuts ?? trim?.cuts ?? input.cuts;
-  const outline =
+  const firstOutline =
     input.behind && cuts && frame?.aligned && renderMask
       ? cutoutMask({
           model: raw,
@@ -393,7 +400,7 @@ function refineSteps(input: RefineInput): CurrentRefine {
           ...(tuning.attached !== false ? { attached: ATTACHED } : {}),
         })
       : undefined;
-  const joints =
+  const jointsWith = (outline: FixtureOutline | undefined) =>
     input.joints && frame?.aligned
       ? restoreResultJoints({
           capture,
@@ -410,16 +417,31 @@ function refineSteps(input: RefineInput): CurrentRefine {
           ...(input.soft ? { reference: input.soft } : {}),
         })
       : undefined;
-  const review = reviewResultColors({
-    capture,
-    mask,
-    layout,
-    result: joints?.image ?? raw,
-    // The same shift the joints were put back at (the search would only find it again).
-    ...((joints?.image || outline) && frame ? { alignment: { dx: frame.dx, dy: frame.dy } } : {}),
-    ...(outline ? { resultMask: outline.colourMask } : {}),
-    lightnessBand: tuning.lightnessBand ?? FACE_LIGHTNESS_BAND,
-  });
+  const reviewWith = (outline: FixtureOutline | undefined, joints: ReturnType<typeof jointsWith>) =>
+    reviewResultColors({
+      capture,
+      mask,
+      layout,
+      result: joints?.image ?? raw,
+      // The same shift the joints were put back at (the search would only find it again).
+      ...((joints?.image || outline) && frame ? { alignment: { dx: frame.dx, dy: frame.dy } } : {}),
+      ...(outline ? { resultMask: outline.colourMask } : {}),
+      lightnessBand: tuning.lightnessBand ?? FACE_LIGHTNESS_BAND,
+    });
+  let outline = firstOutline;
+  let joints = jointsWith(outline);
+  let review = reviewWith(outline, joints);
+  // D1n trial (tuning.specks): a lone fixture pixel whose ring the colour step left dark goes back to
+  // the wall, and the joints and colour steps run again (only when there is one).
+  const lifted =
+    tuning.specks && outline && review.corrected
+      ? liftSpecks(review.corrected, outline, tuning.specks.dark)
+      : undefined;
+  if (lifted) {
+    outline = lifted;
+    joints = jointsWith(outline);
+    review = reviewWith(outline, joints);
+  }
   const corrected = review.corrected ?? joints?.image;
   const ceramics = review.framing.aligned
     ? restoreFixtureLightness({

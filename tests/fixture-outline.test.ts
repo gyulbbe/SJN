@@ -19,10 +19,12 @@ import {
   CUT_PARTIAL,
   CUT_RESCUE,
   cutoutMask,
+  liftSpecks,
   MIN_IOU,
   OUTLINE_PAD,
   outlineCrops,
   type Cut,
+  type FixtureOutline,
 } from '../src/lib/ai-export/fixture-outline';
 import type { FluxFixture } from '../src/lib/ai-export/scene-contract';
 
@@ -257,6 +259,22 @@ describe('the finishing steps of today\x27s method', () => {
       Math.abs(at(plain.shown!, 102, 80) - at(plain.shown!, 60, 80)),
     );
   });
+
+  it('changes nothing with the D1n switch (specks, step 144) when no lone point has a dark ring', () => {
+    const size = { width: raw.width, height: raw.height };
+    const crop = outlineCrops([basin], size)[0];
+    const alpha = new Uint8Array(crop.width * crop.height);
+    for (let y = 0; y < crop.height; y++)
+      for (let x = 0; x < crop.width; x++)
+        if (raw.data[((crop.top + y) * raw.width + crop.left + x) * 4] === 245)
+          alpha[y * crop.width + x] = 255;
+    const input = { ...base, behind: { image: behindImage, mask: behind }, cuts: [{ ...crop, alpha }] };
+    const off = refineCurrentResult(input);
+    const on = refineCurrentResult({ ...input, tuning: { specks: { dark: 15 } } });
+    expect(off.outline?.specks).toBeUndefined();
+    expect(on.outline?.specks).toBeUndefined();
+    expect(on.shown!.data).toEqual(off.shown!.data);
+  }, 20000);
 
   it('adds a failing cut-out near the render basin by default (CUT_PARTIAL, step 110); off as before', () => {
     const size = { width: raw.width, height: raw.height };
@@ -535,5 +553,60 @@ describe('dark pieces a cut-out adds beside a toilet (item 6-a, ATTACHED, step 1
     // The same dark piece beside a basin (its chrome tap) or a bath (its rim's shadow) stays.
     expect(label(run(valve, ATTACHED, fact('basin', wide.box!)).mask, 67, 35)).toBe(FIXTURE_REGION);
     expect(label(run(valve, ATTACHED, fact('bath', wide.box!)).mask, 67, 35)).toBe(FIXTURE_REGION);
+  });
+});
+
+describe('lone fixture pixels with a dark ring (open issue 6-a trial D1n, liftSpecks, step 144)', () => {
+  // A 30 × 30 result: wall above row 25, floor below; one fixture pixel at (15, 15), picture wall RGB 230.
+  const S = 30;
+  const outlineWith = (fixtureAt: [number, number][]): FixtureOutline => {
+    const data = new Uint8Array(S * S);
+    for (let i = 0; i < S * S; i++) data[i] = Math.floor(i / S) < 25 ? 1 : 2;
+    for (const [x, y] of fixtureAt) data[y * S + x] = FIXTURE_REGION;
+    const mask = { width: S, height: S, regions, data };
+    return { mask, colourMask: { ...mask, data: Uint8Array.from(data) }, verdicts: [], added: 0, removed: 0 };
+  };
+  const pictureWith = (centre: [number, number], ring: number, dot = 100): Pixels => {
+    const data = new Uint8ClampedArray(S * S * 4);
+    for (let y = 0; y < S; y++)
+      for (let x = 0; x < S; x++) {
+        const near = Math.max(Math.abs(x - centre[0]), Math.abs(y - centre[1]));
+        const v = near === 0 ? dot : near === 1 ? ring : 230;
+        data.set([v, v, v, 255], (y * S + x) * 4);
+      }
+    return { width: S, height: S, data };
+  };
+  const L = (v: number) => rgbToLab(v, v, v)[0];
+
+  it('turns the pixel to its wall when every ring pixel is at least 15 L* darker (the valve dot)', () => {
+    expect(L(230) - L(178)).toBeGreaterThan(15);
+    const outline = outlineWith([[15, 15]]);
+    const lifted = liftSpecks(pictureWith([15, 15], 178), outline, 15);
+    expect(lifted?.specks).toBe(1);
+    expect(lifted!.mask.data[15 * S + 15]).toBe(1);
+    expect(lifted!.colourMask.data[15 * S + 15]).toBe(1);
+    // The outline it was given is not changed.
+    expect(outline.mask.data[15 * S + 15]).toBe(FIXTURE_REGION);
+  });
+
+  it('leaves a pixel whose ring is as light as the wall (a hose bit) or less than 15 darker', () => {
+    expect(liftSpecks(pictureWith([15, 15], 228), outlineWith([[15, 15]]), 15)).toBeUndefined();
+    expect(L(230) - L(200)).toBeLessThan(15);
+    expect(liftSpecks(pictureWith([15, 15], 200), outlineWith([[15, 15]]), 15)).toBeUndefined();
+  });
+
+  it('leaves a piece of two pixels, and a pixel on the floor', () => {
+    expect(
+      liftSpecks(
+        pictureWith([15, 15], 178),
+        outlineWith([
+          [15, 15],
+          [16, 15],
+        ]),
+        15,
+      ),
+    ).toBeUndefined();
+    const floor = outlineWith([[15, 27]]);
+    expect(liftSpecks(pictureWith([15, 27], 178), floor, 15)).toBeUndefined();
   });
 });
