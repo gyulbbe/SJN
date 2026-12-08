@@ -1,0 +1,108 @@
+/**
+ * Step 146 (docs/hose-3d-20261208.md): scenes with the app's standard-model showers whose hose is a tube
+ * hanging off the wall (src/lib/reconstruction/templates.ts showerVariant), at the app's default sizes
+ * (fixture-variants.ts showerVariantDefaults), on the four registered tiles of the side-tile scenes, on the
+ * back wall and on a side wall, each beside a registered toilet or the standard wall-hung basin; and, for
+ * comparison, the public catalogue's photo shower (라우치 미스틱 3037N, a flat picture on the wall).
+ * Chosen with SIDE_TILE_SPECS=hose (tests/side-tile-ai/specs.ts).
+ */
+import type { SceneSpec, StandardSpec } from '../export-photoreal/scene-builder';
+import { SHOWER } from '../side-tile-ai/specs';
+import { TILES, TOILETS } from '../side-tile-ai/needed.mjs';
+
+const ROOM = { widthMm: 2400, depthMm: 2400, heightMm: 2400 };
+type Variant = 'handheld-rail' | 'handheld-wall' | 'hand-spray' | 'overhead-set';
+/** showerVariantDefaults (2026-12-08). */
+const SIZE: Record<Variant, { widthMm: number; heightMm: number; depthMm: number; baseHeightMm: number }> = {
+  'hand-spray': { widthMm: 180, heightMm: 450, depthMm: 120, baseHeightMm: 450 },
+  'handheld-rail': { widthMm: 250, heightMm: 1000, depthMm: 250, baseHeightMm: 850 },
+  'overhead-set': { widthMm: 350, heightMm: 1300, depthMm: 500, baseHeightMm: 750 },
+  'handheld-wall': { widthMm: 350, heightMm: 1100, depthMm: 150, baseHeightMm: 800 },
+};
+const SHORT: Record<Variant, string> = {
+  'handheld-rail': 'rail',
+  'handheld-wall': 'wall',
+  'hand-spray': 'spray',
+  'overhead-set': 'set',
+};
+const shower = (variant: Variant, face: 'back' | 'left' | 'right', u: number): StandardSpec => ({
+  id: 'shower',
+  kind: 'shower',
+  face,
+  u,
+  v: 0.3,
+  ...SIZE[variant],
+  color: '#c8ccd0',
+  extra: { showerVariant: variant },
+});
+const BASIN: StandardSpec = {
+  id: 'basin',
+  kind: 'basin',
+  face: 'back',
+  u: 0.72,
+  v: 0.62,
+  widthMm: 520,
+  heightMm: 380,
+  depthMm: 420,
+  baseHeightMm: 780,
+  extra: { basinVariant: 'wall' },
+};
+const WALLS = {
+  white: { wall: TILES.white, floor: TILES.stoneFloor, toilet: TOILETS.hsc606 },
+  beige: { wall: TILES.beige, floor: TILES.greyFloor, toilet: TOILETS.lc3100j },
+  olive: { wall: TILES.olive, floor: TILES.greyFloor, toilet: TOILETS.lc3200 },
+  black: { wall: TILES.black, floor: TILES.stoneFloor, toilet: TOILETS.lc2200 },
+};
+type Draft = {
+  variant: Variant | 'photo';
+  wall: keyof typeof WALLS;
+  face: 'back' | 'left' | 'right';
+  beside: 'toilet' | 'basin';
+};
+export const DRAFTS: Draft[] = [
+  { variant: 'handheld-rail', wall: 'white', face: 'back', beside: 'toilet' },
+  { variant: 'handheld-wall', wall: 'white', face: 'back', beside: 'toilet' },
+  { variant: 'hand-spray', wall: 'white', face: 'back', beside: 'toilet' },
+  { variant: 'overhead-set', wall: 'white', face: 'back', beside: 'toilet' },
+  { variant: 'handheld-rail', wall: 'beige', face: 'left', beside: 'toilet' },
+  { variant: 'handheld-wall', wall: 'beige', face: 'right', beside: 'toilet' },
+  { variant: 'hand-spray', wall: 'olive', face: 'back', beside: 'toilet' },
+  { variant: 'overhead-set', wall: 'olive', face: 'left', beside: 'toilet' },
+  { variant: 'handheld-rail', wall: 'black', face: 'back', beside: 'toilet' },
+  { variant: 'handheld-wall', wall: 'black', face: 'left', beside: 'basin' },
+  { variant: 'hand-spray', wall: 'beige', face: 'back', beside: 'basin' },
+  { variant: 'handheld-rail', wall: 'olive', face: 'right', beside: 'basin' },
+  { variant: 'photo', wall: 'white', face: 'back', beside: 'toilet' },
+  { variant: 'photo', wall: 'black', face: 'back', beside: 'toilet' },
+];
+export const sceneId = (d: Draft) =>
+  `${d.variant === 'photo' ? 'photo' : SHORT[d.variant]}-${d.wall}-${d.face}-${d.beside}`;
+
+export function hoseSpecs(materialIds: readonly string[]): SceneSpec[] {
+  const one = (prefix: string) => {
+    const found = materialIds.filter((id) => id.startsWith(prefix));
+    if (found.length !== 1) throw new Error(`material ${prefix}: ${found.length} matches`);
+    return found[0];
+  };
+  return DRAFTS.map((d) => {
+    const w = WALLS[d.wall];
+    const u = d.face === 'back' ? 0.3 : 0.5;
+    const standard: StandardSpec[] = [];
+    const products: SceneSpec['products'] = [];
+    if (d.variant === 'photo')
+      products.push({ id: 'photo-shower', materialId: one(SHOWER), face: 'back', u: 0.3, v: 0.45 });
+    else standard.push(shower(d.variant, d.face, u));
+    if (d.beside === 'basin') standard.push(BASIN);
+    else products.push({ id: 'photo-toilet', materialId: one(w.toilet), face: 'floor', u: 0.72, v: 0.2 });
+    return {
+      id: sceneId(d),
+      label: `hose 3D ${d.variant} ${d.wall} ${d.face} + ${d.beside}`,
+      room: ROOM,
+      wall: one(w.wall),
+      floor: one(w.floor),
+      ...(standard.length ? { standard } : {}),
+      products,
+      azimuth: 0,
+    };
+  });
+}

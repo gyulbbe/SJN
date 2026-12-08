@@ -8,6 +8,12 @@
  * Output: test-results/side-tile-ai-20261121/<rev>/scenes/<scene>/
  *   capture.png input.png joints.png behind.png soft.png mask.png mask-outside.png regions.json
  *   mask-behind.png regions-behind.json grounding.json prompt.txt layout.json spec.json
+ * HOSE_PARTS=1 (step 146, tests/hose-3d): also the capture again (same view), with the standard shower's
+ * hose meshes (userData.showerPart 'hose') casting no shadow, and hidden; the editor's 3D view with the
+ * hose hidden; and the 2D editor (PhotoCompositor, 1200 × 800):
+ *   capture-again.png hose-noshadow.png hose-hidden.png editor-3d-hidden.png editor-2d.png hose.json, and
+ *   the scene without its shower (any fixture whose id has "shower"): capture-bare.png editor-3d-bare.png
+ *   editor-2d-bare.png
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -37,6 +43,8 @@ if (!(rev in REVISIONS) && !candidate) throw new Error('--rev before|after|<cand
 const commit = candidate ? candidate.base : (REVISIONS as Record<string, string>)[rev];
 const only = arg('only')?.split(',');
 const gpu = process.argv.includes('--gpu');
+const hoseParts = process.env.HOSE_PARTS === '1';
+const hoseThick = Number(process.env.HOSE_THICK ?? 1);
 const { plugin, swapped } = revisionPlugin(commit);
 const patched = Object.keys(candidate?.patch ?? {});
 if (swapped.some((path) => patched.some((name) => path.endsWith(name))))
@@ -75,6 +83,7 @@ const bundle = await build({
       "export { VIEWER_CEILING_COLOR } from './src/lib/room-viewer/ceiling';",
       "export { defaultRoomView } from './src/lib/room-viewer/view-state';",
       "export { GLARE_SOFT_ROUGHNESS, inputPxPerMm, widenedJointMm, widenJoints } from './src/lib/ai-export/joints';",
+      ...(hoseParts ? ["export { PhotoCompositor } from './src/lib/render/compositor';"] : []),
     ].join(''),
     resolveDir: process.cwd(),
   },
@@ -117,8 +126,9 @@ try {
     );
     const started = Date.now();
     const r = await page.evaluate(
-      async ({ spec, used }) => {
+      async ({ spec, used, hoseParts, hoseThick }) => {
         type Lib = typeof import('../../src/lib/room-viewer/renderer') &
+          typeof import('../../src/lib/render/compositor') &
           typeof import('../export-photoreal/scene-builder') &
           typeof import('../../src/lib/ai-export/scene') &
           typeof import('../../src/lib/ai-export/contract') &
@@ -150,6 +160,46 @@ try {
         const viewer = new lib.RoomViewerRenderer();
         try {
           await viewer.setSnapshot(snapshot, reader, { background: lib.FLUX_BACKDROP });
+          // HOSE_THICK (step 146, idea B1): the hose tubes drawn `hoseThick` times thicker in this capture only.
+          if (hoseThick !== 1) {
+            type Tube = {
+              parameters: {
+                path: unknown;
+                tubularSegments: number;
+                radius: number;
+                radialSegments: number;
+                closed: boolean;
+              };
+              constructor: new (...a: unknown[]) => unknown;
+            };
+            (
+              viewer as unknown as {
+                prepared?: {
+                  after: {
+                    world: {
+                      traverse(
+                        f: (n: {
+                          isMesh?: boolean;
+                          userData: Record<string, unknown>;
+                          geometry: Tube;
+                        }) => void,
+                      ): void;
+                    };
+                  };
+                };
+              }
+            ).prepared?.after.world.traverse((n) => {
+              if (!n.isMesh || n.userData.showerPart !== 'hose') return;
+              const p = n.geometry.parameters;
+              n.geometry = new n.geometry.constructor(
+                p.path,
+                p.tubularSegments,
+                p.radius * hoseThick,
+                p.radialSegments,
+                p.closed,
+              ) as Tube;
+            });
+          }
           const blob = await viewer.export(view, { format: 'png', mode: 'after', longEdge: edge });
           const regions = viewer.regionMask(frame.width, frame.height, view);
           // Today's method (not composite): the room behind the fixtures and its less glossy copy.
@@ -204,7 +254,81 @@ try {
           editorCopy.height = editorFrame.height;
           editorCopy.getContext('2d')!.drawImage(editorFrame, 0, 0);
           const editor = editorCopy.toDataURL('image/png').split(',')[1];
+          // HOSE_PARTS: the hose without its shadow, then hidden (restored after), and the 2D editor.
+          let hose: Record<string, string | number> | undefined;
+          if (hoseParts) {
+            type Node = {
+              isMesh?: boolean;
+              userData: Record<string, unknown>;
+              castShadow: boolean;
+              visible: boolean;
+            };
+            const world = (
+              viewer as unknown as {
+                prepared?: { after: { world: { traverse(f: (n: Node) => void): void } } };
+              }
+            ).prepared?.after.world;
+            const hoses: Node[] = [];
+            world?.traverse((n) => {
+              if (n.isMesh && n.userData.showerPart === 'hose') hoses.push(n);
+            });
+            const shot = async () =>
+              blob64(await viewer.export(view, { format: 'png', mode: 'after', longEdge: edge }));
+            hose = { meshes: hoses.length, again: await shot() };
+            if (hoses.length) {
+              for (const h of hoses) h.castShadow = false;
+              hose.noShadow = await shot();
+              for (const h of hoses) h.visible = false;
+              hose.hidden = await shot();
+              const hiddenFrame = viewer.render(1200, 800, lib.defaultRoomView(), 'after');
+              const hiddenCopy = document.createElement('canvas');
+              hiddenCopy.width = hiddenFrame.width;
+              hiddenCopy.height = hiddenFrame.height;
+              hiddenCopy.getContext('2d')!.drawImage(hiddenFrame, 0, 0);
+              hose.editorHidden = hiddenCopy.toDataURL('image/png').split(',')[1];
+              for (const h of hoses) {
+                h.castShadow = true;
+                h.visible = true;
+              }
+            }
+            // The scene without its shower (where the shower is, in every view): 2D editor, 3D view, capture.
+            const bare = {
+              ...snapshot,
+              scene: {
+                ...snapshot.scene,
+                fixtures: snapshot.scene.fixtures.filter((f) => !f.id.includes('shower')),
+              },
+            };
+            for (const [key, shot] of [
+              ['editor2d', snapshot],
+              ['editor2dBare', bare],
+            ] as const) {
+              const compositor = new lib.PhotoCompositor();
+              try {
+                await compositor.setSnapshot(shot, reader);
+                hose[key] = await blob64(await compositor.exportImage(shot, 1200, 800, 'image/png', false));
+              } finally {
+                compositor.dispose();
+              }
+            }
+            const bareViewer = new lib.RoomViewerRenderer();
+            try {
+              await bareViewer.setSnapshot(bare, reader, { background: lib.FLUX_BACKDROP });
+              hose.captureBare = await blob64(
+                await bareViewer.export(view, { format: 'png', mode: 'after', longEdge: edge }),
+              );
+              const bareFrame = bareViewer.render(1200, 800, lib.defaultRoomView(), 'after');
+              const bareCopy = document.createElement('canvas');
+              bareCopy.width = bareFrame.width;
+              bareCopy.height = bareFrame.height;
+              bareCopy.getContext('2d')!.drawImage(bareFrame, 0, 0);
+              hose.editor3dBare = bareCopy.toDataURL('image/png').split(',')[1];
+            } finally {
+              bareViewer.dispose();
+            }
+          }
           return {
+            hose,
             editor,
             capture: await blob64(blob),
             input: await blob64(await lib.prepareFluxImage(blob)),
@@ -230,7 +354,7 @@ try {
           viewer.dispose();
         }
       },
-      { spec, used },
+      { spec, used, hoseParts, hoseThick },
     );
     if (errors.length) throw new Error(errors.join('\n'));
     const dir = join(OUT as string, rev, 'scenes', spec.id);
@@ -238,6 +362,21 @@ try {
     const buf = (b: string) => Buffer.from(b, 'base64');
     writeFileSync(join(dir, 'capture.png'), buf(r.capture));
     writeFileSync(join(dir, 'editor-3d.png'), buf(r.editor));
+    if (r.hose) {
+      const names = {
+        again: 'capture-again.png',
+        noShadow: 'hose-noshadow.png',
+        hidden: 'hose-hidden.png',
+        editorHidden: 'editor-3d-hidden.png',
+        editor2d: 'editor-2d.png',
+        editor2dBare: 'editor-2d-bare.png',
+        captureBare: 'capture-bare.png',
+        editor3dBare: 'editor-3d-bare.png',
+      } as const;
+      for (const [key, file] of Object.entries(names))
+        if (typeof r.hose[key] === 'string') writeFileSync(join(dir, file), buf(r.hose[key] as string));
+      writeFileSync(join(dir, 'hose.json'), JSON.stringify({ meshes: r.hose.meshes }));
+    }
     writeFileSync(join(dir, 'input.png'), buf(r.input));
     writeFileSync(join(dir, 'joints.png'), buf(r.joints));
     for (const [name, layer] of [
