@@ -112,7 +112,7 @@ export type FixtureOutline = {
   /** Pixels that became fixture, and fixture pixels that became wall. */
   added: number;
   removed: number;
-  /** D1n (trial `specks`): lone fixture pixels turned to wall. */
+  /** D1n (`specks`, liftSpecks): lone fixture pixels turned to wall. */
   specks?: number;
 };
 
@@ -426,7 +426,16 @@ export function cutoutMask(input: {
 }
 
 /**
- * Open issue 6-a trial (D1n, docs/remain-ideas-20261207.md 7·8절): in `picture` (the result after the
+ * Open issue 6-a (D1n, the app since step 145, docs/remain-ideas-20261207.md 7–9절): how much darker
+ * (L*) than its wall every pixel around a lone fixture pixel must be before that pixel goes back to the
+ * wall (liftSpecks). Of 113 saved answers only the valve dot changed (dot L* 49 → 91, ring 73 → 91,
+ * fixture pixels 0; hoses and the white shower's mixer dots stay); the old D1 (pieces up to 4 px, no
+ * darkness rule) changed 15 and cut hoses. Supervisor 12-08: 3 wins, 0 losses, 8 same.
+ */
+export const SPECK_DARK = 15;
+
+/**
+ * Open issue 6-a (D1n, docs/remain-ideas-20261207.md 7–9절): in `picture` (the result after the
  * colour step, where such a point shows as a dark 3×3 spot), a fixture pixel of `outline.mask` with no
  * fixture pixel among its eight neighbours, all of them one wall face and each at least `dark` L* darker
  * than the median of that face's pixels 3–6 px away (at least 8 of them), becomes that face in both

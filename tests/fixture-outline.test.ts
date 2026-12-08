@@ -20,6 +20,7 @@ import {
   CUT_RESCUE,
   cutoutMask,
   liftSpecks,
+  SPECK_DARK,
   MIN_IOU,
   OUTLINE_PAD,
   outlineCrops,
@@ -260,7 +261,7 @@ describe('the finishing steps of today\x27s method', () => {
     );
   });
 
-  it('changes nothing with the D1n switch (specks, step 144) when no lone point has a dark ring', () => {
+  it('runs D1n by default (SPECK_DARK, step 145) and changes nothing when no lone point has a dark ring; false as before', () => {
     const size = { width: raw.width, height: raw.height };
     const crop = outlineCrops([basin], size)[0];
     const alpha = new Uint8Array(crop.width * crop.height);
@@ -269,11 +270,21 @@ describe('the finishing steps of today\x27s method', () => {
         if (raw.data[((crop.top + y) * raw.width + crop.left + x) * 4] === 245)
           alpha[y * crop.width + x] = 255;
     const input = { ...base, behind: { image: behindImage, mask: behind }, cuts: [{ ...crop, alpha }] };
-    const off = refineCurrentResult(input);
-    const on = refineCurrentResult({ ...input, tuning: { specks: { dark: 15 } } });
-    expect(off.outline?.specks).toBeUndefined();
-    expect(on.outline?.specks).toBeUndefined();
-    expect(on.shown!.data).toEqual(off.shown!.data);
+    const app = refineCurrentResult(input);
+    const set = refineCurrentResult({ ...input, tuning: { specks: { dark: SPECK_DARK } } });
+    const before = refineCurrentResult({ ...input, tuning: { specks: false } });
+    expect(app.outline?.specks).toBeUndefined();
+    expect(before.outline?.specks).toBeUndefined();
+    expect(app.shown!.data).toEqual(set.shown!.data);
+    expect(app.shown!.data).toEqual(before.shown!.data);
+  }, 20000);
+
+  it('keeps the outline and the result of before with specks false (step 145)', () => {
+    // Without cut-outs there is no outline: D1n has nothing to look at, on or off.
+    const app = refineCurrentResult(base);
+    const before = refineCurrentResult({ ...base, tuning: { specks: false } });
+    expect(app.outline).toEqual(before.outline);
+    expect(app.shown!.data).toEqual(before.shown!.data);
   }, 20000);
 
   it('adds a failing cut-out near the render basin by default (CUT_PARTIAL, step 110); off as before', () => {
@@ -556,7 +567,7 @@ describe('dark pieces a cut-out adds beside a toilet (item 6-a, ATTACHED, step 1
   });
 });
 
-describe('lone fixture pixels with a dark ring (open issue 6-a trial D1n, liftSpecks, step 144)', () => {
+describe('lone fixture pixels with a dark ring (open issue 6-a D1n, liftSpecks, steps 144–145)', () => {
   // A 30 × 30 result: wall above row 25, floor below; one fixture pixel at (15, 15), picture wall RGB 230.
   const S = 30;
   const outlineWith = (fixtureAt: [number, number][]): FixtureOutline => {
@@ -578,8 +589,9 @@ describe('lone fixture pixels with a dark ring (open issue 6-a trial D1n, liftSp
   };
   const L = (v: number) => rgbToLab(v, v, v)[0];
 
-  it('turns the pixel to its wall when every ring pixel is at least 15 L* darker (the valve dot)', () => {
-    expect(L(230) - L(178)).toBeGreaterThan(15);
+  it('turns the pixel to its wall when every ring pixel is at least SPECK_DARK L* darker (the valve dot)', () => {
+    expect(SPECK_DARK).toBe(15);
+    expect(L(230) - L(178)).toBeGreaterThan(SPECK_DARK);
     const outline = outlineWith([[15, 15]]);
     const lifted = liftSpecks(pictureWith([15, 15], 178), outline, 15);
     expect(lifted?.specks).toBe(1);

@@ -256,6 +256,7 @@ try {
           }
         cuts.push({ ...crop, alpha });
       }
+      const started = performance.now();
       const refined = refineCurrentResult({
         raw,
         capture,
@@ -268,6 +269,8 @@ try {
         soft: await rgba(join(dir, 'soft.png')),
         ...(tuning ? { tuning } : {}),
       });
+      // The refine alone (ms), without reading and writing files (step 145).
+      const refineMs = Math.round(performance.now() - started);
       const shown = refined.shown;
       if (shown) writeFileSync(join(root, refinedDir, file), await png(shown));
       // REFINE_STAGES=1: also the picture after the joints step and after the colour step, and the
@@ -325,6 +328,7 @@ try {
         joints: refined.joints?.restored.length ?? 0,
         bodies: refined.bodies?.length ?? 0,
         refined: !!shown,
+        refineMs,
         // Pieces T1, T2 and the item-8 trial took off the cut-outs.
         trimmed: refined.trimmed ?? [],
         // Ceramics put back as the render's (P1, and S2: the basins the model redrew, item 7).

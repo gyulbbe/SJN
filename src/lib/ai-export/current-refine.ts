@@ -47,6 +47,7 @@ import {
   CUT_RESCUE,
   cutoutMask,
   liftSpecks,
+  SPECK_DARK,
   type Cut,
   type FixtureOutline,
 } from './fixture-outline';
@@ -195,11 +196,11 @@ export type RefineTuning = {
    */
   attached?: false;
   /**
-   * Open issue 6-a trial (D1n, docs/remain-ideas-20261207.md 8절): lone fixture pixels on a wall whose
-   * ring is this much darker than the wall go back to the wall (fixture-outline.ts liftSpecks).
-   * Absent: off (the app).
+   * Open issue 6-a (D1n, docs/remain-ideas-20261207.md 8·9절): lone fixture pixels on a wall whose ring
+   * is this much darker than the wall go back to the wall (fixture-outline.ts liftSpecks). Absent:
+   * SPECK_DARK (the app since step 145); false: off (before).
    */
-  specks?: { dark: number };
+  specks?: { dark: number } | false;
   /**
    * Open issue 9-a (docs/limits-ideas-20261206.md 9절): a basin whose cut-out added nothing goes back as
    * the render's with PASTE_E12 (EMPTY_CUT_BASIN). Absent: on (the app since step 134); false: off (before).
@@ -431,12 +432,11 @@ function refineSteps(input: RefineInput): CurrentRefine {
   let outline = firstOutline;
   let joints = jointsWith(outline);
   let review = reviewWith(outline, joints);
-  // D1n trial (tuning.specks): a lone fixture pixel whose ring the colour step left dark goes back to
-  // the wall, and the joints and colour steps run again (only when there is one).
+  // D1n (tuning.specks, SPECK_DARK): a lone fixture pixel whose ring the colour step left dark goes back
+  // to the wall, and the joints and colour steps run again (only when there is one).
+  const specks = tuning.specks ?? { dark: SPECK_DARK };
   const lifted =
-    tuning.specks && outline && review.corrected
-      ? liftSpecks(review.corrected, outline, tuning.specks.dark)
-      : undefined;
+    specks && outline && review.corrected ? liftSpecks(review.corrected, outline, specks.dark) : undefined;
   if (lifted) {
     outline = lifted;
     joints = jointsWith(outline);
