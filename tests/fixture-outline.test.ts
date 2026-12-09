@@ -279,6 +279,16 @@ describe('the finishing steps of today\x27s method', () => {
     expect(app.shown!.data).toEqual(before.shown!.data);
   }, 20000);
 
+  it("leaves the picture as the app's with the hose switch off, and a scene with no shower with band or mix (step 147)", () => {
+    const input = { ...base, behind: { image: behindImage, mask: behind } };
+    const app = refineCurrentResult(input);
+    for (const hose of ['off', 'band', 'mix'] as const) {
+      const set = refineCurrentResult({ ...input, tuning: { hose } });
+      expect(set.shown!.data).toEqual(app.shown!.data);
+    }
+    expect(refineCurrentResult({ ...input, tuning: { hose: 'off' } }).hoses).toBeUndefined();
+  }, 30000);
+
   it('keeps the outline and the result of before with specks false (step 145)', () => {
     // Without cut-outs there is no outline: D1n has nothing to look at, on or off.
     const app = refineCurrentResult(base);

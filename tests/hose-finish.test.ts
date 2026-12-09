@@ -1,0 +1,163 @@
+import { describe, expect, it } from 'vitest';
+import { FIXTURE_REGION, type Pixels, type RegionMask } from '../src/lib/ai-export/color';
+import { fluxInputLayout } from '../src/lib/ai-export/contract';
+import {
+  finishHoses,
+  HOSE_FINISH,
+  isPhotoShower,
+  longGaps,
+  thinPart,
+} from '../src/lib/ai-export/hose-finish';
+import type { FluxFixture } from '../src/lib/ai-export/scene-contract';
+
+/** Shower hoses after the refine (hose-finish.ts, docs/hose-3d-20261208.md 8절, step 147). */
+const grid = (w: number, h: number, on: (x: number, y: number) => boolean) => {
+  const set = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (on(x, y)) set[y * w + x] = 1;
+  return set;
+};
+const count = (set: Uint8Array) => set.reduce((a, v) => a + v, 0);
+
+describe('the breaks of a thin fitting', () => {
+  it('joins a break whose longer side is at least HOSE_FINISH.gap px (more than 4), not a shorter one', () => {
+    const w = 40,
+      h = 20;
+    // A 4 px break (x 2–5), a 5 px one (x 10–14) and a diagonal 6 px one.
+    const set = grid(
+      w,
+      h,
+      (x, y) =>
+        (y === 3 && x >= 2 && x <= 5) ||
+        (y === 6 && x >= 10 && x <= 14) ||
+        (x >= 20 && x === 20 + (y - 8) && y >= 8 && y <= 13),
+    );
+    const long = longGaps(set, w, h);
+    expect(HOSE_FINISH.gap).toBe(5);
+    expect(long[3 * w + 3]).toBe(0);
+    expect(count(long.slice(6 * w, 7 * w))).toBe(5);
+    expect(long[10 * w + 22]).toBe(1);
+    expect(count(long)).toBe(11);
+  });
+
+  it('keeps the thin part of the render shower: a 2 px hose, not a mixer box nor 3 px around it', () => {
+    const w = 60,
+      h = 40;
+    const box = (x: number, y: number) => x >= 30 && x < 42 && y >= 10 && y < 22;
+    const hose = (x: number, y: number) => (x === 10 || x === 11) && y >= 2 && y < 38;
+    const lead = (x: number, y: number) => y === 16 && x >= 12 && x < 30;
+    const thin = thinPart(
+      grid(w, h, (x, y) => box(x, y) || hose(x, y) || lead(x, y)),
+      w,
+      h,
+    );
+    expect(thin[20 * w + 10]).toBe(1);
+    expect(thin[15 * w + 35]).toBe(0);
+    // The lead into the box: thin far from it, thick within 3 px of it.
+    expect(thin[16 * w + 20]).toBe(1);
+    expect(thin[16 * w + 28]).toBe(0);
+  });
+
+  it('takes a shower with a facing, or a few mm deep, as a photo product', () => {
+    const shower: FluxFixture = {
+      kind: 'shower',
+      forms: ['handheld-rail'],
+      face: 'back',
+      color: '#c8ccd0',
+      finish: 'metal',
+      sizeMm: [250, 1000, 250],
+      box: [0, 0, 1, 1],
+    };
+    expect(isPhotoShower(shower)).toBe(false);
+    expect(isPhotoShower({ ...shower, facing: 'front' })).toBe(true);
+    expect(isPhotoShower({ ...shower, sizeMm: [600, 600, 9] })).toBe(true);
+  });
+});
+
+describe('finishHoses', () => {
+  // A 240 × 160 capture: a white wall (230) and a 2 px grey hose (120) at x 118–119, y 30–130.
+  const CW = 240,
+    CH = 160;
+  const layout = fluxInputLayout(CW, CH);
+  const RW = layout.width * 2,
+    RH = layout.height * 2;
+  const inHose = (x: number, y: number) => (x === 118 || x === 119) && y >= 30 && y < 130;
+  const paint = (w: number, h: number, value: (x: number, y: number) => number): Pixels => {
+    const data = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const v = value(x, y);
+        data.set([v, v, v, 255], (y * w + x) * 4);
+      }
+    return { width: w, height: h, data };
+  };
+  const capture = paint(CW, CH, (x, y) => (inHose(x, y) ? 120 : 230));
+  const behind = paint(CW, CH, () => 230);
+  const mask: RegionMask = {
+    width: CW,
+    height: CH,
+    regions: [{ key: 'face:back', kind: 'wall' }],
+    data: grid(CW, CH, inHose).map((v) => (v ? FIXTURE_REGION : 1)),
+  };
+  const toCapture = (u: number, v: number) => ({
+    x: Math.floor(((u + 0.5) / 2 - layout.x) / layout.scale),
+    y: Math.floor(((v + 0.5) / 2 - layout.y) / layout.scale),
+  });
+  // The refined picture: the hose gone (wall). The model's picture: the hose drawn on the render's.
+  const shown = paint(RW, RH, () => 228);
+  const drawn = paint(RW, RH, (u, v) => {
+    const { x, y } = toCapture(u, v);
+    return inHose(x, y) ? 110 : 228;
+  });
+  const empty = paint(RW, RH, () => 228);
+  const shower: FluxFixture = {
+    kind: 'shower',
+    forms: ['handheld-rail'],
+    face: 'back',
+    color: '#c8ccd0',
+    finish: 'metal',
+    sizeMm: [250, 1000, 250],
+    box: [
+      (116 * layout.scale + layout.x) / layout.width,
+      (30 * layout.scale + layout.y) / layout.height,
+      (122 * layout.scale + layout.x) / layout.width,
+      (130 * layout.scale + layout.y) / layout.height,
+    ],
+  };
+  const base = { shown, capture, behind, mask, layout, frame: { dx: 0, dy: 0 } };
+  const differs = (a: Pixels, b: Pixels) => {
+    let n = 0;
+    for (let i = 0; i < a.data.length; i++) if (a.data[i] !== b.data[i]) n++;
+    return n;
+  };
+
+  it('changes nothing without a shower', () => {
+    const out = finishHoses({ ...base, raw: drawn, fixtures: [], mode: 'mix' });
+    expect(out.image.data).toEqual(shown.data);
+    expect(out.revived + out.joined).toBe(0);
+  });
+
+  it('band keeps the hose the model drew where the refine turned it to wall', () => {
+    const out = finishHoses({ ...base, raw: drawn, fixtures: [shower], mode: 'band' });
+    expect(out.revived).toBeGreaterThan(100);
+    expect(out.joined).toBe(0);
+    // Middle of the hose: the model's grey.
+    const mid = Math.round(80 * layout.scale + layout.y) * 2;
+    const col = Math.round(118.5 * layout.scale + layout.x) * 2;
+    expect(out.image.data[(mid * RW + col) * 4]).toBe(110);
+  });
+
+  it('mix joins a long break with the render where the model drew no hose; a photo shower only gets band', () => {
+    const band = finishHoses({ ...base, raw: empty, fixtures: [shower], mode: 'band' });
+    expect(differs(band.image, shown)).toBe(0);
+    const mix = finishHoses({ ...base, raw: empty, fixtures: [shower], mode: 'mix' });
+    expect(mix.joined).toBeGreaterThan(100);
+    expect(mix.gaps).toBeGreaterThanOrEqual(1);
+    const photo = finishHoses({
+      ...base,
+      raw: empty,
+      fixtures: [{ ...shower, facing: 'front' }],
+      mode: 'mix',
+    });
+    expect(photo.image.data).toEqual(band.image.data);
+  });
+});

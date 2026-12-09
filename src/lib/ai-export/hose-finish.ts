@@ -1,0 +1,353 @@
+/**
+ * Shower hoses after the refine (docs/hose-3d-20261208.md 6–8절, steps 146–147; a test switch, off in the
+ * app). The model draws a thin fitting (a shower rail, its hose) a pixel or three beside the render's; the
+ * outline step turns the render's pixels the model drew as wall back to wall, and what it drew beside them
+ * no cut-out holds, so the joints step paints wall over it too: the hose breaks up or goes (Cloudflare,
+ * 9 standard scenes: 0.575 of what the model drew went back to wall; the photo shower 0.57–0.62).
+ *
+ * - `band` (①): in a shower's box, a pixel within HOSE_FINISH.band px of the render's fixtures that the
+ *   model drew (L* more than `drawn` from its wall around), where the finished picture shows wall (within
+ *   `wall`) and the design has no line within 1 px, takes the model's pixel.
+ * - `mix` (① + ②): after ①, on a standard-model shower only (not a photo product's), the thin parts of the
+ *   render's shower (no 7 × 7 square fits, nor 3 px around where one does: no mixer box or head) still
+ *   showing wall are grouped; a group whose longer side is at least `gap` px takes the render's pixels,
+ *   their colour moved to the model's hose drawn nearby (a*, b* its median; L* the render's shading around
+ *   the model's median L*). Shorter breaks stay.
+ *
+ * Only pixels inside a shower's box (grown `grow` px) change, so a picture with no shower is the same.
+ */
+import {
+  FIXTURE_REGION,
+  labToRgb,
+  projectCapture,
+  projectMask,
+  rgbToLab,
+  shiftMask,
+  type Pixels,
+  type RegionMask,
+} from './color';
+import type { FluxInputLayout } from './contract';
+import type { FluxFixture } from './scene-contract';
+
+export type HoseMode = 'off' | 'band' | 'mix';
+
+/** Written before the results (docs/hose-3d-20261208.md 8.1). */
+export const HOSE_FINISH = {
+  /** px the shower's box is grown by. */
+  grow: 8,
+  /** ①: px around the render's fixtures where the model's drawing is kept. */
+  band: 3,
+  /** L* from its wall around above which a pixel is drawn (the model's hose). */
+  drawn: 10,
+  /** L* from its wall around under which the finished picture shows wall. */
+  wall: 5,
+  /** L* from its wall around above which the design (behind) has a line (grout, vein). */
+  line: 4,
+  /** A channel difference above which capture and behind differ (the render's shower). */
+  differ: 6,
+  /** Half the square that marks a thick part (7 × 7), and the px around it that are thick too. */
+  thin: 3,
+  /** ②: the shortest break (longer side, px) joined with the render. */
+  gap: 5,
+  /** px around a joined pixel where the model's hose colour is taken; at least `min` pixels. */
+  near: 24,
+  min: 8,
+  /** A shower this deep or less (mm), or one with a facing, is a photo product's. */
+  photoDepthMm: 20,
+} as const;
+
+/** A photo product's shower (a flat picture): the grounding gives it a facing, or it is a few mm deep. */
+export function isPhotoShower(fixture: FluxFixture): boolean {
+  return fixture.facing !== undefined || fixture.sizeMm[2] <= HOSE_FINISH.photoDepthMm;
+}
+
+/** The pixels of `set` where no (2·half + 1)² square of `set` fits, nor `half` px around where one does. */
+export function thinPart(
+  set: Uint8Array,
+  width: number,
+  height: number,
+  half = HOSE_FINISH.thin,
+): Uint8Array {
+  const side = half * 2 + 1;
+  // A square of `set` whose top-left is (x, y): run lengths right, then down.
+  const right = new Uint16Array(width * height);
+  for (let y = 0; y < height; y++)
+    for (let x = width - 1; x >= 0; x--) {
+      const i = y * width + x;
+      right[i] = set[i] ? 1 + (x + 1 < width ? right[i + 1] : 0) : 0;
+    }
+  const down = new Uint16Array(width * height);
+  for (let x = 0; x < width; x++)
+    for (let y = height - 1; y >= 0; y--) {
+      const i = y * width + x;
+      down[i] = right[i] >= side ? 1 + (y + 1 < height ? down[i + width] : 0) : 0;
+    }
+  // Thick: covered by such a square, grown `half` px.
+  const reach = side - 1 + half;
+  const thick = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      if (down[y * width + x] < side) continue;
+      for (let ty = Math.max(0, y - half); ty <= Math.min(height - 1, y + reach); ty++)
+        for (let tx = Math.max(0, x - half); tx <= Math.min(width - 1, x + reach); tx++)
+          thick[ty * width + tx] = 1;
+    }
+  const out = new Uint8Array(width * height);
+  for (let i = 0; i < out.length; i++) out[i] = set[i] && !thick[i] ? 1 : 0;
+  return out;
+}
+
+/** The 8-connected groups of `set` whose box's longer side is at least `min` px. */
+export function longGaps(set: Uint8Array, width: number, height: number, min = HOSE_FINISH.gap): Uint8Array {
+  const out = new Uint8Array(width * height);
+  const seen = new Uint8Array(width * height);
+  for (let s = 0; s < set.length; s++) {
+    if (!set[s] || seen[s]) continue;
+    const group = [s];
+    seen[s] = 1;
+    let x0 = width,
+      y0 = height,
+      x1 = -1,
+      y1 = -1;
+    for (let k = 0; k < group.length; k++) {
+      const p = group[k];
+      const x = p % width,
+        y = (p / width) | 0;
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y);
+      y1 = Math.max(y1, y);
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx,
+            ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+          const q = ny * width + nx;
+          if (set[q] && !seen[q]) {
+            seen[q] = 1;
+            group.push(q);
+          }
+        }
+    }
+    if (Math.max(x1 - x0, y1 - y0) + 1 >= min) for (const p of group) out[p] = 1;
+  }
+  return out;
+}
+
+const median = (values: number[]) => {
+  if (!values.length) return NaN;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[sorted.length >> 1];
+};
+
+export type HoseFinish = {
+  image: Pixels;
+  /** ①: pixels that took the model's. */
+  revived: number;
+  /** ②: pixels that took the render's, and their groups. */
+  joined: number;
+  gaps: number;
+};
+
+export function finishHoses(input: {
+  /** The model's picture (backdrop restored). */
+  raw: Pixels;
+  /** The refined picture. */
+  shown: Pixels;
+  capture: Pixels;
+  /** The capture with the fixtures hidden. */
+  behind: Pixels;
+  mask: RegionMask;
+  layout: FluxInputLayout;
+  fixtures: readonly FluxFixture[];
+  /** The model's shift: result pixel (x, y) shows render pixel (x − dx, y − dy). */
+  frame: { dx: number; dy: number };
+  mode: 'band' | 'mix';
+}): HoseFinish {
+  const { raw, shown, fixtures, frame, mode } = input;
+  const { width: w, height: h } = shown;
+  const n = w * h;
+  const out = new Uint8ClampedArray(shown.data);
+  const result: HoseFinish = { image: { width: w, height: h, data: out }, revived: 0, joined: 0, gaps: 0 };
+  const showers = fixtures.filter((f) => f.kind === 'shower');
+  if (!showers.length) return result;
+  const size = { width: w, height: h };
+  const fixtureMask = shiftMask(projectMask(input.mask, input.layout, size), frame.dx, frame.dy).data;
+  const render = projectCapture(input.capture, input.layout, size).data;
+  const design = projectCapture(input.behind, input.layout, size).data;
+  // Render pixel under result pixel i (the shift), or -1.
+  const under = (i: number) => {
+    const x = (i % w) - frame.dx,
+      y = ((i / w) | 0) - frame.dy;
+    return x >= 0 && y >= 0 && x < w && y < h ? y * w + x : -1;
+  };
+  const lightness = (data: Uint8ClampedArray | Uint8Array, i: number) =>
+    rgbToLab(data[i * 4], data[i * 4 + 1], data[i * 4 + 2])[0];
+  const Lraw = new Float32Array(n),
+    Ldesign = new Float32Array(n),
+    Lshown = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    Lraw[i] = lightness(raw.data, i);
+    Lshown[i] = lightness(out, i);
+    const u = under(i);
+    Ldesign[i] = u < 0 ? NaN : lightness(design, u);
+  }
+  // The median L* 7–15 px around (sampled every 3 px), per picture, computed once per pixel.
+  const ringOf = (L: Float32Array) => {
+    const cache = new Float32Array(n).fill(NaN);
+    return (i: number) => {
+      if (!Number.isNaN(cache[i])) return cache[i];
+      const x = i % w,
+        y = (i / w) | 0;
+      const values: number[] = [];
+      for (let dy = -15; dy <= 15; dy += 3)
+        for (let dx = -15; dx <= 15; dx += 3) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) < 7) continue;
+          const nx = x + dx,
+            ny = y + dy;
+          if (nx >= 0 && ny >= 0 && nx < w && ny < h && !Number.isNaN(L[ny * w + nx]))
+            values.push(L[ny * w + nx]);
+        }
+      return (cache[i] = median(values));
+    };
+  };
+  // The wall around is read on the refined picture before ① (Lshown changes as ① writes).
+  const ringRaw = ringOf(Lraw),
+    ringDesign = ringOf(Ldesign),
+    ringShown = ringOf(Float32Array.from(Lshown));
+  const near = (x: number, y: number, r: number, test: (i: number) => boolean) => {
+    for (let dy = -r; dy <= r; dy++)
+      for (let dx = -r; dx <= r; dx++) {
+        const nx = x + dx,
+          ny = y + dy;
+        if (nx >= 0 && ny >= 0 && nx < w && ny < h && test(ny * w + nx)) return true;
+      }
+    return false;
+  };
+  const isFixture = (i: number) => fixtureMask[i] === FIXTURE_REGION;
+  const isLine = (i: number) => Math.abs(Ldesign[i] - ringDesign(i)) > HOSE_FINISH.line;
+  const isDrawn = (i: number) => Math.abs(Lraw[i] - ringRaw(i)) > HOSE_FINISH.drawn;
+  const showsWall = (i: number) => Math.abs(Lshown[i] - ringShown(i)) < HOSE_FINISH.wall;
+  const G = HOSE_FINISH.grow;
+  for (const shower of showers) {
+    const x0 = Math.max(0, Math.floor(shower.box[0] * w + frame.dx) - G),
+      y0 = Math.max(0, Math.floor(shower.box[1] * h + frame.dy) - G),
+      x1 = Math.min(w - 1, Math.ceil(shower.box[2] * w + frame.dx) + G),
+      y1 = Math.min(h - 1, Math.ceil(shower.box[3] * h + frame.dy) + G);
+    // ①: decided on the refined picture, then written.
+    const revived: number[] = [];
+    for (let y = y0; y <= y1; y++)
+      for (let x = x0; x <= x1; x++) {
+        const i = y * w + x;
+        if (!showsWall(i) || !near(x, y, HOSE_FINISH.band, isFixture) || !isDrawn(i) || near(x, y, 1, isLine))
+          continue;
+        revived.push(i);
+      }
+    for (const i of revived) {
+      for (let c = 0; c < 3; c++) out[i * 4 + c] = raw.data[i * 4 + c];
+      Lshown[i] = Lraw[i];
+    }
+    result.revived += revived.length;
+    if (mode !== 'mix' || isPhotoShower(shower)) continue;
+    // ②: the render's shower in the box (its own grid), its thin part, what still shows wall there.
+    const bw = x1 - x0 + 1,
+      bh = y1 - y0 + 1;
+    const local = new Uint8Array(bw * bh);
+    for (let y = y0; y <= y1; y++)
+      for (let x = x0; x <= x1; x++) {
+        const u = under(y * w + x);
+        if (u < 0) continue;
+        let differs = false;
+        for (let c = 0; c < 3; c++)
+          if (Math.abs(render[u * 4 + c] - design[u * 4 + c]) > HOSE_FINISH.differ) differs = true;
+        if (differs) local[(y - y0) * bw + (x - x0)] = 1;
+      }
+    const thin = thinPart(local, bw, bh);
+    // After ①: a pixel shows wall when it is within `wall` of the ring of the picture before ① (the
+    // ring is the wall; ① only writes the model's hose pixels).
+    const gone = new Uint8Array(bw * bh);
+    for (let k = 0; k < thin.length; k++) {
+      if (!thin[k]) continue;
+      const i = (y0 + ((k / bw) | 0)) * w + x0 + (k % bw);
+      if (Math.abs(Lshown[i] - ringShown(i)) < HOSE_FINISH.wall) gone[k] = 1;
+    }
+    const join = longGaps(gone, bw, bh);
+    // The model's hose shown within `band` px of the render's thin part: its colour.
+    const thinNear = new Uint8Array(bw * bh);
+    const B = HOSE_FINISH.band;
+    for (let k = 0; k < thin.length; k++) {
+      if (!thin[k]) continue;
+      const lx = k % bw,
+        ly = (k / bw) | 0;
+      for (let ty = Math.max(0, ly - B); ty <= Math.min(bh - 1, ly + B); ty++)
+        for (let tx = Math.max(0, lx - B); tx <= Math.min(bw - 1, lx + B); tx++) thinNear[ty * bw + tx] = 1;
+    }
+    const source: { x: number; y: number; lab: [number, number, number] }[] = [];
+    for (let k = 0; k < thin.length; k++) {
+      if (!thinNear[k]) continue;
+      const lx = k % bw,
+        ly = (k / bw) | 0;
+      const i = (y0 + ly) * w + x0 + lx;
+      if (!isDrawn(i) || Math.abs(Lshown[i] - ringShown(i)) <= HOSE_FINISH.drawn) continue;
+      source.push({ x: x0 + lx, y: y0 + ly, lab: rgbToLab(out[i * 4], out[i * 4 + 1], out[i * 4 + 2]) });
+    }
+    const renderL: number[] = [];
+    for (let k = 0; k < thin.length; k++) {
+      if (!thin[k]) continue;
+      const u = under((y0 + ((k / bw) | 0)) * w + x0 + (k % bw));
+      if (u >= 0) renderL.push(lightness(render, u));
+    }
+    const renderMid = median(renderL);
+    const colourAt = (x: number, y: number) => {
+      let pick = source.filter(
+        (s) => Math.abs(s.x - x) <= HOSE_FINISH.near && Math.abs(s.y - y) <= HOSE_FINISH.near,
+      );
+      if (pick.length < HOSE_FINISH.min) pick = source;
+      if (pick.length < HOSE_FINISH.min) return undefined;
+      return [0, 1, 2].map((c) => median(pick.map((s) => s.lab[c]))) as [number, number, number];
+    };
+    let groups = 0;
+    const seen = new Uint8Array(bw * bh);
+    for (let k = 0; k < join.length; k++) {
+      if (!join[k]) continue;
+      if (!seen[k]) {
+        groups++;
+        // Mark the group so it is counted once.
+        const stack = [k];
+        seen[k] = 1;
+        while (stack.length) {
+          const p = stack.pop()!;
+          const px = p % bw,
+            py = (p / bw) | 0;
+          for (let dy = -1; dy <= 1; dy++)
+            for (let dx = -1; dx <= 1; dx++) {
+              const nx = px + dx,
+                ny = py + dy;
+              if (nx < 0 || ny < 0 || nx >= bw || ny >= bh) continue;
+              const q = ny * bw + nx;
+              if (join[q] && !seen[q]) {
+                seen[q] = 1;
+                stack.push(q);
+              }
+            }
+        }
+      }
+      const x = x0 + (k % bw),
+        y = y0 + ((k / bw) | 0);
+      const i = y * w + x;
+      const u = under(i);
+      if (u < 0) continue;
+      const target = colourAt(x, y);
+      if (target) {
+        const L = lightness(render, u) - renderMid + target[0];
+        const [r, g, b] = labToRgb(Math.max(0, Math.min(100, L)), target[1], target[2]);
+        out[i * 4] = r;
+        out[i * 4 + 1] = g;
+        out[i * 4 + 2] = b;
+      } else for (let c = 0; c < 3; c++) out[i * 4 + c] = render[u * 4 + c];
+      result.joined++;
+    }
+    result.gaps += groups;
+  }
+  return result;
+}

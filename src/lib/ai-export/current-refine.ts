@@ -66,6 +66,7 @@ import {
   trimProtrusions,
   type TrimmedPiece,
 } from './fixture-shape';
+import { finishHoses, type HoseMode } from './hose-finish';
 import { OUTLINE_RIMS, restoreResultJoints, type JointRestore } from './joints';
 import type { FluxFixture } from './scene-contract';
 
@@ -102,6 +103,8 @@ export type CurrentRefine = {
   metal?: number[];
   /** Of those, the basins put back for the shape the model drew (S2). */
   reshaped?: number[];
+  /** With `tuning.hose` on: the pixels that took the model's hose (①) and the render's (②, in groups). */
+  hoses?: { revived: number; joined: number; gaps: number };
 };
 
 /**
@@ -211,6 +214,12 @@ export type RefineTuning = {
    * are filled (fixture-shape.ts fillPasteSpecks). Absent: on (the app since step 134); false: off (before).
    */
   pasteSpeck?: false;
+  /**
+   * Shower hoses after every other step (hose-finish.ts, docs/hose-3d-20261208.md 8절, step 147): absent
+   * or 'off' the app as it is; 'band' keeps the model's hose drawn beside the render's; 'mix' also joins
+   * the longer breaks of a standard-model shower with the render's, recoloured. A test switch.
+   */
+  hose?: HoseMode;
   carried?:
     | false
     | {
@@ -258,6 +267,29 @@ export const BASIN_RESHAPE = { below: 0.85, fallback: true } as const;
 export const EMPTY_CUT_BASIN = { ratio: 1.05 } as const;
 
 export function refineCurrentResult(input: RefineInput): CurrentRefine {
+  const refined = refineResult(input);
+  const mode = input.tuning?.hose ?? 'off';
+  if (mode === 'off' || !refined.shown || !input.behind || !refined.review.framing.aligned) return refined;
+  const { dx, dy } = refined.review.framing;
+  const hoses = finishHoses({
+    raw: input.raw,
+    shown: refined.shown,
+    capture: input.capture,
+    behind: input.behind.image,
+    mask: input.mask,
+    layout: input.layout,
+    fixtures: input.fixtures,
+    frame: { dx, dy },
+    mode,
+  });
+  return {
+    ...refined,
+    shown: hoses.image,
+    hoses: { revived: hoses.revived, joined: hoses.joined, gaps: hoses.gaps },
+  };
+}
+
+function refineResult(input: RefineInput): CurrentRefine {
   const first = refineSteps(input);
   if (!first.outline || !first.shown || !input.cuts) return first;
   const metal = metalCeramics(
@@ -306,7 +338,7 @@ function pasteEmptyBasins(input: RefineInput, first: CurrentRefine): CurrentRefi
       .map((v) => v.fixture),
   );
   if (!empty.size) return first;
-  const again = refineCurrentResult({
+  const again = refineResult({
     ...input,
     cuts: input.cuts.filter((cut) => !empty.has(cut.fixture)),
     tuning: { ...input.tuning, emptyCutPaste: false },

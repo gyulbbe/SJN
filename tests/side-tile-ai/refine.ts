@@ -331,6 +331,7 @@ try {
         refineMs,
         // Pieces T1, T2 and the item-8 trial took off the cut-outs.
         trimmed: refined.trimmed ?? [],
+        ...(refined.hoses ? { hoses: refined.hoses } : {}),
         // Ceramics put back as the render's (P1, and S2: the basins the model redrew, item 7).
         ...(refined.metal?.length ? { metal: refined.metal } : {}),
         ...(refined.reshaped?.length ? { reshaped: refined.reshaped } : {}),

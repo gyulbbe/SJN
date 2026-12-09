@@ -12,6 +12,7 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp, { type OverlayOptions } from 'sharp';
+import { thinPart } from '../../src/lib/ai-export/hose-finish';
 
 const arg = (name: string, fallback = '') => {
   const i = process.argv.indexOf(`--${name}`);
@@ -29,6 +30,9 @@ const extra = arg('extra')
     const [now, cand, file] = s.split('|');
     return { now: pair(now), cand: pair(cand), file };
   });
+// --side (step 147): the ×4 hose crop centred where the two differ, plus a ×4 crop (64 × 64) of the
+// render shower's thick part (mixer box, head: thinPart's complement) as the side-effect place.
+const SIDE = process.argv.includes('--side');
 const NOW = pair(arg('now')),
   CAND = pair(arg('cand'));
 const files = arg('files')
@@ -90,9 +94,71 @@ for (const r of rows) {
     sharp(f).extract({ left: wx, top: wy, width: WIN[0], height: WIN[1] }).png().toBuffer();
   const zw = bx1 - bx0 + 1,
     zh = Math.min(by1 - by0 + 1, 220);
+  // The hose crop's top: the box's, or (--side) centred on the rows where the two pictures differ.
+  let zy = by0;
+  let side: { x: number; y: number } | undefined;
+  if (SIDE) {
+    const [a, b] = await Promise.all(
+      [nowFile, candFile].map((f) => sharp(f).ensureAlpha().raw().toBuffer({ resolveWithObject: true })),
+    );
+    const rowsDiff: number[] = [];
+    for (let y = by0; y <= by1; y++)
+      for (let x = bx0; x <= bx1; x++) {
+        const i = (y * W + x) * 4;
+        if (a.data[i] !== b.data[i] || a.data[i + 1] !== b.data[i + 1] || a.data[i + 2] !== b.data[i + 2])
+          rowsDiff.push(y);
+      }
+    if (rowsDiff.length) {
+      rowsDiff.sort((p, q) => p - q);
+      const mid = rowsDiff[rowsDiff.length >> 1];
+      zy = Math.max(by0, Math.min(by1 + 1 - zh, Math.round(mid - zh / 2)));
+    }
+    // The render's shower on the answer's grid (capture vs behind, nearest), its thick part's centre.
+    const { layout: lay } = JSON.parse(readFileSync(join(dir, 'layout.json'), 'utf8')) as {
+      layout: { scale: number; x: number; y: number };
+    };
+    const [cp, bh] = await Promise.all(
+      ['capture.png', 'behind.png'].map((n) =>
+        sharp(join(dir, n)).ensureAlpha().raw().toBuffer({ resolveWithObject: true }),
+      ),
+    );
+    const bw = bx1 - bx0 + 1,
+      bhh = by1 - by0 + 1;
+    const set = new Uint8Array(bw * bhh);
+    for (let y = by0; y <= by1; y++)
+      for (let x = bx0; x <= bx1; x++) {
+        const cx2 = Math.floor(((x - frame.dx + 0.5) / 2 - lay.x) / lay.scale),
+          cy2 = Math.floor(((y - frame.dy + 0.5) / 2 - lay.y) / lay.scale);
+        if (cx2 < 0 || cy2 < 0 || cx2 >= cp.info.width || cy2 >= cp.info.height) continue;
+        const c = (cy2 * cp.info.width + cx2) * 4;
+        if ([0, 1, 2].some((k) => Math.abs(cp.data[c + k] - bh.data[c + k]) > 6))
+          set[(y - by0) * bw + x - bx0] = 1;
+      }
+    const thin = thinPart(set, bw, bhh);
+    let sx = 0,
+      sy = 0,
+      n = 0;
+    for (let k = 0; k < set.length; k++)
+      if (set[k] && !thin[k]) {
+        sx += k % bw;
+        sy += (k / bw) | 0;
+        n++;
+      }
+    if (n) side = { x: bx0 + sx / n, y: by0 + sy / n };
+  }
+  const SW = 64;
+  const sideCrop = (f: string | Buffer) => {
+    const l = Math.round(Math.min(W - SW, Math.max(0, (side?.x ?? cx) - SW / 2))),
+      t = Math.round(Math.min(H - SW, Math.max(0, (side?.y ?? cy) - SW / 2)));
+    return sharp(f)
+      .extract({ left: l, top: t, width: SW, height: SW })
+      .resize({ width: SW * ZOOM, kernel: 'nearest' })
+      .png()
+      .toBuffer();
+  };
   const zoom = (f: string | Buffer) =>
     sharp(f)
-      .extract({ left: bx0, top: by0, width: zw, height: zh })
+      .extract({ left: bx0, top: zy, width: zw, height: zh })
       .resize({ width: zw * ZOOM, kernel: 'nearest' })
       .png()
       .toBuffer();
@@ -124,11 +190,12 @@ for (const r of rows) {
     zoom(candFile),
     win(input),
   ]);
+  const [ns, cs] = SIDE ? await Promise.all([sideCrop(nowFile), sideCrop(candFile)]) : [nz, cz];
   const candLeft = coin();
   const id = `${index}`;
   key[id] = `${r.file} (${r.now.tree.split('test-results')[1]}) 후보=${candLeft ? '왼쪽' : '오른쪽'}`;
   const tile = (img: Buffer, w: number, h: number, label: string) => ({ img, w, h, label });
-  const make = (left: [Buffer, Buffer], right: [Buffer, Buffer]): Row => ({
+  const make = (left: Buffer[], right: Buffer[]): Row => ({
     label: `${id}. ${scene}`,
     tiles: [
       tile(iw, WIN[0], WIN[1], '3D 입력'),
@@ -136,10 +203,16 @@ for (const r of rows) {
       tile(right[0], WIN[0], WIN[1], '오른쪽 1:1'),
       tile(left[1], zw * ZOOM, zh * ZOOM, '왼쪽 ×4'),
       tile(right[1], zw * ZOOM, zh * ZOOM, '오른쪽 ×4'),
+      ...(SIDE
+        ? [
+            tile(left[2], SW * ZOOM, SW * ZOOM, '왼쪽 수전·헤드 ×4'),
+            tile(right[2], SW * ZOOM, SW * ZOOM, '오른쪽 수전·헤드 ×4'),
+          ]
+        : []),
     ],
   });
-  const now: [Buffer, Buffer] = [nw, nz],
-    cand: [Buffer, Buffer] = [cw, cz];
+  const now = [nw, nz, ns],
+    cand = [cw, cz, cs];
   built.push({
     normal: candLeft ? make(cand, now) : make(now, cand),
     swapped: candLeft ? make(now, cand) : make(cand, now),
