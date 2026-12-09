@@ -1,7 +1,8 @@
 // Step 147 (docs/hose-3d-20261208.md 8절), no AI call: every saved answer refined by the app path with
 // tuning.hose 'off' | 'band' | 'mix' (refined-s147<mode>), then the byte check of 'off' against today's app
 // (refined-app of the hose trees, refined-s145app of the 113 answers of steps 143–145).
-//   node tests/hose-3d/refine-147.mjs [off|band|mix] [--only <tree part>]
+//   node tests/hose-3d/refine-147.mjs [off|band|mix] [--only <tree part>] [--tag s148]
+// --tag: the folder and summary prefix (step 148 reruns off and mix as refined-s148<mode>).
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, readdirSync, readFileSync, renameSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -11,6 +12,7 @@ import { ROOT } from '../side-tile-ai/paths.mjs';
 const modes =
   process.argv[2] && !process.argv[2].startsWith('--') ? [process.argv[2]] : ['off', 'band', 'mix'];
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
+const TAG = process.argv.includes('--tag') ? process.argv[process.argv.indexOf('--tag') + 1] : 's147';
 const HOSE = join(ROOT, 'test-results', 'hose-3d-20261208');
 export const TREES_147 = [
   [join(HOSE, 'app'), 'refined-app'],
@@ -32,7 +34,7 @@ for (const mode of modes)
         '--rev',
         basename(tree),
         '--suffix',
-        `s147${mode}`,
+        `${TAG}${mode}`,
         '--tuning',
         JSON.stringify({ hose: mode }),
       ],
@@ -46,7 +48,7 @@ for (const mode of modes)
         },
       },
     );
-    renameSync(summary, summary.replace(/\.json$/, `-s147${mode}.json`));
+    renameSync(summary, summary.replace(/\.json$/, `-${TAG}${mode}.json`));
     if (kept) renameSync(kept, summary);
     console.log(mode, tree.split('test-results')[1], `${Math.round((Date.now() - t0) / 1000)} s`);
   }
@@ -56,7 +58,7 @@ if (modes.includes('off')) {
     total = 0;
   const diff = [];
   for (const [tree, ref] of TREES_147) {
-    const dir = join(tree, 'refined-s147off');
+    const dir = join(tree, `refined-${TAG}off`);
     if (!existsSync(dir)) continue;
     for (const f of readdirSync(dir).filter((n) => n.endsWith('.png'))) {
       total++;

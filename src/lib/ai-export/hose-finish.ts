@@ -11,8 +11,9 @@
  * - `mix` (① + ②): after ①, on a standard-model shower only (not a photo product's), the thin parts of the
  *   render's shower (no 7 × 7 square fits, nor 3 px around where one does: no mixer box or head) still
  *   showing wall are grouped; a group whose longer side is at least `gap` px takes the render's pixels,
- *   their colour moved to the model's hose drawn nearby (a*, b* its median; L* the render's shading around
- *   the model's median L*). Shorter breaks stay.
+ *   their colour moved to the model's hose drawn nearby, off the design's lines (a*, b* its median; L* the
+ *   render's shading around the model's median L*; step 148: grout no longer counts as hose). Shorter
+ *   breaks stay.
  *
  * Only pixels inside a shower's box (grown `grow` px) change, so a picture with no shower is the same.
  */
@@ -147,6 +148,8 @@ export type HoseFinish = {
   /** ②: pixels that took the render's, and their groups. */
   joined: number;
   gaps: number;
+  /** Of the joined pixels, those left the render's colour (fewer than `min` samples of the model's hose). */
+  plain: number;
 };
 
 export function finishHoses(input: {
@@ -168,7 +171,13 @@ export function finishHoses(input: {
   const { width: w, height: h } = shown;
   const n = w * h;
   const out = new Uint8ClampedArray(shown.data);
-  const result: HoseFinish = { image: { width: w, height: h, data: out }, revived: 0, joined: 0, gaps: 0 };
+  const result: HoseFinish = {
+    image: { width: w, height: h, data: out },
+    revived: 0,
+    joined: 0,
+    gaps: 0,
+    plain: 0,
+  };
   const showers = fixtures.filter((f) => f.kind === 'shower');
   if (!showers.length) return result;
   const size = { width: w, height: h };
@@ -272,7 +281,7 @@ export function finishHoses(input: {
       if (Math.abs(Lshown[i] - ringShown(i)) < HOSE_FINISH.wall) gone[k] = 1;
     }
     const join = longGaps(gone, bw, bh);
-    // The model's hose shown within `band` px of the render's thin part: its colour.
+    // The model's hose shown within `band` px of the render's thin part, off the design's lines: its colour.
     const thinNear = new Uint8Array(bw * bh);
     const B = HOSE_FINISH.band;
     for (let k = 0; k < thin.length; k++) {
@@ -289,6 +298,9 @@ export function finishHoses(input: {
         ly = (k / bw) | 0;
       const i = (y0 + ly) * w + x0 + lx;
       if (!isDrawn(i) || Math.abs(Lshown[i] - ringShown(i)) <= HOSE_FINISH.drawn) continue;
+      // Not a design line (grout, vein) within 1 px, as ① (step 148: cream grout on olive pulled the
+      // joined colour to yellow).
+      if (near(x0 + lx, y0 + ly, 1, isLine)) continue;
       source.push({ x: x0 + lx, y: y0 + ly, lab: rgbToLab(out[i * 4], out[i * 4 + 1], out[i * 4 + 2]) });
     }
     const renderL: number[] = [];
@@ -344,7 +356,10 @@ export function finishHoses(input: {
         out[i * 4] = r;
         out[i * 4 + 1] = g;
         out[i * 4 + 2] = b;
-      } else for (let c = 0; c < 3; c++) out[i * 4 + c] = render[u * 4 + c];
+      } else {
+        for (let c = 0; c < 3; c++) out[i * 4 + c] = render[u * 4 + c];
+        result.plain++;
+      }
       result.joined++;
     }
     result.gaps += groups;

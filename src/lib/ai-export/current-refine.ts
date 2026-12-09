@@ -104,7 +104,7 @@ export type CurrentRefine = {
   /** Of those, the basins put back for the shape the model drew (S2). */
   reshaped?: number[];
   /** With `tuning.hose` on: the pixels that took the model's hose (①) and the render's (②, in groups). */
-  hoses?: { revived: number; joined: number; gaps: number };
+  hoses?: { revived: number; joined: number; gaps: number; plain: number };
 };
 
 /**
@@ -285,7 +285,7 @@ export function refineCurrentResult(input: RefineInput): CurrentRefine {
   return {
     ...refined,
     shown: hoses.image,
-    hoses: { revived: hoses.revived, joined: hoses.joined, gaps: hoses.gaps },
+    hoses: { revived: hoses.revived, joined: hoses.joined, gaps: hoses.gaps, plain: hoses.plain },
   };
 }
 

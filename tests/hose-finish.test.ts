@@ -160,4 +160,41 @@ describe('finishHoses', () => {
     });
     expect(photo.image.data).toEqual(band.image.data);
   });
+
+  it('does not take a design line beside the hose as the hose colour (step 148)', () => {
+    // A dark yellow grout line in the design right of the hose (capture x 120), in the model's picture
+    // and the refined one too; the model drew no hose.
+    const groutAt = (x: number) => x === 120;
+    const yellow = [200, 170, 60];
+    const tint = (p: Pixels, on: (x: number, y: number) => boolean) => {
+      const data = new Uint8ClampedArray(p.data);
+      for (let y = 0; y < p.height; y++)
+        for (let x = 0; x < p.width; x++) if (on(x, y)) data.set(yellow, (y * p.width + x) * 4);
+      return { ...p, data };
+    };
+    const inResult = (u: number, v: number) => groutAt(toCapture(u, v).x);
+    const groutBehind = tint(behind, (x) => groutAt(x));
+    const groutCapture = tint(capture, (x, y) => groutAt(x) && !inHose(x, y));
+    const groutShown = tint(shown, inResult);
+    const groutRaw = tint(empty, inResult);
+    const mix = finishHoses({
+      ...base,
+      shown: groutShown,
+      capture: groutCapture,
+      behind: groutBehind,
+      raw: groutRaw,
+      fixtures: [shower],
+      mode: 'mix',
+    });
+    expect(mix.joined).toBeGreaterThan(100);
+    // No sample left (the grout is a design line): every joined pixel keeps the render's grey.
+    expect(mix.plain).toBe(mix.joined);
+    // The hose's middle (capture x 118.5, between two grey render pixels): grey, not the grout's yellow.
+    const mid = Math.round(80 * layout.scale + layout.y) * 2;
+    const col = Math.round(118.5 * layout.scale + layout.x) * 2;
+    const [r, g, b] = mix.image.data.slice((mid * RW + col) * 4, (mid * RW + col) * 4 + 3);
+    expect(r).toBe(g);
+    expect(g).toBe(b);
+    expect(r).toBeLessThan(200);
+  });
 });
