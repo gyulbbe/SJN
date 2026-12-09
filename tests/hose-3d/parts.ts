@@ -10,6 +10,7 @@
  *   - the 3D view (editor-3d vs editor-3d-hidden): hose and shadow pixels together
  * Writes hose-mask.png (255 hose, 128 shadow) into each scene folder.
  *   npx tsx tests/hose-3d/parts.ts
+ *   HOSE_TREE=<tree> (step 150: the new local tree, test-results/hose-3d-20261209/app): parts.json beside it
  * Output: test-results/hose-3d-20261208/parts.json
  */
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -17,7 +18,8 @@ import { join } from 'node:path';
 import sharp from 'sharp';
 import { rgbToLab } from '../../src/lib/ai-export/color';
 
-const ROOT = 'test-results/hose-3d-20261208/app/scenes';
+const TREE = process.env.HOSE_TREE ?? 'test-results/hose-3d-20261208/app';
+const ROOT = `${TREE}/scenes`;
 const rgba = async (f: string) => sharp(f).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
 const lab = (d: Buffer, i: number) => rgbToLab(d[i * 4], d[i * 4 + 1], d[i * 4 + 2])[0];
 const median = (a: number[]) => (a.length ? [...a].sort((x, y) => x - y)[a.length >> 1] : NaN);
@@ -128,4 +130,4 @@ for (const scene of readdirSync(ROOT).sort()) {
   };
   console.log(scene, JSON.stringify(out[scene]));
 }
-writeFileSync('test-results/hose-3d-20261208/parts.json', JSON.stringify(out, null, 1));
+writeFileSync(`${TREE}/../parts.json`, JSON.stringify(out, null, 1));

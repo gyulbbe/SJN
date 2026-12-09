@@ -227,7 +227,7 @@ export async function hoseOnGrid(
 }
 
 if (import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/').split('/').pop()!)) {
-  const parts = JSON.parse(readFileSync('test-results/hose-3d-20261208/parts.json', 'utf8')) as Record<
+  const parts = JSON.parse(readFileSync(join(TREE, '..', 'parts.json'), 'utf8')) as Record<
     string,
     { hoseL?: number; wallBehindL?: number }
   >;

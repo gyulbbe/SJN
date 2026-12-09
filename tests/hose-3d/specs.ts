@@ -52,6 +52,9 @@ const WALLS = {
   beige: { wall: TILES.beige, floor: TILES.greyFloor, toilet: TOILETS.lc3100j },
   olive: { wall: TILES.olive, floor: TILES.greyFloor, toilet: TOILETS.lc3200 },
   black: { wall: TILES.black, floor: TILES.stoneFloor, toilet: TOILETS.lc2200 },
+  // Step 150: the two grey tiles of the saved catalogue on the walls (66517 grey glossy, FOR-GRIGIO stone).
+  grey: { wall: TILES.greyFloor, floor: TILES.stoneFloor, toilet: TOILETS.lc3100j },
+  stone: { wall: TILES.stoneFloor, floor: TILES.greyFloor, toilet: TOILETS.hsc606 },
 };
 type Draft = {
   variant: Variant | 'photo';
@@ -75,16 +78,47 @@ export const DRAFTS: Draft[] = [
   { variant: 'photo', wall: 'white', face: 'back', beside: 'toilet' },
   { variant: 'photo', wall: 'black', face: 'back', beside: 'toilet' },
 ];
+/**
+ * Step 150 (11절): scenes nobody has seen, for the blind sheet 8 of `mix-light`. Light walls: the four
+ * variants on white, beige and the two grey tiles, back and side walls, beside a toilet or the basin (16);
+ * the photo shower on light walls (3); olive and black (4, the byte check). SIDE_TILE_SPECS=hose2.
+ */
+export const DRAFTS_150: Draft[] = [
+  { variant: 'handheld-rail', wall: 'white', face: 'left', beside: 'basin' },
+  { variant: 'handheld-wall', wall: 'white', face: 'right', beside: 'toilet' },
+  { variant: 'hand-spray', wall: 'white', face: 'left', beside: 'toilet' },
+  { variant: 'overhead-set', wall: 'white', face: 'back', beside: 'basin' },
+  { variant: 'handheld-rail', wall: 'beige', face: 'back', beside: 'basin' },
+  { variant: 'handheld-wall', wall: 'beige', face: 'back', beside: 'toilet' },
+  { variant: 'hand-spray', wall: 'beige', face: 'right', beside: 'toilet' },
+  { variant: 'overhead-set', wall: 'beige', face: 'left', beside: 'toilet' },
+  { variant: 'handheld-rail', wall: 'grey', face: 'back', beside: 'toilet' },
+  { variant: 'handheld-wall', wall: 'grey', face: 'left', beside: 'basin' },
+  { variant: 'hand-spray', wall: 'grey', face: 'back', beside: 'toilet' },
+  { variant: 'overhead-set', wall: 'grey', face: 'right', beside: 'toilet' },
+  { variant: 'handheld-rail', wall: 'stone', face: 'right', beside: 'toilet' },
+  { variant: 'handheld-wall', wall: 'stone', face: 'back', beside: 'basin' },
+  { variant: 'hand-spray', wall: 'stone', face: 'left', beside: 'basin' },
+  { variant: 'overhead-set', wall: 'stone', face: 'back', beside: 'toilet' },
+  { variant: 'photo', wall: 'beige', face: 'back', beside: 'toilet' },
+  { variant: 'photo', wall: 'grey', face: 'back', beside: 'toilet' },
+  // Added after the first answers: the grey 66517 wall measured L* 49–55, under the threshold.
+  { variant: 'photo', wall: 'stone', face: 'back', beside: 'toilet' },
+  { variant: 'handheld-wall', wall: 'olive', face: 'back', beside: 'toilet' },
+  { variant: 'handheld-rail', wall: 'olive', face: 'left', beside: 'toilet' },
+  { variant: 'hand-spray', wall: 'black', face: 'right', beside: 'toilet' },
+  { variant: 'overhead-set', wall: 'black', face: 'back', beside: 'basin' },
+];
 export const sceneId = (d: Draft) =>
   `${d.variant === 'photo' ? 'photo' : SHORT[d.variant]}-${d.wall}-${d.face}-${d.beside}`;
 
-export function hoseSpecs(materialIds: readonly string[]): SceneSpec[] {
+export function hoseSpecs(materialIds: readonly string[], drafts: Draft[] = DRAFTS): SceneSpec[] {
   const one = (prefix: string) => {
     const found = materialIds.filter((id) => id.startsWith(prefix));
     if (found.length !== 1) throw new Error(`material ${prefix}: ${found.length} matches`);
     return found[0];
   };
-  return DRAFTS.map((d) => {
+  return drafts.map((d) => {
     const w = WALLS[d.wall];
     const u = d.face === 'back' ? 0.3 : 0.5;
     const standard: StandardSpec[] = [];
