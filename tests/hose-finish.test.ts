@@ -197,4 +197,46 @@ describe('finishHoses', () => {
     expect(g).toBe(b);
     expect(r).toBeLessThan(200);
   });
+
+  it('mix-light joins on a light wall (L* 55 or more around) and leaves a dark wall alone (step 150)', () => {
+    // The white wall (230, L* about 91): mix-light is mix.
+    const mix = finishHoses({ ...base, raw: empty, fixtures: [shower], mode: 'mix' });
+    const light = finishHoses({ ...base, raw: empty, fixtures: [shower], mode: 'mix-light' });
+    expect(light.image.data).toEqual(mix.image.data);
+    expect(light.walls).toHaveLength(1);
+    expect(light.walls[0].done).toBe(true);
+    expect(light.walls[0].wallL).toBeGreaterThan(85);
+    // A dark wall (60, L* about 25), the same hose drawn by the model: nothing changes, not even ①.
+    const dark = (p: Pixels) => {
+      const data = new Uint8ClampedArray(p.data);
+      for (let i = 0; i < data.length; i += 4)
+        if (data[i] === 230 || data[i] === 228) data.fill(60, i, i + 3);
+      return { ...p, data };
+    };
+    const darkShown = dark(shown);
+    const out = finishHoses({
+      ...base,
+      shown: darkShown,
+      capture: dark(capture),
+      behind: dark(behind),
+      raw: dark(drawn),
+      fixtures: [shower],
+      mode: 'mix-light',
+    });
+    expect(out.walls[0].done).toBe(false);
+    expect(out.walls[0].wallL).toBeLessThan(55);
+    expect(out.revived + out.joined).toBe(0);
+    expect(out.image.data).toEqual(darkShown.data);
+    // The same dark scene with mix does change it (so the threshold is what kept it).
+    const forced = finishHoses({
+      ...base,
+      shown: darkShown,
+      capture: dark(capture),
+      behind: dark(behind),
+      raw: dark(drawn),
+      fixtures: [shower],
+      mode: 'mix',
+    });
+    expect(forced.revived + forced.joined).toBeGreaterThan(0);
+  });
 });

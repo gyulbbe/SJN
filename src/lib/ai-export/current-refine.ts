@@ -104,7 +104,13 @@ export type CurrentRefine = {
   /** Of those, the basins put back for the shape the model drew (S2). */
   reshaped?: number[];
   /** With `tuning.hose` on: the pixels that took the model's hose (①) and the render's (②, in groups). */
-  hoses?: { revived: number; joined: number; gaps: number; plain: number };
+  hoses?: {
+    revived: number;
+    joined: number;
+    gaps: number;
+    plain: number;
+    walls: { wallL: number; done: boolean }[];
+  };
 };
 
 /**
@@ -217,7 +223,8 @@ export type RefineTuning = {
   /**
    * Shower hoses after every other step (hose-finish.ts, docs/hose-3d-20261208.md 8절, step 147): absent
    * or 'off' the app as it is; 'band' keeps the model's hose drawn beside the render's; 'mix' also joins
-   * the longer breaks of a standard-model shower with the render's, recoloured. A test switch.
+   * the longer breaks of a standard-model shower with the render's, recoloured; 'mix-light' (step 150) is
+   * 'mix' only on a shower whose design wall around has L* 55 or more. A test switch.
    */
   hose?: HoseMode;
   carried?:
@@ -285,7 +292,13 @@ export function refineCurrentResult(input: RefineInput): CurrentRefine {
   return {
     ...refined,
     shown: hoses.image,
-    hoses: { revived: hoses.revived, joined: hoses.joined, gaps: hoses.gaps, plain: hoses.plain },
+    hoses: {
+      revived: hoses.revived,
+      joined: hoses.joined,
+      gaps: hoses.gaps,
+      plain: hoses.plain,
+      walls: hoses.walls,
+    },
   };
 }
 

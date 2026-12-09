@@ -15,6 +15,11 @@
  *   render's shading around the model's median L*; step 148: grout no longer counts as hose). Shorter
  *   breaks stay.
  *
+ * - `mix-light` (step 150): `mix` on a shower whose design wall around (outside its grown box by
+ *   `ringFrom`–`ringTo` px, wall pixels off fixtures and the design's lines, behind) has a median L* of
+ *   `lightWall` or more; a shower on a darker wall is left alone (olive and black walls, where the
+ *   dense or bright grout made both band and mix lose in the blind sheets 6–7).
+ *
  * Only pixels inside a shower's box (grown `grow` px) change, so a picture with no shower is the same.
  */
 import {
@@ -30,7 +35,7 @@ import {
 import type { FluxInputLayout } from './contract';
 import type { FluxFixture } from './scene-contract';
 
-export type HoseMode = 'off' | 'band' | 'mix';
+export type HoseMode = 'off' | 'band' | 'mix' | 'mix-light';
 
 /** Written before the results (docs/hose-3d-20261208.md 8.1). */
 export const HOSE_FINISH = {
@@ -55,6 +60,14 @@ export const HOSE_FINISH = {
   min: 8,
   /** A shower this deep or less (mm), or one with a facing, is a photo product's. */
   photoDepthMm: 20,
+  /**
+   * `mix-light` (step 150, 11.1, set by the supervisor before the results): a shower whose wall around is
+   * at least this L* (the design's wall, median) gets `mix`; a darker one is left as the refine left it.
+   */
+  lightWall: 55,
+  /** The wall around a shower: px outside its grown box, from `ringFrom` to `ringTo`. */
+  ringFrom: 3,
+  ringTo: 10,
 } as const;
 
 /** A photo product's shower (a flat picture): the grounding gives it a facing, or it is a few mm deep. */
@@ -150,6 +163,8 @@ export type HoseFinish = {
   gaps: number;
   /** Of the joined pixels, those left the render's colour (fewer than `min` samples of the model's hose). */
   plain: number;
+  /** Per shower (`mix-light` only): its design wall's median L* around, and whether it was finished. */
+  walls: { wallL: number; done: boolean }[];
 };
 
 export function finishHoses(input: {
@@ -165,7 +180,7 @@ export function finishHoses(input: {
   fixtures: readonly FluxFixture[];
   /** The model's shift: result pixel (x, y) shows render pixel (x − dx, y − dy). */
   frame: { dx: number; dy: number };
-  mode: 'band' | 'mix';
+  mode: 'band' | 'mix' | 'mix-light';
 }): HoseFinish {
   const { raw, shown, fixtures, frame, mode } = input;
   const { width: w, height: h } = shown;
@@ -177,11 +192,14 @@ export function finishHoses(input: {
     joined: 0,
     gaps: 0,
     plain: 0,
+    walls: [],
   };
   const showers = fixtures.filter((f) => f.kind === 'shower');
   if (!showers.length) return result;
   const size = { width: w, height: h };
-  const fixtureMask = shiftMask(projectMask(input.mask, input.layout, size), frame.dx, frame.dy).data;
+  const projected = shiftMask(projectMask(input.mask, input.layout, size), frame.dx, frame.dy);
+  const fixtureMask = projected.data;
+  const isWall = (i: number) => input.mask.regions[fixtureMask[i] - 1]?.kind === 'wall';
   const render = projectCapture(input.capture, input.layout, size).data;
   const design = projectCapture(input.behind, input.layout, size).data;
   // Render pixel under result pixel i (the shift), or -1.
@@ -243,6 +261,24 @@ export function finishHoses(input: {
       y0 = Math.max(0, Math.floor(shower.box[1] * h + frame.dy) - G),
       x1 = Math.min(w - 1, Math.ceil(shower.box[2] * w + frame.dx) + G),
       y1 = Math.min(h - 1, Math.ceil(shower.box[3] * h + frame.dy) + G);
+    if (mode === 'mix-light') {
+      // The design's wall around the grown box (ringFrom–ringTo px out): its median L*.
+      const values: number[] = [];
+      const R0 = HOSE_FINISH.ringFrom,
+        R1 = HOSE_FINISH.ringTo;
+      for (let y = Math.max(0, y0 - R1); y <= Math.min(h - 1, y1 + R1); y++)
+        for (let x = Math.max(0, x0 - R1); x <= Math.min(w - 1, x1 + R1); x++) {
+          const beyond = Math.max(x0 - x, x - x1, y0 - y, y - y1);
+          if (beyond < R0) continue;
+          const i = y * w + x;
+          if (Number.isNaN(Ldesign[i]) || !isWall(i) || isLine(i)) continue;
+          values.push(Ldesign[i]);
+        }
+      const wallL = values.length ? median(values) : NaN;
+      const done = wallL >= HOSE_FINISH.lightWall;
+      result.walls.push({ wallL: Math.round(wallL * 10) / 10, done });
+      if (!done) continue;
+    }
     // ①: decided on the refined picture, then written.
     const revived: number[] = [];
     for (let y = y0; y <= y1; y++)
@@ -257,7 +293,7 @@ export function finishHoses(input: {
       Lshown[i] = Lraw[i];
     }
     result.revived += revived.length;
-    if (mode !== 'mix' || isPhotoShower(shower)) continue;
+    if (mode === 'band' || isPhotoShower(shower)) continue;
     // ②: the render's shower in the box (its own grid), its thin part, what still shows wall there.
     const bw = x1 - x0 + 1,
       bh = y1 - y0 + 1;
