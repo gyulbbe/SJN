@@ -221,10 +221,13 @@ export type RefineTuning = {
    */
   pasteSpeck?: false;
   /**
-   * Shower hoses after every other step (hose-finish.ts, docs/hose-3d-20261208.md 8절, step 147): absent
-   * or 'off' the app as it is; 'band' keeps the model's hose drawn beside the render's; 'mix' also joins
-   * the longer breaks of a standard-model shower with the render's, recoloured; 'mix-light' (step 150) is
-   * 'mix' only on a shower whose design wall around has L* 55 or more. A test switch.
+   * Shower hoses after every other step (hose-finish.ts, docs/hose-3d-20261208.md 8–12절, steps 146–151).
+   * Absent: 'mix-light', the app since step 151: on a shower whose design wall around has L* 55 or more,
+   * the model's hose drawn beside the render's is kept and, on a standard model, the longer breaks are
+   * joined with the render's, recoloured to the model's hose (new local light-wall scenes: lost
+   * 0.704 → 0.48, hose kept along its path 0.655 → 0.987; blind sheet 8 16/0/0); a darker wall (olive,
+   * black, grey 66517) is left as before, where its grout made both lose (sheets 6–7). 'off': the app
+   * before (8cc9c07); 'band' and 'mix' (every wall) stay for tests.
    */
   hose?: HoseMode;
   carried?:
@@ -275,7 +278,7 @@ export const EMPTY_CUT_BASIN = { ratio: 1.05 } as const;
 
 export function refineCurrentResult(input: RefineInput): CurrentRefine {
   const refined = refineResult(input);
-  const mode = input.tuning?.hose ?? 'off';
+  const mode = input.tuning?.hose ?? 'mix-light';
   if (mode === 'off' || !refined.shown || !input.behind || !refined.review.framing.aligned) return refined;
   const { dx, dy } = refined.review.framing;
   const hoses = finishHoses({

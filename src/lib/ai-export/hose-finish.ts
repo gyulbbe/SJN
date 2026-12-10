@@ -1,6 +1,6 @@
 /**
- * Shower hoses after the refine (docs/hose-3d-20261208.md 6–8절, steps 146–147; a test switch, off in the
- * app). The model draws a thin fitting (a shower rail, its hose) a pixel or three beside the render's; the
+ * Shower hoses after the refine (docs/hose-3d-20261208.md 6–12절, steps 146–151; the app runs `mix-light`
+ * since step 151, refine tuning.hose). The model draws a thin fitting (a shower rail, its hose) a pixel or three beside the render's; the
  * outline step turns the render's pixels the model drew as wall back to wall, and what it drew beside them
  * no cut-out holds, so the joints step paints wall over it too: the hose breaks up or goes (Cloudflare,
  * 9 standard scenes: 0.575 of what the model drew went back to wall; the photo shower 0.57–0.62).

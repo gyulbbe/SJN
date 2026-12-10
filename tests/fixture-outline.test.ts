@@ -279,14 +279,47 @@ describe('the finishing steps of today\x27s method', () => {
     expect(app.shown!.data).toEqual(before.shown!.data);
   }, 20000);
 
-  it("leaves the picture as the app's with the hose switch off, and a scene with no shower with band or mix (step 147)", () => {
+  it('changes nothing in a scene with no shower, by default (mix-light, step 151) or with any hose switch (step 147)', () => {
     const input = { ...base, behind: { image: behindImage, mask: behind } };
     const app = refineCurrentResult(input);
-    for (const hose of ['off', 'band', 'mix'] as const) {
+    expect(app.hoses?.walls).toEqual([]);
+    for (const hose of ['off', 'band', 'mix', 'mix-light'] as const) {
       const set = refineCurrentResult({ ...input, tuning: { hose } });
       expect(set.shown!.data).toEqual(app.shown!.data);
     }
     expect(refineCurrentResult({ ...input, tuning: { hose: 'off' } }).hoses).toBeUndefined();
+  }, 30000);
+
+  it("measures a shower's wall by default and with hose 'off' is the app before step 151 (no hose step)", () => {
+    // A shower on the light wall (230) left of the basin.
+    const shower = {
+      ...basin,
+      kind: 'shower' as const,
+      forms: ['handheld-rail'],
+      finish: 'metal' as const,
+      box: [0.06, 0.08, 0.14, 0.4] as [number, number, number, number],
+    };
+    const input = { ...base, fixtures: [basin, shower], behind: { image: behindImage, mask: behind } };
+    const app = refineCurrentResult(input);
+    const off = refineCurrentResult({ ...input, tuning: { hose: 'off' } });
+    expect(app.hoses?.walls).toHaveLength(1);
+    expect(app.hoses!.walls[0].wallL).toBeGreaterThanOrEqual(55);
+    expect(app.hoses!.walls[0].done).toBe(true);
+    expect(off.hoses).toBeUndefined();
+    // Off is everything the refine did before the hose step: the default differs only inside the
+    // shower's box grown 8 px.
+    const { width: w, height: h } = off.shown!;
+    const { dx, dy } = off.review.framing;
+    const [x0, y0, x1, y1] = shower.box;
+    for (let i = 0; i < w * h; i++) {
+      if ([0, 1, 2].every((c) => app.shown!.data[i * 4 + c] === off.shown!.data[i * 4 + c])) continue;
+      const x = i % w,
+        y = (i / w) | 0;
+      expect(x).toBeGreaterThanOrEqual(Math.floor(x0 * w + dx) - 8);
+      expect(x).toBeLessThanOrEqual(Math.ceil(x1 * w + dx) + 8);
+      expect(y).toBeGreaterThanOrEqual(Math.floor(y0 * h + dy) - 8);
+      expect(y).toBeLessThanOrEqual(Math.ceil(y1 * h + dy) + 8);
+    }
   }, 30000);
 
   it('keeps the outline and the result of before with specks false (step 145)', () => {

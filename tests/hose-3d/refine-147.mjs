@@ -1,7 +1,7 @@
 // Step 147 (docs/hose-3d-20261208.md 8절), no AI call: every saved answer refined by the app path with
 // tuning.hose 'off' | 'band' | 'mix' (refined-s147<mode>), then the byte check of 'off' against today's app
 // (refined-app of the hose trees, refined-s145app of the 113 answers of steps 143–145).
-//   node tests/hose-3d/refine-147.mjs [off|band|mix] [--only <tree part>] [--tag s148]
+//   node tests/hose-3d/refine-147.mjs [off|band|mix|mix-light|default] [--only <tree part>] [--tag s148]
 // --tag: the folder and summary prefix (step 148 reruns off and mix as refined-s148<mode>).
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, readdirSync, readFileSync, renameSync } from 'node:fs';
@@ -35,8 +35,8 @@ for (const mode of modes)
         basename(tree),
         '--suffix',
         `${TAG}${mode}`,
-        '--tuning',
-        JSON.stringify({ hose: mode }),
+        // 'default' (step 151): no tuning, the app as it is.
+        ...(mode === 'default' ? [] : ['--tuning', JSON.stringify({ hose: mode })]),
       ],
       {
         stdio: ['ignore', 'ignore', 'inherit'],
