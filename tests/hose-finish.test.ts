@@ -240,4 +240,48 @@ describe('finishHoses', () => {
     });
     expect(forced.revived + forced.joined).toBeGreaterThan(0);
   }, 20000);
+  it('dark-d3 / dark-d3s / grey-45 (step 152): a light wall is mix-light; under L* 55 they work, mix-light does not', () => {
+    const tone = (p: Pixels, v: number) => {
+      const data = new Uint8ClampedArray(p.data);
+      for (let i = 0; i < data.length; i += 4) if (data[i] === 230 || data[i] === 228) data.fill(v, i, i + 3);
+      return { ...p, data };
+    };
+    // Light wall: every new switch is mix-light, byte for byte.
+    const light = finishHoses({ ...base, raw: empty, fixtures: [shower], mode: 'mix-light' });
+    for (const mode of ['dark-d3', 'dark-d3s', 'grey-45'] as const)
+      expect(finishHoses({ ...base, raw: empty, fixtures: [shower], mode }).image.data).toEqual(
+        light.image.data,
+      );
+    // A dark wall (60), the model's hose drawn on the render's and the refine showing wall: dark-d3 joins
+    // with the render's own pixels (no ①), the render hose's grey (120) moved by the wall difference (0 here).
+    const dark = { ...base, shown: tone(shown, 60), capture: tone(capture, 60), behind: tone(behind, 60) };
+    const d3 = finishHoses({ ...dark, raw: tone(drawn, 60), fixtures: [shower], mode: 'dark-d3' });
+    expect(d3.walls[0]).toMatchObject({ done: true });
+    expect(d3.walls[0].wallL).toBeLessThan(55);
+    expect(d3.revived).toBe(0);
+    expect(d3.joined).toBeGreaterThan(0);
+    const mid = (Math.round(RH / 2) * RW + Math.round((118.5 * layout.scale + layout.x) * 2)) * 4;
+    expect(Math.abs(d3.image.data[mid] - 120)).toBeLessThanOrEqual(2);
+    expect(finishHoses({ ...dark, raw: tone(drawn, 60), fixtures: [shower], mode: 'mix-light' }).joined).toBe(
+      0,
+    );
+    // The model drew its hose 8 px over (beside the render hose, about 6 px wide once projected): dark-d3
+    // still joins, dark-d3s leaves that break.
+    const aside = paint(RW, RH, (u, v) => {
+      const { x, y } = toCapture(u - 8, v);
+      return inHose(x, y) ? 110 : 60;
+    });
+    expect(finishHoses({ ...dark, raw: aside, fixtures: [shower], mode: 'dark-d3' }).joined).toBeGreaterThan(
+      0,
+    );
+    expect(finishHoses({ ...dark, raw: aside, fixtures: [shower], mode: 'dark-d3s' }).joined).toBe(0);
+    // A grey wall (120, L* about 50): grey-45 is mix, mix-light leaves it.
+    const grey = { ...base, shown: tone(shown, 120), capture: tone(capture, 120), behind: tone(behind, 120) };
+    const g45 = finishHoses({ ...grey, raw: tone(drawn, 120), fixtures: [shower], mode: 'grey-45' });
+    const gMix = finishHoses({ ...grey, raw: tone(drawn, 120), fixtures: [shower], mode: 'mix' });
+    expect(g45.image.data).toEqual(gMix.image.data);
+    expect(
+      finishHoses({ ...grey, raw: tone(drawn, 120), fixtures: [shower], mode: 'mix-light' }).walls[0].done,
+    ).toBe(false);
+  }, 20000);
 });

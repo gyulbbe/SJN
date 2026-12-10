@@ -20,6 +20,15 @@
  *   `lightWall` or more; a shower on a darker wall is left alone (olive and black walls, where the
  *   dense or bright grout made both band and mix lose in the blind sheets 6–7).
  *
+ * - step 152 trials (13.1, tests only): `mix-light` on a light wall, and under `lightWall`:
+ *   - `dark-d3`: on a standard model no ①; the thin part's pixels showing wall or within 1 px of a design line
+ *     (grout the refine put back across the path) are the breaks, joined (`gap` px or longer) with the
+ *     render's pixels, L* moved by the refined wall around minus the render's; on a photo shower ① only on
+ *     the render's shower pixels and only where the model's L* is at most the render hose's + `darkPhotoL`.
+ *   - `dark-d3s`: `dark-d3`, but a break with the model's own hose beside it (`asideFrom`–`asideTo` px,
+ *     drawn, off the design's lines and the render's shower) of at least `aside` × its pixels is not joined.
+ *   - `grey-45`: `mix-light` with the light wall at `greyWall`.
+ *
  * Only pixels inside a shower's box (grown `grow` px) change, so a picture with no shower is the same.
  */
 import {
@@ -35,7 +44,7 @@ import {
 import type { FluxInputLayout } from './contract';
 import type { FluxFixture } from './scene-contract';
 
-export type HoseMode = 'off' | 'band' | 'mix' | 'mix-light';
+export type HoseMode = 'off' | 'band' | 'mix' | 'mix-light' | 'dark-d3' | 'dark-d3s' | 'grey-45';
 
 /** Written before the results (docs/hose-3d-20261208.md 8.1). */
 export const HOSE_FINISH = {
@@ -68,6 +77,14 @@ export const HOSE_FINISH = {
   /** The wall around a shower: px outside its grown box, from `ringFrom` to `ringTo`. */
   ringFrom: 3,
   ringTo: 10,
+  /** step 152 (13.1): dark-wall photo shower, the model's L* kept up to the render hose's plus this. */
+  darkPhotoL: 10,
+  /** dark-d3s: the model's hose this far beside a break (px), at least `aside` × the break's pixels. */
+  asideFrom: 3,
+  asideTo: 8,
+  aside: 0.5,
+  /** grey-45: the light wall. */
+  greyWall: 45,
 } as const;
 
 /** A photo product's shower (a flat picture): the grounding gives it a facing, or it is a few mm deep. */
@@ -180,7 +197,7 @@ export function finishHoses(input: {
   fixtures: readonly FluxFixture[];
   /** The model's shift: result pixel (x, y) shows render pixel (x − dx, y − dy). */
   frame: { dx: number; dy: number };
-  mode: 'band' | 'mix' | 'mix-light';
+  mode: Exclude<HoseMode, 'off'>;
 }): HoseFinish {
   const { raw, shown, fixtures, frame, mode } = input;
   const { width: w, height: h } = shown;
@@ -219,6 +236,8 @@ export function finishHoses(input: {
     const u = under(i);
     Ldesign[i] = u < 0 ? NaN : lightness(design, u);
   }
+  const lightModes = mode === 'mix-light' || mode === 'dark-d3' || mode === 'dark-d3s' || mode === 'grey-45';
+  const darkMode = mode === 'dark-d3' || mode === 'dark-d3s';
   // The median L* 7–15 px around (sampled every 3 px), per picture, computed once per pixel.
   const ringOf = (L: Float32Array) => {
     const cache = new Float32Array(n).fill(NaN);
@@ -255,13 +274,146 @@ export function finishHoses(input: {
   const isLine = (i: number) => Math.abs(Ldesign[i] - ringDesign(i)) > HOSE_FINISH.line;
   const isDrawn = (i: number) => Math.abs(Lraw[i] - ringRaw(i)) > HOSE_FINISH.drawn;
   const showsWall = (i: number) => Math.abs(Lshown[i] - ringShown(i)) < HOSE_FINISH.wall;
+  // The render's shower in a box (its own grid): where capture and behind differ, its thin part, and the
+  // render's L* there (median).
+  const renderShower = (x0: number, y0: number, x1: number, y1: number) => {
+    const bw = x1 - x0 + 1,
+      bh = y1 - y0 + 1;
+    const local = new Uint8Array(bw * bh);
+    for (let y = y0; y <= y1; y++)
+      for (let x = x0; x <= x1; x++) {
+        const u = under(y * w + x);
+        if (u < 0) continue;
+        let differs = false;
+        for (let c = 0; c < 3; c++)
+          if (Math.abs(render[u * 4 + c] - design[u * 4 + c]) > HOSE_FINISH.differ) differs = true;
+        if (differs) local[(y - y0) * bw + (x - x0)] = 1;
+      }
+    const thin = thinPart(local, bw, bh);
+    const renderL: number[] = [];
+    for (let k = 0; k < thin.length; k++) {
+      if (!thin[k]) continue;
+      const u = under((y0 + ((k / bw) | 0)) * w + x0 + (k % bw));
+      if (u >= 0) renderL.push(lightness(render, u));
+    }
+    return { bw, bh, local, thin, renderMid: median(renderL) };
+  };
+  // step 152 (13.1): a shower on a wall under `lightWall` in dark-d3 / dark-d3s.
+  let ringRender: ((i: number) => number) | undefined;
+  const darkShower = (shower: FluxFixture, x0: number, y0: number, x1: number, y1: number) => {
+    const { bw, bh, local, thin, renderMid } = renderShower(x0, y0, x1, y1);
+    if (isPhotoShower(shower)) {
+      const revived: number[] = [];
+      for (let k = 0; k < local.length; k++) {
+        if (!local[k]) continue;
+        const x = x0 + (k % bw),
+          y = y0 + ((k / bw) | 0);
+        const i = y * w + x;
+        if (!showsWall(i) || !isDrawn(i) || near(x, y, 1, isLine)) continue;
+        if (!(Lraw[i] <= renderMid + HOSE_FINISH.darkPhotoL)) continue;
+        revived.push(i);
+      }
+      for (const i of revived) {
+        for (let c = 0; c < 3; c++) out[i * 4 + c] = raw.data[i * 4 + c];
+        Lshown[i] = Lraw[i];
+      }
+      result.revived += revived.length;
+      return;
+    }
+    if (!ringRender) {
+      const Lrender = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        const u = under(i);
+        Lrender[i] = u < 0 ? NaN : lightness(render, u);
+      }
+      ringRender = ringOf(Lrender);
+    }
+    const gone = new Uint8Array(bw * bh);
+    for (let k = 0; k < thin.length; k++) {
+      if (!thin[k]) continue;
+      const x = x0 + (k % bw),
+        y = y0 + ((k / bw) | 0);
+      const i = y * w + x;
+      if (Math.abs(Lshown[i] - ringShown(i)) < HOSE_FINISH.wall || near(x, y, 1, isLine)) gone[k] = 1;
+    }
+    const join = longGaps(gone, bw, bh);
+    // The render's shower grown 2 px (in the box), for the model's hose beside a break.
+    const onShower = (lx: number, ly: number) => {
+      for (let ty = Math.max(0, ly - 2); ty <= Math.min(bh - 1, ly + 2); ty++)
+        for (let tx = Math.max(0, lx - 2); tx <= Math.min(bw - 1, lx + 2); tx++)
+          if (local[ty * bw + tx]) return true;
+      return false;
+    };
+    const seen = new Uint8Array(bw * bh);
+    for (let s0 = 0; s0 < join.length; s0++) {
+      if (!join[s0] || seen[s0]) continue;
+      const group = [s0];
+      seen[s0] = 1;
+      for (let g = 0; g < group.length; g++) {
+        const p = group[g];
+        const px = p % bw,
+          py = (p / bw) | 0;
+        for (let dy = -1; dy <= 1; dy++)
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = px + dx,
+              ny = py + dy;
+            if (nx < 0 || ny < 0 || nx >= bw || ny >= bh) continue;
+            const q = ny * bw + nx;
+            if (join[q] && !seen[q]) {
+              seen[q] = 1;
+              group.push(q);
+            }
+          }
+      }
+      if (mode === 'dark-d3s') {
+        // The model's own hose 3–8 px beside the break (Chebyshev distance to the group).
+        const dist = new Map<number, number>();
+        const A1 = HOSE_FINISH.asideTo;
+        for (const p of group) {
+          const px = p % bw,
+            py = (p / bw) | 0;
+          for (let ty = Math.max(0, py - A1); ty <= Math.min(bh - 1, py + A1); ty++)
+            for (let tx = Math.max(0, px - A1); tx <= Math.min(bw - 1, px + A1); tx++) {
+              const d = Math.max(Math.abs(tx - px), Math.abs(ty - py));
+              const q = ty * bw + tx;
+              const was = dist.get(q);
+              if (was === undefined || d < was) dist.set(q, d);
+            }
+        }
+        let aside = 0;
+        for (const [q, d] of dist) {
+          if (d < HOSE_FINISH.asideFrom) continue;
+          const lx = q % bw,
+            ly = (q / bw) | 0;
+          const i = (y0 + ly) * w + x0 + lx;
+          if (isDrawn(i) && !near(x0 + lx, y0 + ly, 1, isLine) && !onShower(lx, ly)) aside++;
+        }
+        if (aside >= HOSE_FINISH.aside * group.length) continue;
+      }
+      result.gaps++;
+      for (const p of group) {
+        const i = (y0 + ((p / bw) | 0)) * w + x0 + (p % bw);
+        const u = under(i);
+        if (u < 0) continue;
+        const [Lr, a, b] = rgbToLab(render[u * 4], render[u * 4 + 1], render[u * 4 + 2]);
+        const shift = ringShown(i) - ringRender(i);
+        const [r, g, bl] = labToRgb(Math.max(0, Math.min(100, Lr + (Number.isNaN(shift) ? 0 : shift))), a, b);
+        out[i * 4] = r;
+        out[i * 4 + 1] = g;
+        out[i * 4 + 2] = bl;
+        result.joined++;
+        result.plain++;
+      }
+    }
+  };
   const G = HOSE_FINISH.grow;
   for (const shower of showers) {
     const x0 = Math.max(0, Math.floor(shower.box[0] * w + frame.dx) - G),
       y0 = Math.max(0, Math.floor(shower.box[1] * h + frame.dy) - G),
       x1 = Math.min(w - 1, Math.ceil(shower.box[2] * w + frame.dx) + G),
       y1 = Math.min(h - 1, Math.ceil(shower.box[3] * h + frame.dy) + G);
-    if (mode === 'mix-light') {
+    let dark = false;
+    if (lightModes) {
       // The design's wall around the grown box (ringFrom–ringTo px out): its median L*.
       const values: number[] = [];
       const R0 = HOSE_FINISH.ringFrom,
@@ -275,9 +427,14 @@ export function finishHoses(input: {
           values.push(Ldesign[i]);
         }
       const wallL = values.length ? median(values) : NaN;
-      const done = wallL >= HOSE_FINISH.lightWall;
-      result.walls.push({ wallL: Math.round(wallL * 10) / 10, done });
-      if (!done) continue;
+      const done = wallL >= (mode === 'grey-45' ? HOSE_FINISH.greyWall : HOSE_FINISH.lightWall);
+      dark = !done && darkMode;
+      result.walls.push({ wallL: Math.round(wallL * 10) / 10, done: done || dark });
+      if (!done && !dark) continue;
+    }
+    if (dark) {
+      darkShower(shower, x0, y0, x1, y1);
+      continue;
     }
     // ①: decided on the refined picture, then written.
     const revived: number[] = [];

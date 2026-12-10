@@ -109,6 +109,35 @@ export const DRAFTS_150: Draft[] = [
   { variant: 'hand-spray', wall: 'black', face: 'right', beside: 'toilet' },
   { variant: 'overhead-set', wall: 'black', face: 'back', beside: 'basin' },
 ];
+/**
+ * Step 152 (13절): dark-wall scenes nobody has seen, for the blind sheet 9. Olive and black (6 each) and the
+ * grey 66517 (4), the four variants on back and side walls beside a toilet or the basin; the photo shower
+ * on the three dark walls (3); two light walls (the byte check). No other registered tile under L* 55 is
+ * in this checkout's catalogue cache. SIDE_TILE_SPECS=hose3.
+ */
+export const DRAFTS_152: Draft[] = [
+  { variant: 'handheld-rail', wall: 'olive', face: 'back', beside: 'basin' },
+  { variant: 'handheld-wall', wall: 'olive', face: 'right', beside: 'toilet' },
+  { variant: 'hand-spray', wall: 'olive', face: 'left', beside: 'basin' },
+  { variant: 'overhead-set', wall: 'olive', face: 'right', beside: 'toilet' },
+  { variant: 'handheld-rail', wall: 'olive', face: 'right', beside: 'toilet' },
+  { variant: 'handheld-wall', wall: 'olive', face: 'left', beside: 'basin' },
+  { variant: 'handheld-rail', wall: 'black', face: 'left', beside: 'toilet' },
+  { variant: 'handheld-wall', wall: 'black', face: 'right', beside: 'toilet' },
+  { variant: 'hand-spray', wall: 'black', face: 'back', beside: 'basin' },
+  { variant: 'overhead-set', wall: 'black', face: 'left', beside: 'toilet' },
+  { variant: 'handheld-rail', wall: 'black', face: 'right', beside: 'basin' },
+  { variant: 'handheld-wall', wall: 'black', face: 'back', beside: 'toilet' },
+  { variant: 'handheld-rail', wall: 'grey', face: 'left', beside: 'basin' },
+  { variant: 'handheld-wall', wall: 'grey', face: 'right', beside: 'toilet' },
+  { variant: 'hand-spray', wall: 'grey', face: 'left', beside: 'toilet' },
+  { variant: 'overhead-set', wall: 'grey', face: 'back', beside: 'basin' },
+  { variant: 'photo', wall: 'olive', face: 'back', beside: 'toilet' },
+  { variant: 'photo', wall: 'black', face: 'back', beside: 'basin' },
+  { variant: 'photo', wall: 'grey', face: 'back', beside: 'basin' },
+  { variant: 'handheld-rail', wall: 'white', face: 'right', beside: 'toilet' },
+  { variant: 'hand-spray', wall: 'beige', face: 'left', beside: 'basin' },
+];
 export const sceneId = (d: Draft) =>
   `${d.variant === 'photo' ? 'photo' : SHORT[d.variant]}-${d.wall}-${d.face}-${d.beside}`;
 

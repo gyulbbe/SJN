@@ -6,7 +6,7 @@
 import type { SceneSpec } from '../export-photoreal/scene-builder';
 import { TILES, TOILETS } from './needed.mjs';
 import { basinPhotoSpecs } from '../basin-photo/specs';
-import { DRAFTS_150, hoseSpecs } from '../hose-3d/specs';
+import { DRAFTS_150, DRAFTS_152, hoseSpecs } from '../hose-3d/specs';
 
 const ROOM = { widthMm: 2400, depthMm: 2400, heightMm: 2400 };
 const toilet = (prefix: string) => ({ id: 'photo-toilet', prefix, face: 'floor' as const, u: 0.72, v: 0.2 });
@@ -232,20 +232,22 @@ export function charcoalSpecs(materialIds: readonly string[]): SceneSpec[] {
     },
   ];
 }
-/** The scene set the trial tools draw: SIDE_TILE_SPECS=hose (step 146, tests/hose-3d/specs.ts), hose2 (step 150), big (item 6), photo (item 9), held (item 10), basin (item 7, tests/basin-photo/specs.ts), else the side-tile scenes. */
+/** The scene set the trial tools draw: SIDE_TILE_SPECS=hose (step 146, tests/hose-3d/specs.ts), hose2 (step 150), hose3 (step 152), big (item 6), photo (item 9), held (item 10), basin (item 7, tests/basin-photo/specs.ts), else the side-tile scenes. */
 export const sceneSpecs = (materialIds: readonly string[]) =>
   process.env.SIDE_TILE_SPECS === 'hose'
     ? hoseSpecs(materialIds)
     : process.env.SIDE_TILE_SPECS === 'hose2'
       ? hoseSpecs(materialIds, DRAFTS_150)
-      : process.env.SIDE_TILE_SPECS === 'charcoal'
-        ? charcoalSpecs(materialIds)
-        : process.env.SIDE_TILE_SPECS === 'big'
-          ? bigFixtureSpecs(materialIds)
-          : process.env.SIDE_TILE_SPECS === 'photo'
-            ? photoColourSpecs(materialIds)
-            : process.env.SIDE_TILE_SPECS === 'held'
-              ? heldOutSpecs(materialIds)
-              : process.env.SIDE_TILE_SPECS === 'basin'
-                ? basinPhotoSpecs(materialIds)
-                : trialSpecs(materialIds);
+      : process.env.SIDE_TILE_SPECS === 'hose3'
+        ? hoseSpecs(materialIds, DRAFTS_152)
+        : process.env.SIDE_TILE_SPECS === 'charcoal'
+          ? charcoalSpecs(materialIds)
+          : process.env.SIDE_TILE_SPECS === 'big'
+            ? bigFixtureSpecs(materialIds)
+            : process.env.SIDE_TILE_SPECS === 'photo'
+              ? photoColourSpecs(materialIds)
+              : process.env.SIDE_TILE_SPECS === 'held'
+                ? heldOutSpecs(materialIds)
+                : process.env.SIDE_TILE_SPECS === 'basin'
+                  ? basinPhotoSpecs(materialIds)
+                  : trialSpecs(materialIds);
