@@ -73,6 +73,7 @@ describe('the breaks of a thin fitting', () => {
   });
 });
 
+// 20 s for a whole finish (1–3 s alone, 5.4 s once under a full parallel run, step 151).
 describe('finishHoses', () => {
   // A 240 × 160 capture: a white wall (230) and a 2 px grey hose (120) at x 118–119, y 30–130.
   const CW = 240,
@@ -134,7 +135,7 @@ describe('finishHoses', () => {
     const out = finishHoses({ ...base, raw: drawn, fixtures: [], mode: 'mix' });
     expect(out.image.data).toEqual(shown.data);
     expect(out.revived + out.joined).toBe(0);
-  });
+  }, 20000);
 
   it('band keeps the hose the model drew where the refine turned it to wall', () => {
     const out = finishHoses({ ...base, raw: drawn, fixtures: [shower], mode: 'band' });
@@ -159,7 +160,7 @@ describe('finishHoses', () => {
       mode: 'mix',
     });
     expect(photo.image.data).toEqual(band.image.data);
-  });
+  }, 20000);
 
   it('does not take a design line beside the hose as the hose colour (step 148)', () => {
     // A dark yellow grout line in the design right of the hose (capture x 120), in the model's picture
@@ -196,7 +197,7 @@ describe('finishHoses', () => {
     expect(r).toBe(g);
     expect(g).toBe(b);
     expect(r).toBeLessThan(200);
-  });
+  }, 20000);
 
   it('mix-light joins on a light wall (L* 55 or more around) and leaves a dark wall alone (step 150)', () => {
     // The white wall (230, L* about 91): mix-light is mix.
@@ -238,5 +239,5 @@ describe('finishHoses', () => {
       mode: 'mix',
     });
     expect(forced.revived + forced.joined).toBeGreaterThan(0);
-  });
+  }, 20000);
 });

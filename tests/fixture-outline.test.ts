@@ -295,7 +295,7 @@ describe('the finishing steps of today\x27s method', () => {
     const shower = {
       ...basin,
       kind: 'shower' as const,
-      forms: ['handheld-rail'],
+      forms: ['handheld-rail' as const],
       finish: 'metal' as const,
       box: [0.06, 0.08, 0.14, 0.4] as [number, number, number, number],
     };
