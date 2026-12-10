@@ -29,7 +29,10 @@ const walls = (tree, sum) => {
 const count = (label, pairs) => {
   let same = 0;
   const diff = [];
-  for (const [a, b] of pairs) eq(a, b) ? same++ : diff.push(a);
+  for (const [a, b] of pairs) {
+    if (eq(a, b)) same++;
+    else diff.push(a);
+  }
   console.log(label, `${same}/${pairs.length}`, diff.length ? diff.slice(0, 5) : '');
 };
 const all = (trees, ref, cand) =>
