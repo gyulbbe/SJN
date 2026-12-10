@@ -221,13 +221,20 @@ export type RefineTuning = {
    */
   pasteSpeck?: false;
   /**
-   * Shower hoses after every other step (hose-finish.ts, docs/hose-3d-20261208.md 8–12절, steps 146–151).
-   * Absent: 'mix-light', the app since step 151: on a shower whose design wall around has L* 55 or more,
-   * the model's hose drawn beside the render's is kept and, on a standard model, the longer breaks are
-   * joined with the render's, recoloured to the model's hose (new local light-wall scenes: lost
-   * 0.704 → 0.48, hose kept along its path 0.655 → 0.987; blind sheet 8 16/0/0); a darker wall (olive,
-   * black, grey 66517) is left as before, where its grout made both lose (sheets 6–7). 'off': the app
-   * before (8cc9c07); 'band' and 'mix' (every wall) stay for tests.
+   * Shower hoses after every other step (hose-finish.ts, docs/hose-3d-20261208.md 8–14절, steps 146–154).
+   * Absent: 'dark-d3s', the app since step 154.
+   * - On a shower whose design wall around has L* 55 or more it is 'mix-light' (step 151): the model's hose
+   *   drawn beside the render's is kept and, on a standard model, the longer breaks are joined with the
+   *   render's, recoloured to the model's hose (new local light-wall scenes: lost 0.704 → 0.48, hose kept
+   *   along its path 0.655 → 0.987; blind sheet 8 16/0/0).
+   * - Under 55 (olive, black, grey 66517) a standard model's breaks, grout across the path included, are
+   *   joined with the render's own pixels (L* moved by the wall difference), unless the model drew its own
+   *   hose beside the break; nothing of the model's is revived there (13.0: its bright rims made two lines).
+   *   A photo shower only revives the model's pixels on the render's not brighter than its hose + 10.
+   *   Tuning set 27: hose kept 0.884 → 0.997, white spots off the render shower 3 → 2; new dark scenes 19:
+   *   0.883 → 0.996; blind sheet 9 10/0/6.
+   * 'mix-light': the app of 07efd15 (dark walls left as the refine left them); 'off': the app before
+   * 8cc9c07; 'band', 'mix', 'dark-d3' and 'grey-45' (dropped, 13.2) stay for tests.
    */
   hose?: HoseMode;
   carried?:
@@ -278,7 +285,7 @@ export const EMPTY_CUT_BASIN = { ratio: 1.05 } as const;
 
 export function refineCurrentResult(input: RefineInput): CurrentRefine {
   const refined = refineResult(input);
-  const mode = input.tuning?.hose ?? 'mix-light';
+  const mode = input.tuning?.hose ?? 'dark-d3s';
   if (mode === 'off' || !refined.shown || !input.behind || !refined.review.framing.aligned) return refined;
   const { dx, dy } = refined.review.framing;
   const hoses = finishHoses({

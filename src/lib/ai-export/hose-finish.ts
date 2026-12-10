@@ -1,6 +1,6 @@
 /**
- * Shower hoses after the refine (docs/hose-3d-20261208.md 6–12절, steps 146–151; the app runs `mix-light`
- * since step 151, refine tuning.hose). The model draws a thin fitting (a shower rail, its hose) a pixel or three beside the render's; the
+ * Shower hoses after the refine (docs/hose-3d-20261208.md 6–14절, steps 146–154; the app runs `dark-d3s`
+ * since step 154 and `mix-light` from 151 to 153, refine tuning.hose). The model draws a thin fitting (a shower rail, its hose) a pixel or three beside the render's; the
  * outline step turns the render's pixels the model drew as wall back to wall, and what it drew beside them
  * no cut-out holds, so the joints step paints wall over it too: the hose breaks up or goes (Cloudflare,
  * 9 standard scenes: 0.575 of what the model drew went back to wall; the photo shower 0.57–0.62).
@@ -20,14 +20,14 @@
  *   `lightWall` or more; a shower on a darker wall is left alone (olive and black walls, where the
  *   dense or bright grout made both band and mix lose in the blind sheets 6–7).
  *
- * - step 152 trials (13.1, tests only): `mix-light` on a light wall, and under `lightWall`:
- *   - `dark-d3`: on a standard model no ①; the thin part's pixels showing wall or within 1 px of a design line
+ * - step 152 (13.1): `mix-light` on a light wall, and under `lightWall`:
+ *   - `dark-d3` (dropped, 13.2: a second hose beside the model's): on a standard model no ①; the thin part's pixels showing wall or within 1 px of a design line
  *     (grout the refine put back across the path) are the breaks, joined (`gap` px or longer) with the
  *     render's pixels, L* moved by the refined wall around minus the render's; on a photo shower ① only on
  *     the render's shower pixels and only where the model's L* is at most the render hose's + `darkPhotoL`.
- *   - `dark-d3s`: `dark-d3`, but a break with the model's own hose beside it (`asideFrom`–`asideTo` px,
+ *   - `dark-d3s` (the app since step 154, blind sheet 9 10/0/6): `dark-d3`, but a break with the model's own hose beside it (`asideFrom`–`asideTo` px,
  *     drawn, off the design's lines and the render's shower) of at least `aside` × its pixels is not joined.
- *   - `grey-45`: `mix-light` with the light wall at `greyWall`.
+ *   - `grey-45` (dropped, 13.2: white blotches on the rail): `mix-light` with the light wall at `greyWall`.
  *
  * Only pixels inside a shower's box (grown `grow` px) change, so a picture with no shower is the same.
  */

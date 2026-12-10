@@ -279,18 +279,18 @@ describe('the finishing steps of today\x27s method', () => {
     expect(app.shown!.data).toEqual(before.shown!.data);
   }, 20000);
 
-  it('changes nothing in a scene with no shower, by default (mix-light, step 151) or with any hose switch (step 147)', () => {
+  it('changes nothing in a scene with no shower, by default (dark-d3s, step 154) or with any hose switch (step 147)', () => {
     const input = { ...base, behind: { image: behindImage, mask: behind } };
     const app = refineCurrentResult(input);
     expect(app.hoses?.walls).toEqual([]);
-    for (const hose of ['off', 'band', 'mix', 'mix-light'] as const) {
+    for (const hose of ['off', 'band', 'mix', 'mix-light', 'dark-d3', 'grey-45'] as const) {
       const set = refineCurrentResult({ ...input, tuning: { hose } });
       expect(set.shown!.data).toEqual(app.shown!.data);
     }
     expect(refineCurrentResult({ ...input, tuning: { hose: 'off' } }).hoses).toBeUndefined();
   }, 30000);
 
-  it("measures a shower's wall by default and with hose 'off' is the app before step 151 (no hose step)", () => {
+  it("measures a shower's wall by default, is 'mix-light' on a light wall (step 154), and with hose 'off' is the app before step 151", () => {
     // A shower on the light wall (230) left of the basin.
     const shower = {
       ...basin,
@@ -302,6 +302,10 @@ describe('the finishing steps of today\x27s method', () => {
     const input = { ...base, fixtures: [basin, shower], behind: { image: behindImage, mask: behind } };
     const app = refineCurrentResult(input);
     const off = refineCurrentResult({ ...input, tuning: { hose: 'off' } });
+    // On a light wall the default (dark-d3s, step 154) is 'mix-light', the app of 07efd15.
+    const mixLight = refineCurrentResult({ ...input, tuning: { hose: 'mix-light' } });
+    expect(app.shown!.data).toEqual(mixLight.shown!.data);
+    expect(app.hoses).toEqual(mixLight.hoses);
     expect(app.hoses?.walls).toHaveLength(1);
     expect(app.hoses!.walls[0].wallL).toBeGreaterThanOrEqual(55);
     expect(app.hoses!.walls[0].done).toBe(true);
