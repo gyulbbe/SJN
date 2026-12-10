@@ -2,6 +2,16 @@
 
 검증일: 2026-09-06. 작업 환경: Windows, Node.js 22.13.1, npm 10.9.2. 외부 서버 연결·배포 없이 `127.0.0.1:3000`의 로컬 모드를 검증했습니다. 사용자가 입력한 실제 Supabase 자격 증명은 없습니다.
 
+## 2026-12-10 — 다듬기: 밝은 벽 샤워 호스 살리기·잇기 (mix-light, 지시 146–151)
+
+- 무엇: `ai-export/hose-finish.ts` `finishHoses`를 `current-refine.ts`가 기본(`tuning.hose` 없음 = `'mix-light'`)으로 마지막에 돈다. 샤워 둘레 설계 벽 L* 55 이상일 때만, AI가 그린 호스를 되살리고 표준 모형의 5px 넘는 끊김을 색 맞춘 렌더 호스로 잇는다. AI에 보내는 그림·문장·호출 수·저장 형식·API·SQL·화면은 그대로다. `'off'`면 예전.
+- 확인:
+  - 감독 가린 판정(지시 150 시트 8, 새 로컬 밝은 벽 16줄): 나음 16·나쁨 0·같음 0
+  - 저장 답 155장(`tests/hose-3d/refine-147.mjs default|off --tag s151`): 기본 = 시험 mix-light 155/155 바이트, `'off'` = 예전 155/155 바이트. 새 로컬 나무 34장 기본 = mix-light 34/34
+  - 다듬기 시간: 밝은 벽 샤워 장면 2.31 → 2.91 s, 샤워 없는 장면 그대로(2.52 / 2.52 s)
+  - 단위 `hose-finish` 8·`fixture-outline` 25(기본 mix-light, `'off'` 예전), 전체 vitest, typecheck, lint, e2e(4123)
+- 결과: [3D 호스](hose-3d-20261208.md) 8–12절.
+
 ## 2026-12-08 — 다듬기: 밸브 자리 1px 점 지우기 (6-a, 지시 143–145)
 
 - 무엇: `ai-export/fixture-outline.ts` `SPECK_DARK`(15)·`liftSpecks`를 `current-refine.ts`가 기본으로 돈다. 색 되돌리기 뒤 벽 면 위에 홀로 남은 제품 1px의 둘레 8px가 모두 그 면(3–6px 밖 가운데값)보다 L\* 15 이상 어두우면 그 1px를 벽으로 돌리고 줄눈·색 단계를 한 번 더 한다(그런 점이 있을 때만). AI에 보내는 그림·문장·호출 수·저장 형식·API·SQL·화면은 그대로다. `specks: false`면 예전.
