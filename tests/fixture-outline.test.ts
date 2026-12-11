@@ -283,7 +283,19 @@ describe('the finishing steps of today\x27s method', () => {
     const input = { ...base, behind: { image: behindImage, mask: behind } };
     const app = refineCurrentResult(input);
     expect(app.hoses?.walls).toEqual([]);
-    for (const hose of ['off', 'band', 'mix', 'mix-light', 'dark-d3', 'grey-45'] as const) {
+    for (const hose of [
+      'off',
+      'band',
+      'mix',
+      'mix-light',
+      'dark-d3',
+      'grey-45',
+      'rest',
+      'rest-f1',
+      'rest-f2',
+      'rest-f3',
+      'rest-f4',
+    ] as const) {
       const set = refineCurrentResult({ ...input, tuning: { hose } });
       expect(set.shown!.data).toEqual(app.shown!.data);
     }

@@ -169,3 +169,33 @@ export function hoseSpecs(materialIds: readonly string[], drafts: Draft[] = DRAF
     };
   });
 }
+/**
+ * Step 155 (15절): scenes nobody has seen, for the blind sheet 10 (the leftover flaws). Overhead sets and
+ * hand sprays on light walls (white, beige, stone: 6) and dark walls (olive, black, grey 66517: 6); rails and
+ * wall holders on two light and two dark walls; the photo shower on three light and three dark walls. Back
+ * and side walls, beside a toilet or the basin. SIDE_TILE_SPECS=hose4, seed 155155.
+ */
+export const DRAFTS_155: Draft[] = [
+  { variant: 'overhead-set', wall: 'white', face: 'right', beside: 'toilet' },
+  { variant: 'overhead-set', wall: 'beige', face: 'back', beside: 'basin' },
+  { variant: 'overhead-set', wall: 'stone', face: 'left', beside: 'toilet' },
+  { variant: 'hand-spray', wall: 'white', face: 'back', beside: 'basin' },
+  { variant: 'hand-spray', wall: 'beige', face: 'left', beside: 'toilet' },
+  { variant: 'hand-spray', wall: 'stone', face: 'right', beside: 'toilet' },
+  { variant: 'overhead-set', wall: 'olive', face: 'back', beside: 'toilet' },
+  { variant: 'overhead-set', wall: 'black', face: 'right', beside: 'basin' },
+  { variant: 'overhead-set', wall: 'grey', face: 'left', beside: 'toilet' },
+  { variant: 'hand-spray', wall: 'olive', face: 'right', beside: 'toilet' },
+  { variant: 'hand-spray', wall: 'black', face: 'left', beside: 'toilet' },
+  { variant: 'hand-spray', wall: 'grey', face: 'back', beside: 'basin' },
+  { variant: 'handheld-rail', wall: 'beige', face: 'left', beside: 'toilet' },
+  { variant: 'handheld-wall', wall: 'white', face: 'back', beside: 'basin' },
+  { variant: 'handheld-rail', wall: 'black', face: 'back', beside: 'toilet' },
+  { variant: 'handheld-wall', wall: 'olive', face: 'right', beside: 'basin' },
+  { variant: 'photo', wall: 'white', face: 'back', beside: 'toilet' },
+  { variant: 'photo', wall: 'beige', face: 'back', beside: 'basin' },
+  { variant: 'photo', wall: 'stone', face: 'back', beside: 'basin' },
+  { variant: 'photo', wall: 'olive', face: 'back', beside: 'basin' },
+  { variant: 'photo', wall: 'black', face: 'back', beside: 'toilet' },
+  { variant: 'photo', wall: 'grey', face: 'back', beside: 'toilet' },
+];

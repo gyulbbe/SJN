@@ -131,10 +131,12 @@ describe('finishHoses', () => {
     return n;
   };
 
-  it('changes nothing without a shower', () => {
-    const out = finishHoses({ ...base, raw: drawn, fixtures: [], mode: 'mix' });
-    expect(out.image.data).toEqual(shown.data);
-    expect(out.revived + out.joined).toBe(0);
+  it('changes nothing without a shower, in every mode', () => {
+    for (const mode of ['mix', 'dark-d3s', 'rest', 'rest-f1', 'rest-f2', 'rest-f3', 'rest-f4'] as const) {
+      const out = finishHoses({ ...base, raw: drawn, fixtures: [], mode });
+      expect(out.image.data).toEqual(shown.data);
+      expect(out.revived + out.joined).toBe(0);
+    }
   }, 20000);
 
   it('band keeps the hose the model drew where the refine turned it to wall', () => {
@@ -284,4 +286,95 @@ describe('finishHoses', () => {
       finishHoses({ ...grey, raw: tone(drawn, 120), fixtures: [shower], mode: 'mix-light' }).walls[0].done,
     ).toBe(false);
   }, 20000);
+
+  describe('step 155 (15.1): F1–F4 on top of dark-d3s', () => {
+    const tone = (p: Pixels, v: number) => {
+      const data = new Uint8ClampedArray(p.data);
+      for (let i = 0; i < data.length; i += 4) if (data[i] === 230 || data[i] === 228) data.fill(v, i, i + 3);
+      return { ...p, data };
+    };
+    // The model's hose drawn `by` px right of the render's, on a wall of `wall`.
+    const shifted = (by: number, wall = 228) =>
+      paint(RW, RH, (u, v) => {
+        const { x, y } = toCapture(u - by, v);
+        return inHose(x, y) ? 110 : wall;
+      });
+    const mid = Math.round(RH / 2);
+    // The render hose's columns on the middle row.
+    const cols: number[] = [];
+    for (let u = 0; u < RW; u++) if (inHose(toCapture(u, mid).x, toCapture(u, mid).y)) cols.push(u);
+    const right = Math.max(...cols);
+    const at = (p: Pixels, u: number) => p.data[(mid * RW + u) * 4];
+    const photo = { ...shower, facing: 'front' as const };
+
+    it('F1 on a light wall: ① pixels beside a join go back; with the hose on the render path nothing changes', () => {
+      const raw = shifted(4);
+      const app = finishHoses({ ...base, raw, fixtures: [shower], mode: 'dark-d3s' });
+      const f1 = finishHoses({ ...base, raw, fixtures: [shower], mode: 'rest-f1' });
+      expect(app.joined).toBeGreaterThan(0);
+      expect(at(app.image, right + 2)).toBe(110);
+      expect(at(f1.image, right + 2)).toBe(228);
+      expect(f1.revived).toBeLessThan(app.revived);
+      expect(f1.joined).toBe(app.joined);
+      const onPath = { ...base, raw: drawn, fixtures: [shower] };
+      expect(finishHoses({ ...onPath, mode: 'rest-f1' }).image.data).toEqual(
+        finishHoses({ ...onPath, mode: 'dark-d3s' }).image.data,
+      );
+    }, 20000);
+
+    it('F1 on a dark wall: the model hose 9–12 px beside a break running its way leaves it; 3–8 px is dark-d3s', () => {
+      const dark = { ...base, shown: tone(shown, 60), capture: tone(capture, 60), behind: tone(behind, 60) };
+      const far = shifted(12, 60);
+      expect(finishHoses({ ...dark, raw: far, fixtures: [shower], mode: 'dark-d3s' }).joined).toBeGreaterThan(
+        0,
+      );
+      expect(finishHoses({ ...dark, raw: far, fixtures: [shower], mode: 'rest-f1' }).joined).toBe(0);
+      // No model hose at all: F1 joins as dark-d3s does.
+      const none = { ...dark, raw: tone(empty, 60), fixtures: [shower] };
+      expect(finishHoses({ ...none, mode: 'rest-f1' }).image.data).toEqual(
+        finishHoses({ ...none, mode: 'dark-d3s' }).image.data,
+      );
+    }, 20000);
+
+    it('F2: a break whose box already shows the model hose is not joined; with none drawn it is', () => {
+      const raw = shifted(2);
+      expect(finishHoses({ ...base, raw, fixtures: [shower], mode: 'dark-d3s' }).joined).toBeGreaterThan(0);
+      expect(finishHoses({ ...base, raw, fixtures: [shower], mode: 'rest-f2' }).joined).toBe(0);
+      const none = { ...base, raw: empty, fixtures: [shower] };
+      expect(finishHoses({ ...none, mode: 'rest-f2' }).image.data).toEqual(
+        finishHoses({ ...none, mode: 'dark-d3s' }).image.data,
+      );
+    }, 20000);
+
+    it('F3: a light-wall photo shower revives only on the render; the model hose on the render is the same', () => {
+      const raw = shifted(4);
+      const app = finishHoses({ ...base, raw, fixtures: [photo], mode: 'dark-d3s' });
+      const f3 = finishHoses({ ...base, raw, fixtures: [photo], mode: 'rest-f3' });
+      expect(at(app.image, right + 2)).toBe(110);
+      expect(at(f3.image, right + 2)).toBe(228);
+      expect(f3.revived).toBeGreaterThan(0);
+      expect(f3.revived).toBeLessThan(app.revived);
+      const onPath = { ...base, raw: drawn, fixtures: [photo] };
+      expect(finishHoses({ ...onPath, mode: 'rest-f3' }).image.data).toEqual(
+        finishHoses({ ...onPath, mode: 'dark-d3s' }).image.data,
+      );
+      // rest = F1 + F3.
+      expect(finishHoses({ ...base, raw, fixtures: [photo], mode: 'rest' }).image.data).toEqual(
+        f3.image.data,
+      );
+    }, 20000);
+
+    it('F4: a dark-wall photo shower with its hose gone is joined; a light-wall one is the same', () => {
+      const dark = { ...base, shown: tone(shown, 60), capture: tone(capture, 60), behind: tone(behind, 60) };
+      const gone = { ...dark, raw: tone(empty, 60), fixtures: [photo] };
+      expect(finishHoses({ ...gone, mode: 'dark-d3s' }).joined).toBe(0);
+      expect(finishHoses({ ...gone, mode: 'rest-f4' }).joined).toBeGreaterThan(0);
+      // A light-wall photo shower: F4 does nothing (with the model hose kept on a dark wall it would still
+      // join the render's 1 px soft edge beside the model's narrower hose).
+      const light = { ...base, raw: empty, fixtures: [photo] };
+      expect(finishHoses({ ...light, mode: 'rest-f4' }).image.data).toEqual(
+        finishHoses({ ...light, mode: 'dark-d3s' }).image.data,
+      );
+    }, 20000);
+  });
 });

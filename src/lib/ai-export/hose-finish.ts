@@ -29,7 +29,8 @@
  *     drawn, off the design's lines and the render's shower) of at least `aside` × its pixels is not joined.
  *   - `grey-45` (dropped, 13.2: white blotches on the rail): `mix-light` with the light wall at `greyWall`.
  *
- * - step 155 (15.1, trial): `rest` is `dark-d3s` with the four fixes below; `rest-f1` … `rest-f4` turn on one.
+ * - step 155 (15.1, trial): `rest-f1` … `rest-f4` are `dark-d3s` with one fix below; `rest` has those that
+ *   passed the tuning set (15.2: F1 and F3; F2 left one more white spot, F4 erased only 0.05 less).
  *   - F1 (two lines): on a light wall, ①'s pixels off the render's shower lying beside a joined pixel
  *     (`besideFrom`–`besideTo` px, the offset at least `besideAngle` off the join's way, running the same way
  *     within `sameWay`) go back to the picture before ①; on a dark wall the model's hose `asideTo`+1–`besideTo`
@@ -298,7 +299,9 @@ export function finishHoses(input: {
   }
   // step 155: `rest` and `rest-fN` are `dark-d3s` with some of F1–F4.
   const rest = mode === 'rest' || mode.startsWith('rest-');
-  const fix = (f: 'f1' | 'f2' | 'f3' | 'f4') => mode === 'rest' || mode === `rest-${f}`;
+  // `rest`: the fixes that passed the tuning set (15.2: F1 and F3).
+  const fix = (f: 'f1' | 'f2' | 'f3' | 'f4') =>
+    (mode === 'rest' && (f === 'f1' || f === 'f3')) || mode === `rest-${f}`;
   const base = rest ? 'dark-d3s' : mode;
   const lightModes = base === 'mix-light' || base === 'dark-d3' || base === 'dark-d3s' || base === 'grey-45';
   const darkMode = base === 'dark-d3' || base === 'dark-d3s';
