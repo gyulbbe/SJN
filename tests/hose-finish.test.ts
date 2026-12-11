@@ -391,6 +391,21 @@ describe('finishHoses', () => {
       );
     }, 20000);
 
+    it("keeps the old apps (step 157): 'dark-d3s' and 'mix-light' leave the light wall's second line", () => {
+      // The app since step 157 is 'rest-light'; 'dark-d3s' (064965c) and 'mix-light' (07efd15) stay as they were.
+      const light = { ...base, raw: shifted(4), fixtures: [shower] };
+      const d3s = finishHoses({ ...light, mode: 'dark-d3s' });
+      const mixLight = finishHoses({ ...light, mode: 'mix-light' });
+      expect(d3s.image.data).toEqual(mixLight.image.data);
+      expect(at(d3s.image, right + 2)).toBe(110);
+      expect(at(finishHoses({ ...light, mode: 'rest-light' }).image, right + 2)).toBe(228);
+      // On a dark wall 'dark-d3s' still joins and 'mix-light' still leaves it.
+      const dark = { ...base, shown: tone(shown, 60), capture: tone(capture, 60), behind: tone(behind, 60) };
+      const none = { ...dark, raw: tone(empty, 60), fixtures: [shower] };
+      expect(finishHoses({ ...none, mode: 'dark-d3s' }).joined).toBeGreaterThan(0);
+      expect(finishHoses({ ...none, mode: 'mix-light' }).walls[0].done).toBe(false);
+    }, 20000);
+
     it('F4: a dark-wall photo shower with its hose gone is joined; a light-wall one is the same', () => {
       const dark = { ...base, shown: tone(shown, 60), capture: tone(capture, 60), behind: tone(behind, 60) };
       const gone = { ...dark, raw: tone(empty, 60), fixtures: [photo] };

@@ -25,12 +25,13 @@
  *     (grout the refine put back across the path) are the breaks, joined (`gap` px or longer) with the
  *     render's pixels, L* moved by the refined wall around minus the render's; on a photo shower ① only on
  *     the render's shower pixels and only where the model's L* is at most the render hose's + `darkPhotoL`.
- *   - `dark-d3s` (the app since step 154, blind sheet 9 10/0/6): `dark-d3`, but a break with the model's own hose beside it (`asideFrom`–`asideTo` px,
+ *   - `dark-d3s` (the app of steps 154–156, blind sheet 9 10/0/6): `dark-d3`, but a break with the model's own hose beside it (`asideFrom`–`asideTo` px,
  *     drawn, off the design's lines and the render's shower) of at least `aside` × its pixels is not joined.
  *   - `grey-45` (dropped, 13.2: white blotches on the rail): `mix-light` with the light wall at `greyWall`.
  *
- * - step 155 (15.1, trial): `rest-f1` … `rest-f4` are `dark-d3s` with one fix below; `rest` has those that
- *   passed the tuning set (15.2: F1 and F3; F2 left one more white spot, F4 erased only 0.05 less).
+ * - step 155 (15.1, trial; dropped 15.6, blind sheet 10 8/5/3): `rest-f1` … `rest-f4` are `dark-d3s` with
+ *   one fix below; `rest` has those that passed the tuning set (15.2: F1 and F3; F2 left one more white spot,
+ *   F4 erased only 0.05 less).
  *   - F1 (two lines): on a light wall, ①'s pixels off the render's shower lying beside a joined pixel
  *     (`besideFrom`–`besideTo` px, the offset at least `besideAngle` off the join's way, running the same way
  *     within `sameWay`) go back to the picture before ①; on a dark wall the model's hose `asideTo`+1–`besideTo`
@@ -39,8 +40,10 @@
  *     lines and the break) of at least `crossK` × its pixels is not joined (light and dark walls).
  *   - F3 (photo mixer rims): on a light wall a photo shower's ① keeps only the render's shower pixels.
  *   - F4 (dark-wall photo shower): after its ①, its thin part's breaks are joined as a standard model's (D3s).
- * - step 156 (16절, trial): `rest-light` is `dark-d3s` with F1's light-wall part only, on standard showers
- *   (blind sheet 10: F1 on light walls 6/1/1; on dark walls 1/2/2 and F3 1/2/0 were dropped).
+ * - step 156–157 (16–17절): `rest-light`, the app since step 157, is `dark-d3s` with F1's light-wall part
+ *   only, on standard showers (blind sheet 10: F1 on light walls 6/1/1; on dark walls 1/2/2 and F3 1/2/0 were
+ *   dropped). Two lines on light walls: tuning set 7185 → 1873 px, new scenes 156156 8577 → 3167; white spots
+ *   off the render 56 → 33 and 71 → 49; hose kept unchanged; blind sheet 11 13/1/2.
  *
  * Only pixels inside a shower's box (grown `grow` px) change, so a picture with no shower is the same.
  */

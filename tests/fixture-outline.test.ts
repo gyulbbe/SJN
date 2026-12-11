@@ -279,7 +279,7 @@ describe('the finishing steps of today\x27s method', () => {
     expect(app.shown!.data).toEqual(before.shown!.data);
   }, 20000);
 
-  it('changes nothing in a scene with no shower, by default (dark-d3s, step 154) or with any hose switch (step 147)', () => {
+  it('changes nothing in a scene with no shower, by default (rest-light, step 157) or with any hose switch (step 147)', () => {
     const input = { ...base, behind: { image: behindImage, mask: behind } };
     const app = refineCurrentResult(input);
     expect(app.hoses?.walls).toEqual([]);
@@ -289,6 +289,7 @@ describe('the finishing steps of today\x27s method', () => {
       'mix',
       'mix-light',
       'dark-d3',
+      'dark-d3s',
       'grey-45',
       'rest',
       'rest-f1',
@@ -303,7 +304,7 @@ describe('the finishing steps of today\x27s method', () => {
     expect(refineCurrentResult({ ...input, tuning: { hose: 'off' } }).hoses).toBeUndefined();
   }, 30000);
 
-  it("measures a shower's wall by default, is 'mix-light' on a light wall (step 154), and with hose 'off' is the app before step 151", () => {
+  it("measures a shower's wall by default (rest-light, step 157), and with hose 'off' is the app before step 151", () => {
     // A shower on the light wall (230) left of the basin.
     const shower = {
       ...basin,
@@ -315,10 +316,14 @@ describe('the finishing steps of today\x27s method', () => {
     const input = { ...base, fixtures: [basin, shower], behind: { image: behindImage, mask: behind } };
     const app = refineCurrentResult(input);
     const off = refineCurrentResult({ ...input, tuning: { hose: 'off' } });
-    // On a light wall the default (dark-d3s, step 154) is 'mix-light', the app of 07efd15.
+    // The default is 'rest-light' (step 157). On a light wall 'dark-d3s' (064965c) is 'mix-light' (07efd15).
+    const restLight = refineCurrentResult({ ...input, tuning: { hose: 'rest-light' } });
+    expect(app.shown!.data).toEqual(restLight.shown!.data);
+    expect(app.hoses).toEqual(restLight.hoses);
     const mixLight = refineCurrentResult({ ...input, tuning: { hose: 'mix-light' } });
-    expect(app.shown!.data).toEqual(mixLight.shown!.data);
-    expect(app.hoses).toEqual(mixLight.hoses);
+    const darkD3s = refineCurrentResult({ ...input, tuning: { hose: 'dark-d3s' } });
+    expect(darkD3s.shown!.data).toEqual(mixLight.shown!.data);
+    expect(darkD3s.hoses).toEqual(mixLight.hoses);
     expect(app.hoses?.walls).toHaveLength(1);
     expect(app.hoses!.walls[0].wallL).toBeGreaterThanOrEqual(55);
     expect(app.hoses!.walls[0].done).toBe(true);
