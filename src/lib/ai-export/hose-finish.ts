@@ -29,6 +29,16 @@
  *     drawn, off the design's lines and the render's shower) of at least `aside` × its pixels is not joined.
  *   - `grey-45` (dropped, 13.2: white blotches on the rail): `mix-light` with the light wall at `greyWall`.
  *
+ * - step 155 (15.1, trial): `rest` is `dark-d3s` with the four fixes below; `rest-f1` … `rest-f4` turn on one.
+ *   - F1 (two lines): on a light wall, ①'s pixels off the render's shower lying beside a joined pixel
+ *     (`besideFrom`–`besideTo` px, the offset at least `besideAngle` off the join's way, running the same way
+ *     within `sameWay`) go back to the picture before ①; on a dark wall the model's hose `asideTo`+1–`besideTo`
+ *     px beside a break running the same way also counts toward dark-d3s's `aside`.
+ *   - F2 (coiled hose): a break whose box (grown 2 px) already shows the model's drawn hose (off the design's
+ *     lines and the break) of at least `crossK` × its pixels is not joined (light and dark walls).
+ *   - F3 (photo mixer rims): on a light wall a photo shower's ① keeps only the render's shower pixels.
+ *   - F4 (dark-wall photo shower): after its ①, its thin part's breaks are joined as a standard model's (D3s).
+ *
  * Only pixels inside a shower's box (grown `grow` px) change, so a picture with no shower is the same.
  */
 import {
@@ -44,7 +54,19 @@ import {
 import type { FluxInputLayout } from './contract';
 import type { FluxFixture } from './scene-contract';
 
-export type HoseMode = 'off' | 'band' | 'mix' | 'mix-light' | 'dark-d3' | 'dark-d3s' | 'grey-45';
+export type HoseMode =
+  | 'off'
+  | 'band'
+  | 'mix'
+  | 'mix-light'
+  | 'dark-d3'
+  | 'dark-d3s'
+  | 'grey-45'
+  | 'rest'
+  | 'rest-f1'
+  | 'rest-f2'
+  | 'rest-f3'
+  | 'rest-f4';
 
 /** Written before the results (docs/hose-3d-20261208.md 8.1). */
 export const HOSE_FINISH = {
@@ -85,7 +107,45 @@ export const HOSE_FINISH = {
   aside: 0.5,
   /** grey-45: the light wall. */
   greyWall: 45,
+  /** step 155 (15.1) F1: px beside a join (from, to), the offset's least angle off its way, the same way. */
+  besideFrom: 2,
+  besideTo: 16,
+  besideAngle: Math.PI / 4,
+  sameWay: Math.PI / 6,
+  /** px around a pixel whose set's principal way is its local way. */
+  wayReach: 5,
+  /** F2: the model's hose shown in a break's box (grown 2 px), at least this × its pixels. */
+  crossK: 1,
 } as const;
+
+/** Principal way (radians, 0–π) of points, or NaN under three. */
+export function principalWay(points: readonly (readonly [number, number])[]): number {
+  if (points.length < 3) return NaN;
+  let mx = 0,
+    my = 0;
+  for (const [x, y] of points) {
+    mx += x;
+    my += y;
+  }
+  mx /= points.length;
+  my /= points.length;
+  let sxx = 0,
+    syy = 0,
+    sxy = 0;
+  for (const [x, y] of points) {
+    sxx += (x - mx) ** 2;
+    syy += (y - my) ** 2;
+    sxy += (x - mx) * (y - my);
+  }
+  const a = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+  return a < 0 ? a + Math.PI : a;
+}
+
+/** The angle (0–π/2) between two ways. */
+export function wayOff(a: number, b: number): number {
+  const d = Math.abs(a - b) % Math.PI;
+  return Math.min(d, Math.PI - d);
+}
 
 /** A photo product's shower (a flat picture): the grounding gives it a facing, or it is a few mm deep. */
 export function isPhotoShower(fixture: FluxFixture): boolean {
@@ -236,8 +296,12 @@ export function finishHoses(input: {
     const u = under(i);
     Ldesign[i] = u < 0 ? NaN : lightness(design, u);
   }
-  const lightModes = mode === 'mix-light' || mode === 'dark-d3' || mode === 'dark-d3s' || mode === 'grey-45';
-  const darkMode = mode === 'dark-d3' || mode === 'dark-d3s';
+  // step 155: `rest` and `rest-fN` are `dark-d3s` with some of F1–F4.
+  const rest = mode === 'rest' || mode.startsWith('rest-');
+  const fix = (f: 'f1' | 'f2' | 'f3' | 'f4') => mode === 'rest' || mode === `rest-${f}`;
+  const base = rest ? 'dark-d3s' : mode;
+  const lightModes = base === 'mix-light' || base === 'dark-d3' || base === 'dark-d3s' || base === 'grey-45';
+  const darkMode = base === 'dark-d3' || base === 'dark-d3s';
   // The median L* 7–15 px around (sampled every 3 px), per picture, computed once per pixel.
   const ringOf = (L: Float32Array) => {
     const cache = new Float32Array(n).fill(NaN);
@@ -274,6 +338,66 @@ export function finishHoses(input: {
   const isLine = (i: number) => Math.abs(Ldesign[i] - ringDesign(i)) > HOSE_FINISH.line;
   const isDrawn = (i: number) => Math.abs(Lraw[i] - ringRaw(i)) > HOSE_FINISH.drawn;
   const showsWall = (i: number) => Math.abs(Lshown[i] - ringShown(i)) < HOSE_FINISH.wall;
+  // step 155: the local way of a box-local set around (lx, ly), and a group's 8-connected members.
+  const wayAt = (set: Uint8Array, bw: number, bh: number, lx: number, ly: number) => {
+    const r = HOSE_FINISH.wayReach;
+    const points: [number, number][] = [];
+    for (let ty = Math.max(0, ly - r); ty <= Math.min(bh - 1, ly + r); ty++)
+      for (let tx = Math.max(0, lx - r); tx <= Math.min(bw - 1, lx + r); tx++)
+        if (set[ty * bw + tx]) points.push([tx, ty]);
+    return principalWay(points);
+  };
+  const groupsOf = (set: Uint8Array, bw: number, bh: number) => {
+    const seen = new Uint8Array(bw * bh);
+    const groups: number[][] = [];
+    for (let s0 = 0; s0 < set.length; s0++) {
+      if (!set[s0] || seen[s0]) continue;
+      const group = [s0];
+      seen[s0] = 1;
+      for (let g = 0; g < group.length; g++) {
+        const p = group[g];
+        const px = p % bw,
+          py = (p / bw) | 0;
+        for (let dy = -1; dy <= 1; dy++)
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = px + dx,
+              ny = py + dy;
+            if (nx < 0 || ny < 0 || nx >= bw || ny >= bh) continue;
+            const q = ny * bw + nx;
+            if (set[q] && !seen[q]) {
+              seen[q] = 1;
+              group.push(q);
+            }
+          }
+      }
+      groups.push(group);
+    }
+    return groups;
+  };
+  // F2: the model's drawn hose already shown in a break's box (grown 2 px), off the design's lines.
+  const crossed = (group: number[], bw: number, bh: number, x0: number, y0: number) => {
+    let lx0 = bw,
+      ly0 = bh,
+      lx1 = -1,
+      ly1 = -1;
+    const inGroup = new Set(group);
+    for (const p of group) {
+      lx0 = Math.min(lx0, p % bw);
+      lx1 = Math.max(lx1, p % bw);
+      ly0 = Math.min(ly0, (p / bw) | 0);
+      ly1 = Math.max(ly1, (p / bw) | 0);
+    }
+    let shownHose = 0;
+    for (let ty = Math.max(0, ly0 - 2); ty <= Math.min(bh - 1, ly1 + 2); ty++)
+      for (let tx = Math.max(0, lx0 - 2); tx <= Math.min(bw - 1, lx1 + 2); tx++) {
+        if (inGroup.has(ty * bw + tx)) continue;
+        const i = (y0 + ty) * w + x0 + tx;
+        if (!isDrawn(i) || Math.abs(Lshown[i] - ringShown(i)) <= HOSE_FINISH.drawn) continue;
+        if (near(x0 + tx, y0 + ty, 1, isLine)) continue;
+        shownHose++;
+      }
+    return shownHose >= HOSE_FINISH.crossK * group.length;
+  };
   // The render's shower in a box (its own grid): where capture and behind differ, its thin part, and the
   // render's L* there (median).
   const renderShower = (x0: number, y0: number, x1: number, y1: number) => {
@@ -318,7 +442,8 @@ export function finishHoses(input: {
         Lshown[i] = Lraw[i];
       }
       result.revived += revived.length;
-      return;
+      // F4: the photo's thin part is then joined as a standard model's.
+      if (!fix('f4')) return;
     }
     if (!ringRender) {
       const Lrender = new Float32Array(n);
@@ -365,10 +490,12 @@ export function finishHoses(input: {
             }
           }
       }
-      if (mode === 'dark-d3s') {
-        // The model's own hose 3–8 px beside the break (Chebyshev distance to the group).
+      if (base === 'dark-d3s') {
+        // The model's own hose 3–8 px beside the break (Chebyshev distance to the group); F1: also 9–16 px
+        // running the same way.
         const dist = new Map<number, number>();
-        const A1 = HOSE_FINISH.asideTo;
+        const far = fix('f1');
+        const A1 = far ? HOSE_FINISH.besideTo : HOSE_FINISH.asideTo;
         for (const p of group) {
           const px = p % bw,
             py = (p / bw) | 0;
@@ -381,15 +508,29 @@ export function finishHoses(input: {
             }
         }
         let aside = 0;
+        const groupWay = far ? principalWay(group.map((p) => [p % bw, (p / bw) | 0] as const)) : NaN;
+        let drawnHere: Uint8Array | undefined;
         for (const [q, d] of dist) {
           if (d < HOSE_FINISH.asideFrom) continue;
           const lx = q % bw,
             ly = (q / bw) | 0;
           const i = (y0 + ly) * w + x0 + lx;
-          if (isDrawn(i) && !near(x0 + lx, y0 + ly, 1, isLine) && !onShower(lx, ly)) aside++;
+          if (!isDrawn(i) || near(x0 + lx, y0 + ly, 1, isLine) || onShower(lx, ly)) continue;
+          if (d > HOSE_FINISH.asideTo) {
+            if (!drawnHere) {
+              drawnHere = new Uint8Array(bw * bh);
+              for (let k = 0; k < drawnHere.length; k++)
+                if (isDrawn((y0 + ((k / bw) | 0)) * w + x0 + (k % bw))) drawnHere[k] = 1;
+            }
+            const way = wayAt(drawnHere, bw, bh, lx, ly);
+            if (Number.isNaN(groupWay) || Number.isNaN(way) || wayOff(groupWay, way) > HOSE_FINISH.sameWay)
+              continue;
+          }
+          aside++;
         }
         if (aside >= HOSE_FINISH.aside * group.length) continue;
       }
+      if (fix('f2') && crossed(group, bw, bh, x0, y0)) continue;
       result.gaps++;
       for (const p of group) {
         const i = (y0 + ((p / bw) | 0)) * w + x0 + (p % bw);
@@ -427,7 +568,7 @@ export function finishHoses(input: {
           values.push(Ldesign[i]);
         }
       const wallL = values.length ? median(values) : NaN;
-      const done = wallL >= (mode === 'grey-45' ? HOSE_FINISH.greyWall : HOSE_FINISH.lightWall);
+      const done = wallL >= (base === 'grey-45' ? HOSE_FINISH.greyWall : HOSE_FINISH.lightWall);
       dark = !done && darkMode;
       result.walls.push({ wallL: Math.round(wallL * 10) / 10, done: done || dark });
       if (!done && !dark) continue;
@@ -436,21 +577,33 @@ export function finishHoses(input: {
       darkShower(shower, x0, y0, x1, y1);
       continue;
     }
-    // ①: decided on the refined picture, then written.
+    // ①: decided on the refined picture, then written. F3: a photo shower's only on the render's shower.
+    const onRender = (i: number) => {
+      const u = under(i);
+      if (u < 0) return false;
+      for (let c = 0; c < 3; c++)
+        if (Math.abs(render[u * 4 + c] - design[u * 4 + c]) > HOSE_FINISH.differ) return true;
+      return false;
+    };
+    const photoOnly = fix('f3') && isPhotoShower(shower);
     const revived: number[] = [];
     for (let y = y0; y <= y1; y++)
       for (let x = x0; x <= x1; x++) {
         const i = y * w + x;
         if (!showsWall(i) || !near(x, y, HOSE_FINISH.band, isFixture) || !isDrawn(i) || near(x, y, 1, isLine))
           continue;
+        if (photoOnly && !onRender(i)) continue;
         revived.push(i);
       }
+    // The picture before ① (F1 puts some back).
+    const before = new Map<number, [number, number, number, number]>();
     for (const i of revived) {
+      if (fix('f1')) before.set(i, [out[i * 4], out[i * 4 + 1], out[i * 4 + 2], Lshown[i]]);
       for (let c = 0; c < 3; c++) out[i * 4 + c] = raw.data[i * 4 + c];
       Lshown[i] = Lraw[i];
     }
     result.revived += revived.length;
-    if (mode === 'band' || isPhotoShower(shower)) continue;
+    if (base === 'band' || isPhotoShower(shower)) continue;
     // ②: the render's shower in the box (its own grid), its thin part, what still shows wall there.
     const bw = x1 - x0 + 1,
       bh = y1 - y0 + 1;
@@ -511,51 +664,63 @@ export function finishHoses(input: {
       if (pick.length < HOSE_FINISH.min) return undefined;
       return [0, 1, 2].map((c) => median(pick.map((s) => s.lab[c]))) as [number, number, number];
     };
-    let groups = 0;
-    const seen = new Uint8Array(bw * bh);
-    for (let k = 0; k < join.length; k++) {
-      if (!join[k]) continue;
-      if (!seen[k]) {
-        groups++;
-        // Mark the group so it is counted once.
-        const stack = [k];
-        seen[k] = 1;
-        while (stack.length) {
-          const p = stack.pop()!;
-          const px = p % bw,
-            py = (p / bw) | 0;
-          for (let dy = -1; dy <= 1; dy++)
-            for (let dx = -1; dx <= 1; dx++) {
-              const nx = px + dx,
-                ny = py + dy;
-              if (nx < 0 || ny < 0 || nx >= bw || ny >= bh) continue;
-              const q = ny * bw + nx;
-              if (join[q] && !seen[q]) {
-                seen[q] = 1;
-                stack.push(q);
-              }
-            }
+    // F2 decides every group on the picture after ① before any is written.
+    const groups = groupsOf(join, bw, bh).filter((group) => !(fix('f2') && crossed(group, bw, bh, x0, y0)));
+    const joinedHere = new Uint8Array(bw * bh);
+    for (const group of groups)
+      for (const k of group) {
+        const x = x0 + (k % bw),
+          y = y0 + ((k / bw) | 0);
+        const i = y * w + x;
+        const u = under(i);
+        if (u < 0) continue;
+        joinedHere[k] = 1;
+        const target = colourAt(x, y);
+        if (target) {
+          const L = lightness(render, u) - renderMid + target[0];
+          const [r, g, b] = labToRgb(Math.max(0, Math.min(100, L)), target[1], target[2]);
+          out[i * 4] = r;
+          out[i * 4 + 1] = g;
+          out[i * 4 + 2] = b;
+        } else {
+          for (let c = 0; c < 3; c++) out[i * 4 + c] = render[u * 4 + c];
+          result.plain++;
         }
+        result.joined++;
       }
-      const x = x0 + (k % bw),
-        y = y0 + ((k / bw) | 0);
-      const i = y * w + x;
-      const u = under(i);
-      if (u < 0) continue;
-      const target = colourAt(x, y);
-      if (target) {
-        const L = lightness(render, u) - renderMid + target[0];
-        const [r, g, b] = labToRgb(Math.max(0, Math.min(100, L)), target[1], target[2]);
-        out[i * 4] = r;
-        out[i * 4 + 1] = g;
-        out[i * 4 + 2] = b;
-      } else {
-        for (let c = 0; c < 3; c++) out[i * 4 + c] = render[u * 4 + c];
-        result.plain++;
-      }
-      result.joined++;
+    result.gaps += groups.length;
+    if (!fix('f1') || !groups.length) continue;
+    // F1: ①'s pixels off the render's shower lying beside a join, running its way, go back.
+    const revivedHere = new Uint8Array(bw * bh);
+    for (const i of revived) revivedHere[(((i / w) | 0) - y0) * bw + (i % w) - x0] = 1;
+    const R1 = HOSE_FINISH.besideTo;
+    const back: number[] = [];
+    for (const i of revived) {
+      const lx = (i % w) - x0,
+        ly = ((i / w) | 0) - y0;
+      if (local[ly * bw + lx]) continue;
+      const way = wayAt(revivedHere, bw, bh, lx, ly);
+      if (Number.isNaN(way)) continue;
+      let beside = false;
+      for (let ty = Math.max(0, ly - R1); ty <= Math.min(bh - 1, ly + R1) && !beside; ty++)
+        for (let tx = Math.max(0, lx - R1); tx <= Math.min(bw - 1, lx + R1) && !beside; tx++) {
+          if (!joinedHere[ty * bw + tx]) continue;
+          if (Math.max(Math.abs(tx - lx), Math.abs(ty - ly)) < HOSE_FINISH.besideFrom) continue;
+          const joinWay = wayAt(joinedHere, bw, bh, tx, ty);
+          if (Number.isNaN(joinWay) || wayOff(joinWay, way) > HOSE_FINISH.sameWay) continue;
+          if (wayOff(joinWay, Math.atan2(ly - ty, lx - tx)) < HOSE_FINISH.besideAngle) continue;
+          beside = true;
+        }
+      if (beside) back.push(i);
     }
-    result.gaps += groups;
+    for (const i of back) {
+      const [r, g, b, L] = before.get(i)!;
+      out[i * 4] = r;
+      out[i * 4 + 1] = g;
+      out[i * 4 + 2] = b;
+      Lshown[i] = L;
+    }
+    result.revived -= back.length;
   }
   return result;
 }
