@@ -39,8 +39,8 @@
  *     lines and the break) of at least `crossK` × its pixels is not joined (light and dark walls).
  *   - F3 (photo mixer rims): on a light wall a photo shower's ① keeps only the render's shower pixels.
  *   - F4 (dark-wall photo shower): after its ①, its thin part's breaks are joined as a standard model's (D3s).
- * - step 156 (16절, trial): `rest-light` is `dark-d3s` with F1's light-wall part only (blind sheet 10: F1 on
- *   light walls 6/1/1; on dark walls 1/2/2 and F3 1/2/0 were dropped).
+ * - step 156 (16절, trial): `rest-light` is `dark-d3s` with F1's light-wall part only, on standard showers
+ *   (blind sheet 10: F1 on light walls 6/1/1; on dark walls 1/2/2 and F3 1/2/0 were dropped).
  *
  * Only pixels inside a shower's box (grown `grow` px) change, so a picture with no shower is the same.
  */
@@ -305,8 +305,9 @@ export function finishHoses(input: {
   // `rest`: the fixes that passed the tuning set (15.2: F1 and F3).
   const fix = (f: 'f1' | 'f2' | 'f3' | 'f4') =>
     (mode === 'rest' && (f === 'f1' || f === 'f3')) || mode === `rest-${f}`;
-  // `rest-light` (step 156): F1's light-wall part only (blind sheet 10: light 6/1/1, dark 1/2/2, F3 1/2/0).
-  const f1Light = fix('f1') || mode === 'rest-light';
+  // `rest-light` (step 156): F1's light-wall part only, on a standard shower (blind sheet 10: light 6/1/1,
+  // dark 1/2/2, F3 1/2/0); a photo shower stays as `dark-d3s`.
+  const f1Light = (shower: FluxFixture) => fix('f1') || (mode === 'rest-light' && !isPhotoShower(shower));
   const base = rest ? 'dark-d3s' : mode;
   const lightModes = base === 'mix-light' || base === 'dark-d3' || base === 'dark-d3s' || base === 'grey-45';
   const darkMode = base === 'dark-d3' || base === 'dark-d3s';
@@ -606,7 +607,7 @@ export function finishHoses(input: {
     // The picture before ① (F1 puts some back).
     const before = new Map<number, [number, number, number, number]>();
     for (const i of revived) {
-      if (f1Light) before.set(i, [out[i * 4], out[i * 4 + 1], out[i * 4 + 2], Lshown[i]]);
+      if (f1Light(shower)) before.set(i, [out[i * 4], out[i * 4 + 1], out[i * 4 + 2], Lshown[i]]);
       for (let c = 0; c < 3; c++) out[i * 4 + c] = raw.data[i * 4 + c];
       Lshown[i] = Lraw[i];
     }
@@ -697,7 +698,7 @@ export function finishHoses(input: {
         result.joined++;
       }
     result.gaps += groups.length;
-    if (!f1Light || !groups.length) continue;
+    if (!f1Light(shower) || !groups.length) continue;
     // F1: ①'s pixels off the render's shower lying beside a join, running its way, go back.
     const revivedHere = new Uint8Array(bw * bh);
     for (const i of revived) revivedHere[(((i / w) | 0) - y0) * bw + (i % w) - x0] = 1;

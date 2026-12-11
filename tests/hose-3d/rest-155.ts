@@ -14,7 +14,7 @@
  * lines by 1 px, off the render's fixtures, still more than L* 10 off its wall around in the finished picture
  * (the refine moves its colour on dark walls, so not the model's own L*).
  *   npx tsx tests/hose-3d/rest-155.ts [--cand refined-s154default] [--tag app] [--R 16] [--k 1]
- *     [--pictures id,...] [--trees 150,153,new]
+ *     [--pictures id,...] [--trees 150,153,new,156]
  * Output: test-results/hose-3d-20261208/rest-155-<tag>.json, docs/plans/pictures/hose-3d/causes-155/*.png
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -53,6 +53,12 @@ const ALL: Tree[] = [
     root: 'test-results/hose-3d-20261211/app',
     off: 'refined-s155off',
     summary: 'refine-app-s155default.json',
+  },
+  {
+    name: '156',
+    root: 'test-results/hose-3d-20261212/app',
+    off: 'refined-s156off',
+    summary: 'refine-app-s156default.json',
   },
 ];
 const TREES = ALL.filter((t) => arg('trees', '150,153').split(',').includes(t.name));
