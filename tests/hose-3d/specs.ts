@@ -199,3 +199,33 @@ export const DRAFTS_155: Draft[] = [
   { variant: 'photo', wall: 'black', face: 'back', beside: 'toilet' },
   { variant: 'photo', wall: 'grey', face: 'back', beside: 'toilet' },
 ];
+/**
+ * Step 156 (16절): light-wall scenes nobody has seen, for the blind sheet 11 (`rest-light`). The four
+ * standard variants on white, beige and stone, back and side walls, beside a toilet or the basin (20); two
+ * dark walls and a photo shower (the byte check). SIDE_TILE_SPECS=hose5, seed 156156.
+ */
+export const DRAFTS_156: Draft[] = [
+  { variant: 'overhead-set', wall: 'white', face: 'back', beside: 'toilet' },
+  { variant: 'overhead-set', wall: 'white', face: 'left', beside: 'basin' },
+  { variant: 'overhead-set', wall: 'beige', face: 'right', beside: 'toilet' },
+  { variant: 'overhead-set', wall: 'beige', face: 'left', beside: 'basin' },
+  { variant: 'overhead-set', wall: 'stone', face: 'back', beside: 'basin' },
+  { variant: 'hand-spray', wall: 'white', face: 'right', beside: 'toilet' },
+  { variant: 'hand-spray', wall: 'beige', face: 'back', beside: 'basin' },
+  { variant: 'hand-spray', wall: 'beige', face: 'right', beside: 'basin' },
+  { variant: 'hand-spray', wall: 'stone', face: 'left', beside: 'toilet' },
+  { variant: 'hand-spray', wall: 'stone', face: 'back', beside: 'toilet' },
+  { variant: 'handheld-rail', wall: 'white', face: 'back', beside: 'toilet' },
+  { variant: 'handheld-rail', wall: 'white', face: 'right', beside: 'basin' },
+  { variant: 'handheld-rail', wall: 'beige', face: 'right', beside: 'toilet' },
+  { variant: 'handheld-rail', wall: 'stone', face: 'left', beside: 'basin' },
+  { variant: 'handheld-rail', wall: 'stone', face: 'back', beside: 'toilet' },
+  { variant: 'handheld-wall', wall: 'white', face: 'left', beside: 'toilet' },
+  { variant: 'handheld-wall', wall: 'beige', face: 'left', beside: 'basin' },
+  { variant: 'handheld-wall', wall: 'beige', face: 'right', beside: 'toilet' },
+  { variant: 'handheld-wall', wall: 'stone', face: 'right', beside: 'basin' },
+  { variant: 'handheld-wall', wall: 'stone', face: 'left', beside: 'toilet' },
+  { variant: 'overhead-set', wall: 'olive', face: 'left', beside: 'basin' },
+  { variant: 'handheld-rail', wall: 'black', face: 'right', beside: 'toilet' },
+  { variant: 'photo', wall: 'beige', face: 'back', beside: 'toilet' },
+];

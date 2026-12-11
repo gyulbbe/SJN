@@ -132,7 +132,16 @@ describe('finishHoses', () => {
   };
 
   it('changes nothing without a shower, in every mode', () => {
-    for (const mode of ['mix', 'dark-d3s', 'rest', 'rest-f1', 'rest-f2', 'rest-f3', 'rest-f4'] as const) {
+    for (const mode of [
+      'mix',
+      'dark-d3s',
+      'rest',
+      'rest-f1',
+      'rest-f2',
+      'rest-f3',
+      'rest-f4',
+      'rest-light',
+    ] as const) {
       const out = finishHoses({ ...base, raw: drawn, fixtures: [], mode });
       expect(out.image.data).toEqual(shown.data);
       expect(out.revived + out.joined).toBe(0);
@@ -361,6 +370,24 @@ describe('finishHoses', () => {
       // rest = F1 + F3.
       expect(finishHoses({ ...base, raw, fixtures: [photo], mode: 'rest' }).image.data).toEqual(
         f3.image.data,
+      );
+    }, 20000);
+
+    it('rest-light (step 156): F1 on a light wall only; a dark wall and a photo shower are dark-d3s', () => {
+      const raw = shifted(4);
+      const light = finishHoses({ ...base, raw, fixtures: [shower], mode: 'rest-light' });
+      expect(light.image.data).toEqual(
+        finishHoses({ ...base, raw, fixtures: [shower], mode: 'rest-f1' }).image.data,
+      );
+      expect(at(light.image, right + 2)).toBe(228);
+      const dark = { ...base, shown: tone(shown, 60), capture: tone(capture, 60), behind: tone(behind, 60) };
+      const far = { ...dark, raw: shifted(12, 60), fixtures: [shower] };
+      expect(finishHoses({ ...far, mode: 'rest-light' }).image.data).toEqual(
+        finishHoses({ ...far, mode: 'dark-d3s' }).image.data,
+      );
+      const photoRaw = { ...base, raw, fixtures: [photo] };
+      expect(finishHoses({ ...photoRaw, mode: 'rest-light' }).image.data).toEqual(
+        finishHoses({ ...photoRaw, mode: 'dark-d3s' }).image.data,
       );
     }, 20000);
 

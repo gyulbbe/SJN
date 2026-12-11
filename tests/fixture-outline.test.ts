@@ -295,6 +295,7 @@ describe('the finishing steps of today\x27s method', () => {
       'rest-f2',
       'rest-f3',
       'rest-f4',
+      'rest-light',
     ] as const) {
       const set = refineCurrentResult({ ...input, tuning: { hose } });
       expect(set.shown!.data).toEqual(app.shown!.data);
