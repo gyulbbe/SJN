@@ -6,7 +6,8 @@
  * with no design line within 1 px and not within 1 px of the render shower's thick part (mixer, head,
  * holder). 8-connected groups of bright pixels: 9 px or fewer → a spot; 10 or more with a longer side of
  * 6 px or more and pixels ÷ longer side ≤ 3 → a line.
- *   npx tsx tests/hose-3d/spots-152.ts --dirs refined-app,refined-s152dark-d3,...
+ *   npx tsx tests/hose-3d/spots-152.ts --dirs refined-app,refined-s152dark-d3,... [--offRender]
+ *   (step 160: --offRender leaves out bright pixels within 1 px of the render's shower)
  * Output: test-results/hose-3d-20261208/spots-152.json
  */
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -23,6 +24,8 @@ const arg = (name: string, fallback: string) => {
 const DIRS = arg('dirs', 'refined-app').split(',');
 const ROWS = arg('rows', 'test-results/hose-3d-20261208/causes-152.json');
 const OUT = arg('out', 'test-results/hose-3d-20261208/spots-152.json');
+// step 160 (20.1): "bright lines off the design" leave out bright pixels within 1 px of the render's shower.
+const OFF_RENDER = process.argv.includes('--offRender');
 const rgba = async (f: string): Promise<Pixels> => {
   const { data, info } = await sharp(f).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   return { width: info.width, height: info.height, data: new Uint8ClampedArray(data) };
@@ -115,6 +118,7 @@ for (const { id: rowId } of rows) {
         const l = L(pic, i);
         if (l < Math.max(ring(pic, i, false) + 15, hoseL + 10)) continue;
         if (nearSet((q) => line[q] === 1, k) || nearSet((q) => shower[q] === 1 && !thin[q], k)) continue;
+        if (OFF_RENDER && nearSet((q) => shower[q] === 1, k)) continue;
         bright[k] = 1;
       }
       const seen = new Uint8Array(bw * bh);

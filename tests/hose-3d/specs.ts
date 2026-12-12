@@ -61,6 +61,8 @@ type Draft = {
   wall: keyof typeof WALLS;
   face: 'back' | 'left' | 'right';
   beside: 'toilet' | 'basin';
+  /** Step 160: the shower's place on its wall (absent: back 0.3, a side wall 0.5); in the scene id. */
+  u?: number;
 };
 export const DRAFTS: Draft[] = [
   { variant: 'handheld-rail', wall: 'white', face: 'back', beside: 'toilet' },
@@ -139,7 +141,7 @@ export const DRAFTS_152: Draft[] = [
   { variant: 'hand-spray', wall: 'beige', face: 'left', beside: 'basin' },
 ];
 export const sceneId = (d: Draft) =>
-  `${d.variant === 'photo' ? 'photo' : SHORT[d.variant]}-${d.wall}-${d.face}-${d.beside}`;
+  `${d.variant === 'photo' ? 'photo' : SHORT[d.variant]}-${d.wall}-${d.face}-${d.beside}${d.u === undefined ? '' : `-u${Math.round(d.u * 100)}`}`;
 
 export function hoseSpecs(materialIds: readonly string[], drafts: Draft[] = DRAFTS): SceneSpec[] {
   const one = (prefix: string) => {
@@ -149,7 +151,7 @@ export function hoseSpecs(materialIds: readonly string[], drafts: Draft[] = DRAF
   };
   return drafts.map((d) => {
     const w = WALLS[d.wall];
-    const u = d.face === 'back' ? 0.3 : 0.5;
+    const u = d.u ?? (d.face === 'back' ? 0.3 : 0.5);
     const standard: StandardSpec[] = [];
     const products: SceneSpec['products'] = [];
     if (d.variant === 'photo')
@@ -278,4 +280,26 @@ export const DRAFTS_159: Draft[] = [
   { variant: 'photo', wall: 'beige', face: 'left', beside: 'toilet' },
   { variant: 'handheld-rail', wall: 'black', face: 'back', beside: 'toilet' },
   { variant: 'hand-spray', wall: 'olive', face: 'left', beside: 'basin' },
+];
+/**
+ * Step 160 (20절): dark-wall photo showers nobody has seen, for the blind sheet 13 (`photo-dark`). Black and
+ * olive on the back and both side walls beside a toilet or the basin (12); grey 66517 on the back wall only
+ * (its side walls measure L* 56–57, a light wall), also at u 0.6 (4); two light-wall photo showers and two
+ * dark-wall standard ones (the byte check). SIDE_TILE_SPECS=hose8, seed 160160.
+ */
+export const DRAFTS_160: Draft[] = [
+  ...(['black', 'olive'] as const).flatMap((wall): Draft[] =>
+    (['back', 'left', 'right'] as const).flatMap((face): Draft[] => [
+      { variant: 'photo', wall, face, beside: 'toilet' },
+      { variant: 'photo', wall, face, beside: 'basin' },
+    ]),
+  ),
+  { variant: 'photo', wall: 'grey', face: 'back', beside: 'toilet' },
+  { variant: 'photo', wall: 'grey', face: 'back', beside: 'basin' },
+  { variant: 'photo', wall: 'grey', face: 'back', beside: 'toilet', u: 0.6 },
+  { variant: 'photo', wall: 'grey', face: 'back', beside: 'basin', u: 0.6 },
+  { variant: 'photo', wall: 'white', face: 'back', beside: 'toilet' },
+  { variant: 'photo', wall: 'beige', face: 'right', beside: 'basin' },
+  { variant: 'handheld-wall', wall: 'black', face: 'left', beside: 'basin' },
+  { variant: 'overhead-set', wall: 'olive', face: 'back', beside: 'toilet' },
 ];

@@ -398,8 +398,66 @@ for (const t of TREES) {
           )
             continue;
           add(c, 'changed');
-          if (!nearSet((q) => local[q], k, 1)) add(c, 'blotch.off');
-          else if (Math.abs(Lcand[k] - ringCand(k) - contrast(k)) > 6) add(c, 'blotch.tone');
+          if (!nearSet((q) => local[q], k, 1)) {
+            // step 160 (20.1): a pixel turned to wall off the render (P4) is a blotch by 18.1: (L* − design L*)
+            // more than 6 off the median of the unchanged wall 2–8 px around (off the render, design lines).
+            const x = k % BW,
+              y = (k / BW) | 0;
+            const offs: number[] = [];
+            for (let ty = Math.max(0, y - 8); ty <= Math.min(BH - 1, y + 8); ty++)
+              for (let tx = Math.max(0, x - 8); tx <= Math.min(BW - 1, x + 8); tx++) {
+                const q = ty * BW + tx;
+                if (Math.max(Math.abs(tx - x), Math.abs(ty - y)) < 2 || local[q] || lineAt(q)) continue;
+                const j = g(q);
+                if (cand!.data[j * 4] !== app.data[j * 4] || cand!.data[j * 4 + 1] !== app.data[j * 4 + 1])
+                  continue;
+                if (Math.abs(Lapp[q] - ringApp(q)) > HOSE_FINISH.drawn) continue;
+                offs.push(Lcand[q] - Ldes[q]);
+              }
+            if (offs.length >= 8 && Math.abs(Lcand[k] - Ldes[k] - median(offs)) > 6) add(c, 'blotch.off');
+            add(c, 'toWall');
+          } else if (Math.abs(Lcand[k] - ringCand(k) - contrast(k)) > 6) add(c, 'blotch.tone');
+        }
+        // step 160 (20.1): two-layer hose px, the model's traces in the final picture (L* more than 10 off its
+        // wall, off the render by 2 px and the design's lines by 1 px) 2–16 px beside a pasted pixel (changed
+        // on the render photo by 1 px), running its way within 30° with the offset at least 45° off it.
+        const pasted = new Uint8Array(BW * BH),
+          traceSet = new Uint8Array(BW * BH);
+        for (let k = 0; k < local.length; k++) {
+          if (!inBox(k)) continue;
+          const i = g(k);
+          const differs =
+            cand!.data[i * 4] !== app.data[i * 4] ||
+            cand!.data[i * 4 + 1] !== app.data[i * 4 + 1] ||
+            cand!.data[i * 4 + 2] !== app.data[i * 4 + 2];
+          if (differs && nearSet((q) => local[q], k, 1)) pasted[k] = 1;
+          if (
+            Math.abs(Lcand[k] - ringCand(k)) > HOSE_FINISH.drawn &&
+            !nearSet((q) => local[q], k, 2) &&
+            !nearSet(lineAt, k, 1)
+          )
+            traceSet[k] = 1;
+        }
+        const pasteWay = new Map<number, number>();
+        for (let k = 0; k < traceSet.length; k++) {
+          if (!traceSet[k] || !inBox(k)) continue;
+          const x = k % BW,
+            y = (k / BW) | 0;
+          const tw = localWay(traceSet, k);
+          let two = false;
+          for (let ty = Math.max(0, y - 16); ty <= Math.min(BH - 1, y + 16) && !two; ty++)
+            for (let tx = Math.max(0, x - 16); tx <= Math.min(BW - 1, x + 16) && !two; tx++) {
+              const q = ty * BW + tx;
+              if (!pasted[q] || Math.max(Math.abs(tx - x), Math.abs(ty - y)) < 2) continue;
+              let pw = pasteWay.get(q);
+              if (pw === undefined) pasteWay.set(q, (pw = localWay(pasted, q)));
+              if (!Number.isNaN(pw) && !Number.isNaN(tw) && angleOff(pw, tw) > HOSE_FINISH.sameWay) continue;
+              const off = Math.atan2(y - ty, x - tx);
+              if (!Number.isNaN(pw) && angleOff(pw, off < 0 ? off + Math.PI : off) < HOSE_FINISH.besideAngle)
+                continue;
+              two = true;
+            }
+          if (two) add(c, 'twoLayer');
         }
       }
       // The model's own hose shown apart (off the render by 2 px) in the final picture, in the box.

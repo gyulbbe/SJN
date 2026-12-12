@@ -80,7 +80,8 @@ export type HoseMode =
   | 'dark2-g4'
   | 'photo-dark-p1'
   | 'photo-dark-p2'
-  | 'photo-dark-p3';
+  | 'photo-dark-p3'
+  | 'photo-dark-p4';
 
 /** Written before the results (docs/hose-3d-20261208.md 8.1). */
 export const HOSE_FINISH = {
@@ -153,6 +154,13 @@ export const HOSE_FINISH = {
   photoKeep: 0.5,
   photoFlat: 2,
   photoThick: 0.5,
+  /**
+   * step 160 (20.1) P4: the model's traces left beside a pasted piece (`besideFrom`–`besideTo` px, running
+   * its way within `sameWay`, the offset at least `besideAngle` off it) go to wall by whole 8-connected
+   * pieces, a piece when at least `photoTrace` of its pixels lie beside; a piece with a pixel on a fixture
+   * of the 3D input, or one without `secondSamples` wall samples somewhere, stays whole.
+   */
+  photoTrace: 0.5,
 } as const;
 
 /** Principal way (radians, 0–π) of points, or NaN under three. */
@@ -279,7 +287,7 @@ export type HoseFinish = {
   plain: number;
   /** Per shower (`mix-light` only): its design wall's median L* around, and whether it was finished. */
   walls: { wallL: number; done: boolean }[];
-  /** step 158 (`dark2-gN` only): the second line's pixels turned to wall. */
+  /** step 158 (`dark2-gN`): the second line's pixels turned to wall; step 160 (`photo-dark-p4`): the traces. */
   erased?: number;
   /** step 159 (`photo-dark-pN` only): the render photo's pixels pasted. */
   pasted?: number;
@@ -342,7 +350,9 @@ export function finishHoses(input: {
   // step 158: `dark2-gN` is `rest-light` with the dark wall's second line erased (18.1).
   const dark2 = mode.startsWith('dark2-') ? (mode.slice(6) as 'g1' | 'g2' | 'g3' | 'g4') : undefined;
   // step 159: `photo-dark-pN` is `rest-light` with a dark-wall photo shower's lost pieces pasted (19.1).
-  const photoDark = mode.startsWith('photo-dark-') ? (mode.slice(11) as 'p1' | 'p2' | 'p3') : undefined;
+  const photoDark = mode.startsWith('photo-dark-')
+    ? (mode.slice(11) as 'p1' | 'p2' | 'p3' | 'p4')
+    : undefined;
   // `rest`: the fixes that passed the tuning set (15.2: F1 and F3).
   const fix = (f: 'f1' | 'f2' | 'f3' | 'f4') =>
     (mode === 'rest' && (f === 'f1' || f === 'f3')) || mode === `rest-${f}`;
@@ -636,7 +646,7 @@ export function finishHoses(input: {
   };
   // step 159 (19.1): a dark-wall photo shower's lost pieces take the render photo's pixels, whole.
   const pastePhoto = (
-    p: 'p1' | 'p2' | 'p3',
+    p: 'p1' | 'p2' | 'p3' | 'p4',
     x0: number,
     y0: number,
     bw: number,
@@ -728,7 +738,7 @@ export function finishHoses(input: {
       }
     }
     // P3: a thick part (8-connected) whose judged core lost more than `photoThick`, whole.
-    if (p === 'p3') {
+    if (p === 'p3' || p === 'p4') {
       const thick = local.map((v, k) => (v && !thin[k] ? 1 : 0));
       for (const part of groupsOf(thick, bw, bh)) {
         let judgedCore = 0,
@@ -752,12 +762,96 @@ export function finishHoses(input: {
       const shift = ringShown(i) - ring(i);
       writes.push([i, ...labToRgb(Math.max(0, Math.min(100, L + (Number.isNaN(shift) ? 0 : shift))), a, b)]);
     }
+    // P4 (20.1): the model's traces beside the pasted pieces, decided on the picture after ①.
+    const toWall: [number, number, number, number][] = [];
+    if (p === 'p4' && paste.some((v) => v)) {
+      const trace = new Uint8Array(bw * bh);
+      for (let k = 0; k < trace.length; k++) {
+        const i = at(k);
+        if (Math.abs(Lshown[i] - ringShown(i)) <= HOSE_FINISH.drawn) continue;
+        if (near(i % w, (i / w) | 0, 1, isLine)) continue;
+        const lx = k % bw,
+          ly = (k / bw) | 0;
+        let onRender = false;
+        for (let ty = Math.max(0, ly - 2); ty <= Math.min(bh - 1, ly + 2) && !onRender; ty++)
+          for (let tx = Math.max(0, lx - 2); tx <= Math.min(bw - 1, lx + 2) && !onRender; tx++)
+            if (local[ty * bw + tx]) onRender = true;
+        if (!onRender) trace[k] = 1;
+      }
+      const pasteWays = new Map<number, number>();
+      const R1 = HOSE_FINISH.besideTo;
+      const beside = (k: number) => {
+        const lx = k % bw,
+          ly = (k / bw) | 0;
+        const way = wayAt(trace, bw, bh, lx, ly);
+        for (let ty = Math.max(0, ly - R1); ty <= Math.min(bh - 1, ly + R1); ty++)
+          for (let tx = Math.max(0, lx - R1); tx <= Math.min(bw - 1, lx + R1); tx++) {
+            const q = ty * bw + tx;
+            if (!paste[q] || Math.max(Math.abs(tx - lx), Math.abs(ty - ly)) < HOSE_FINISH.besideFrom)
+              continue;
+            let pw = pasteWays.get(q);
+            if (pw === undefined) pasteWays.set(q, (pw = wayAt(paste, bw, bh, tx, ty)));
+            if (!Number.isNaN(pw) && !Number.isNaN(way) && wayOff(pw, way) > HOSE_FINISH.sameWay) continue;
+            if (!Number.isNaN(pw) && wayOff(pw, Math.atan2(ly - ty, lx - tx)) < HOSE_FINISH.besideAngle)
+              continue;
+            return true;
+          }
+        return false;
+      };
+      const onPart = (i: number) => {
+        const u = under(i);
+        if (u < 0) return false;
+        for (let c = 0; c < 3; c++)
+          if (Math.abs(render[u * 4 + c] - design[u * 4 + c]) > HOSE_FINISH.differ) return true;
+        return false;
+      };
+      for (const piece of groupsOf(trace, bw, bh)) {
+        let near2 = 0;
+        for (const k of piece) if (beside(k)) near2++;
+        if (near2 < HOSE_FINISH.photoTrace * piece.length) continue;
+        if (piece.some((k) => onPart(at(k)))) continue;
+        // To wall: the design's pixel, its L* moved by the wall around (refined − design, as 18.1).
+        const pieceWrites: [number, number, number, number][] = [];
+        for (const k of piece) {
+          const i = at(k);
+          const u = under(i);
+          if (u < 0) break;
+          const x = i % w,
+            y = (i / w) | 0;
+          const shifts: number[] = [];
+          for (let dy = -15; dy <= 15; dy += 3)
+            for (let dx = -15; dx <= 15; dx += 3) {
+              if (Math.max(Math.abs(dx), Math.abs(dy)) < 7) continue;
+              const nx = x + dx,
+                ny = y + dy;
+              if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+              const j = ny * w + nx;
+              if (Number.isNaN(Ldesign[j]) || isLine(j) || isFixture(j)) continue;
+              const lx = nx - x0,
+                ly = ny - y0;
+              if (lx >= 0 && ly >= 0 && lx < bw && ly < bh && (local[ly * bw + lx] || trace[ly * bw + lx]))
+                continue;
+              shifts.push(Lshown[j] - Ldesign[j]);
+            }
+          if (shifts.length < HOSE_FINISH.secondSamples) break;
+          const [Ld, a, b] = rgbToLab(design[u * 4], design[u * 4 + 1], design[u * 4 + 2]);
+          pieceWrites.push([i, ...labToRgb(Math.max(0, Math.min(100, Ld + median(shifts))), a, b)]);
+        }
+        if (pieceWrites.length === piece.length) toWall.push(...pieceWrites);
+      }
+    }
     for (const [i, r, g, b] of writes) {
       out[i * 4] = r;
       out[i * 4 + 1] = g;
       out[i * 4 + 2] = b;
     }
     result.pasted = (result.pasted ?? 0) + writes.length;
+    for (const [i, r, g, b] of toWall) {
+      out[i * 4] = r;
+      out[i * 4 + 1] = g;
+      out[i * 4 + 2] = b;
+    }
+    if (p === 'p4') result.erased = (result.erased ?? 0) + toWall.length;
   };
   const darkShower = (shower: FluxFixture, x0: number, y0: number, x1: number, y1: number) => {
     const { bw, bh, local, thin, renderMid } = renderShower(x0, y0, x1, y1);
