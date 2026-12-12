@@ -154,6 +154,13 @@ describe('finishHoses', () => {
       'photo-dark-p3',
       'photo-dark-p4',
       'photo-dark',
+      'photo-tap',
+      'photo-tap-l1',
+      'photo-tap-l2',
+      'photo-tap-l3',
+      'photo-tap-d1',
+      'photo-tap-d2',
+      'photo-tap-d3',
     ] as const) {
       const out = finishHoses({ ...base, raw: drawn, fixtures: [], mode });
       expect(out.image.data).toEqual(shown.data);
@@ -647,5 +654,111 @@ describe('finishHoses', () => {
         }
       }
     }, 30000);
+  });
+
+  describe('step 162 (22.1): photo-tap, the doubled mixer of a photo shower', () => {
+    const tone = (p: Pixels, v: number) => {
+      const data = new Uint8ClampedArray(p.data);
+      for (let i = 0; i < data.length; i += 4) if (data[i] === 230 || data[i] === 228) data.fill(v, i, i + 3);
+      return { ...p, data };
+    };
+    const photo = { ...shower, facing: 'front' as const };
+    const onHose = (u: number, v: number) => {
+      const { x, y } = toCapture(u, v);
+      return inHose(x, y);
+    };
+    const mid = Math.round(RH / 2);
+    const cols: number[] = [];
+    for (let u = 0; u < RW; u++) if (onHose(u, mid)) cols.push(u);
+    const centre = cols[cols.length >> 1];
+    const at = (p: Pixels, u: number, v = mid) => p.data[(v * RW + u) * 4];
+    // The render photo on the result's grid (capture differs from behind, as hose-finish reads it).
+    const renderOf = (cap: Pixels, beh: Pixels) => {
+      const r = projectCapture(cap, layout, { width: RW, height: RH }).data,
+        d = projectCapture(beh, layout, { width: RW, height: RH }).data;
+      return (u: number, v: number) => {
+        const i = (v * RW + u) * 4;
+        return [0, 1, 2].some((c) => Math.abs(r[i + c] - d[i + c]) > 6);
+      };
+    };
+    // 15.0's rim: pixels 1–3 px beside the render photo (off it) darker than the wall by more than 20 levels.
+    const rimPx = (p: Pixels, onPhoto: (u: number, v: number) => boolean, wall: number) => {
+      let n = 0;
+      for (let v = 0; v < RH; v++)
+        for (let u = 3; u < RW - 3; u++) {
+          if (onPhoto(u, v)) continue;
+          let beside = false;
+          for (let d = 1; d <= 3; d++) if (onPhoto(u - d, v) || onPhoto(u + d, v)) beside = true;
+          if (beside && p.data[(v * RW + u) * 4] < wall - 20) n++;
+        }
+      return n;
+    };
+
+    it('l1 (light wall): the model hose drawn wider than the photo leaves no dark rim; the hose stays', () => {
+      // The model drew the photo's hose 2 px wider each side; the refine turned it all to wall.
+      const raw = paint(RW, RH, (u, v) => (onHose(u, v) || onHose(u - 2, v) || onHose(u + 2, v) ? 110 : 228));
+      const input = { ...base, raw, fixtures: [photo] };
+      const onPhoto = renderOf(capture, behind);
+      const app = finishHoses({ ...input, mode: 'photo-dark' });
+      const tap = finishHoses({ ...input, mode: 'photo-tap' });
+      expect(rimPx(app.image, onPhoto, 228)).toBeGreaterThan(100);
+      expect(rimPx(tap.image, onPhoto, 228)).toBe(0);
+      // The hose still shows (the model's on the photo, or the render's pasted).
+      expect(at(tap.image, centre)).toBeLessThan(150);
+      expect(tap.image.data).toEqual(finishHoses({ ...input, mode: 'photo-tap-l1' }).image.data);
+    }, 30000);
+
+    it('d3 (dark wall): the photo drawn over far brighter than the render is pasted back from the render', () => {
+      const dark = { ...base, capture: tone(capture, 60), behind: tone(behind, 60) };
+      const over = paint(RW, RH, (u, v) => (onHose(u, v) ? 220 : 60));
+      const input = { ...dark, shown: over, raw: over, fixtures: [photo] };
+      const app = finishHoses({ ...input, mode: 'photo-dark' });
+      const tap = finishHoses({ ...input, mode: 'photo-tap' });
+      // 'photo-dark' takes it for the photo shown (half the render's contrast and more, the same way).
+      expect(at(app.image, centre)).toBe(220);
+      expect(tap.pasted).toBeGreaterThan(100);
+      expect(Math.abs(at(tap.image, centre) - 120)).toBeLessThanOrEqual(3);
+      expect(tap.image.data).toEqual(finishHoses({ ...input, mode: 'photo-tap-d3' }).image.data);
+    }, 30000);
+
+    it('d3 leaves the model drawing off the photo and a 3D part shown as rendered', () => {
+      // A bright part in the 3D input 12 px right (capture x 124–125), shown as rendered; the model's hose
+      // drawn 20 px right on the wall; the photo itself shown as rendered.
+      const withPart = (p: Pixels) => {
+        const data = new Uint8ClampedArray(p.data);
+        for (let y = 30; y < 130; y++)
+          for (const x of [124, 125]) data.fill(200, (y * CW + x) * 4, (y * CW + x) * 4 + 3);
+        return { ...p, data };
+      };
+      const dark = { ...base, capture: withPart(tone(capture, 60)), behind: tone(behind, 60) };
+      const kept = projectCapture(dark.capture, layout, { width: RW, height: RH });
+      const shownNow = paint(RW, RH, (u, v) => (onHose(u - 20, v) ? 220 : kept.data[(v * RW + u) * 4]));
+      const input = { ...dark, shown: shownNow, raw: shownNow, fixtures: [photo] };
+      const app = finishHoses({ ...input, mode: 'photo-dark' });
+      const tap = finishHoses({ ...input, mode: 'photo-tap' });
+      expect(tap.pasted ?? 0).toBe(app.pasted ?? 0);
+      expect(tap.image.data).toEqual(app.image.data);
+      expect(at(tap.image, centre + 20)).toBe(220);
+    }, 30000);
+
+    it("is 'photo-dark' on standard showers, with no shower, and on a photo shown as rendered", () => {
+      const dark = { ...base, capture: tone(capture, 60), behind: tone(behind, 60) };
+      const darkWall = paint(RW, RH, () => 60);
+      const kept = projectCapture(dark.capture, layout, { width: RW, height: RH });
+      for (const input of [
+        { ...base, raw: drawn, fixtures: [shower] },
+        { ...dark, shown: darkWall, raw: darkWall, fixtures: [shower] },
+        { ...base, raw: drawn, fixtures: [] },
+        { ...dark, shown: kept, raw: kept, fixtures: [photo] },
+      ]) {
+        const app = finishHoses({ ...input, mode: 'photo-dark' });
+        for (const mode of ['photo-tap', 'photo-tap-l1', 'photo-tap-d3'] as const) {
+          const out = finishHoses({ ...input, mode });
+          expect(out.image.data).toEqual(app.image.data);
+          expect(out.pasted).toBe(app.pasted);
+          expect(out.erased).toBe(app.erased);
+        }
+      }
+    }, 40000);
   });
 });

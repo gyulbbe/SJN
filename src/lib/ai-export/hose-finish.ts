@@ -92,7 +92,14 @@ export type HoseMode =
   | 'photo-dark-p1'
   | 'photo-dark-p2'
   | 'photo-dark-p3'
-  | 'photo-dark-p4';
+  | 'photo-dark-p4'
+  | 'photo-tap'
+  | 'photo-tap-l1'
+  | 'photo-tap-l2'
+  | 'photo-tap-l3'
+  | 'photo-tap-d1'
+  | 'photo-tap-d2'
+  | 'photo-tap-d3';
 
 /** Written before the results (docs/hose-3d-20261208.md 8.1). */
 export const HOSE_FINISH = {
@@ -172,6 +179,19 @@ export const HOSE_FINISH = {
    * of the 3D input, or one without `secondSamples` wall samples somewhere, stays whole.
    */
   photoTrace: 0.5,
+  /**
+   * step 162 (22.1) photo-tap: d1 opens the drawing apart from a dark-wall render photo by `tapOpen` px and
+   * takes a piece `tapAreaFrom`–`tapAreaTo` × the nearest thick part's area touching `besideFrom`–`secondTo`
+   * px off the thick part; d2 looks for the model's redrawn shower up to `tapShift` px away, used when it
+   * covers at least `tapMatch` of the render photo (and more than in place); l3's ring is 1–`tapRim` px off a
+   * light-wall render photo.
+   */
+  tapOpen: 1,
+  tapAreaFrom: 0.3,
+  tapAreaTo: 3,
+  tapShift: 40,
+  tapMatch: 0.3,
+  tapRim: 3,
 } as const;
 
 /** Principal way (radians, 0–π) of points, or NaN under three. */
@@ -362,8 +382,14 @@ export function finishHoses(input: {
   const dark2 = mode.startsWith('dark2-') ? (mode.slice(6) as 'g1' | 'g2' | 'g3' | 'g4') : undefined;
   // step 159: `photo-dark-pN` is `rest-light` with a dark-wall photo shower's lost pieces pasted (19.1);
   // `photo-dark` (the app since step 161) is P3 (20.2, blind sheet 13 14/0/0).
+  // step 162: `photo-tap-lN` (light wall) / `-dN` (dark wall) is `photo-dark` with one fix of a photo
+  // shower's doubled mixer (22.1).
+  // `photo-tap` is l1 + d3, the two that passed the tuning set (22.2).
+  const tap = mode === 'photo-tap' ? 'l1d3' : mode.startsWith('photo-tap-') ? mode.slice(10) : undefined;
+  const tapL = tap === 'l1d3' ? 'l1' : tap === 'l1' || tap === 'l2' || tap === 'l3' ? tap : undefined;
+  const tapD = tap === 'l1d3' ? 'd3' : tap === 'd1' || tap === 'd2' || tap === 'd3' ? tap : undefined;
   const photoDark =
-    mode === 'photo-dark'
+    mode === 'photo-dark' || tap !== undefined
       ? 'p3'
       : mode.startsWith('photo-dark-')
         ? (mode.slice(11) as 'p1' | 'p2' | 'p3' | 'p4')
@@ -868,6 +894,291 @@ export function finishHoses(input: {
     }
     if (p === 'p4') result.erased = (result.erased ?? 0) + toWall.length;
   };
+  // step 162 (22.1): the picture as written so far, its L* and the median L* 7–15 px around.
+  const nowPicture = () => {
+    const Lnow = new Float32Array(n).fill(NaN);
+    const L = (i: number) => (Number.isNaN(Lnow[i]) ? (Lnow[i] = lightness(out, i)) : Lnow[i]);
+    const rings = new Map<number, number>();
+    const ring = (i: number) => {
+      const was = rings.get(i);
+      if (was !== undefined) return was;
+      const x = i % w,
+        y = (i / w) | 0;
+      const values: number[] = [];
+      for (let dy = -15; dy <= 15; dy += 3)
+        for (let dx = -15; dx <= 15; dx += 3) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) < 7) continue;
+          const nx = x + dx,
+            ny = y + dy;
+          if (nx >= 0 && ny >= 0 && nx < w && ny < h) values.push(L(ny * w + nx));
+        }
+      const m = median(values);
+      rings.set(i, m);
+      return m;
+    };
+    return { L, ring };
+  };
+  // The Chebyshev distance (at most 255) in a box to the nearest pixel of `set`.
+  const distanceIn = (set: Uint8Array, bw: number, bh: number) => {
+    const d = new Uint8Array(bw * bh).fill(255);
+    for (let k = 0; k < set.length; k++) if (set[k]) d[k] = 0;
+    for (let y = 0; y < bh; y++)
+      for (let x = 0; x < bw; x++) {
+        const k = y * bw + x;
+        if (x > 0) d[k] = Math.min(d[k], d[k - 1] + 1);
+        if (y > 0) {
+          d[k] = Math.min(d[k], d[k - bw] + 1);
+          if (x > 0) d[k] = Math.min(d[k], d[k - bw - 1] + 1);
+          if (x < bw - 1) d[k] = Math.min(d[k], d[k - bw + 1] + 1);
+        }
+      }
+    for (let y = bh - 1; y >= 0; y--)
+      for (let x = bw - 1; x >= 0; x--) {
+        const k = y * bw + x;
+        if (x < bw - 1) d[k] = Math.min(d[k], d[k + 1] + 1);
+        if (y < bh - 1) {
+          d[k] = Math.min(d[k], d[k + bw] + 1);
+          if (x < bw - 1) d[k] = Math.min(d[k], d[k + bw + 1] + 1);
+          if (x > 0) d[k] = Math.min(d[k], d[k + bw - 1] + 1);
+        }
+      }
+    return d;
+  };
+  const onPart = (i: number) => {
+    const u = under(i);
+    if (u < 0) return false;
+    for (let c = 0; c < 3; c++)
+      if (Math.abs(render[u * 4 + c] - design[u * 4 + c]) > HOSE_FINISH.differ) return true;
+    return false;
+  };
+  // Whole box-local pieces to wall: the design's pixel, its L* moved by the refined wall around (18.1: the
+  // median of (refined − design) 7–15 px around, every 3 px, off design lines, fixtures, the render photo and
+  // `skip`); a piece with a pixel under `secondSamples` samples stays whole.
+  const piecesToWall = (
+    pieces: number[][],
+    x0: number,
+    y0: number,
+    bw: number,
+    bh: number,
+    local: Uint8Array,
+    skip: Uint8Array,
+  ) => {
+    const writes: [number, number, number, number][] = [];
+    for (const piece of pieces) {
+      const pieceWrites: [number, number, number, number][] = [];
+      for (const k of piece) {
+        const i = (y0 + ((k / bw) | 0)) * w + x0 + (k % bw);
+        const u = under(i);
+        if (u < 0) break;
+        const x = i % w,
+          y = (i / w) | 0;
+        const shifts: number[] = [];
+        for (let dy = -15; dy <= 15; dy += 3)
+          for (let dx = -15; dx <= 15; dx += 3) {
+            if (Math.max(Math.abs(dx), Math.abs(dy)) < 7) continue;
+            const nx = x + dx,
+              ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+            const j = ny * w + nx;
+            if (Number.isNaN(Ldesign[j]) || isLine(j) || isFixture(j)) continue;
+            const lx = nx - x0,
+              ly = ny - y0;
+            if (lx >= 0 && ly >= 0 && lx < bw && ly < bh && (local[ly * bw + lx] || skip[ly * bw + lx]))
+              continue;
+            shifts.push(Lshown[j] - Ldesign[j]);
+          }
+        if (shifts.length < HOSE_FINISH.secondSamples) break;
+        const [Ld, a, b] = rgbToLab(design[u * 4], design[u * 4 + 1], design[u * 4 + 2]);
+        pieceWrites.push([i, ...labToRgb(Math.max(0, Math.min(100, Ld + median(shifts))), a, b)]);
+      }
+      if (pieceWrites.length === piece.length) writes.push(...pieceWrites);
+    }
+    for (const [i, r, g, b] of writes) {
+      out[i * 4] = r;
+      out[i * 4 + 1] = g;
+      out[i * 4 + 2] = b;
+    }
+    result.erased = (result.erased ?? 0) + writes.length;
+  };
+  // l3 (22.1): on a light wall, the pixels 1–`tapRim` px off the render photo (off the design's lines by
+  // 1 px) more than `drawn` darker than the wall around go to wall by whole 8-connected pieces.
+  const rimToWall = (x0: number, y0: number, bw: number, bh: number, local: Uint8Array) => {
+    const dLocal = distanceIn(local, bw, bh);
+    const ring = new Uint8Array(bw * bh);
+    for (let k = 0; k < ring.length; k++) {
+      if (dLocal[k] < 1 || dLocal[k] > HOSE_FINISH.tapRim) continue;
+      const i = (y0 + ((k / bw) | 0)) * w + x0 + (k % bw);
+      if (near(i % w, (i / w) | 0, 1, isLine) || onPart(i)) continue;
+      if (ringShown(i) - Lshown[i] > HOSE_FINISH.drawn) ring[k] = 1;
+    }
+    piecesToWall(groupsOf(ring, bw, bh), x0, y0, bw, bh, local, ring);
+  };
+  // d1–d3 (22.1): on a dark wall after P3.
+  const darkTap = (
+    d: 'd1' | 'd2' | 'd3',
+    x0: number,
+    y0: number,
+    bw: number,
+    bh: number,
+    local: Uint8Array,
+    thin: Uint8Array,
+  ) => {
+    const now = nowPicture();
+    const at = (k: number) => (y0 + ((k / bw) | 0)) * w + x0 + (k % bw);
+    if (d === 'd3') {
+      // The render photo drawn over (22.0): the picture's contrast to its wall the render's way but more than
+      // `drawn` stronger, or the other way by more than `drawn` (its 1 px rim off); pasted with the render
+      // photo within 1 px, as P3.
+      const { Lr, ring } = renderRing();
+      const isLocal = (lx: number, ly: number) =>
+        lx >= 0 && ly >= 0 && lx < bw && ly < bh && local[ly * bw + lx] === 1;
+      const paste = new Uint8Array(bw * bh);
+      for (let k = 0; k < local.length; k++) {
+        if (!local[k]) continue;
+        const lx = k % bw,
+          ly = (k / bw) | 0;
+        if (!isLocal(lx + 1, ly) || !isLocal(lx - 1, ly) || !isLocal(lx, ly + 1) || !isLocal(lx, ly - 1))
+          continue;
+        const i = at(k);
+        const rc = Lr[i] - ring(i);
+        if (Number.isNaN(rc)) continue;
+        const pc = now.L(i) - now.ring(i);
+        const over =
+          Math.sign(pc) === Math.sign(rc)
+            ? Math.abs(pc) - Math.abs(rc) > HOSE_FINISH.drawn
+            : Math.abs(pc) > HOSE_FINISH.drawn;
+        if (!over) continue;
+        for (let ty = Math.max(0, ly - 1); ty <= Math.min(bh - 1, ly + 1); ty++)
+          for (let tx = Math.max(0, lx - 1); tx <= Math.min(bw - 1, lx + 1); tx++)
+            if (local[ty * bw + tx]) paste[ty * bw + tx] = 1;
+      }
+      const writes: [number, number, number, number][] = [];
+      for (let k = 0; k < paste.length; k++) {
+        if (!paste[k]) continue;
+        const i = at(k);
+        const u = under(i);
+        if (u < 0) continue;
+        const [L, a, b] = rgbToLab(render[u * 4], render[u * 4 + 1], render[u * 4 + 2]);
+        const shift = ringShown(i) - ring(i);
+        writes.push([
+          i,
+          ...labToRgb(Math.max(0, Math.min(100, L + (Number.isNaN(shift) ? 0 : shift))), a, b),
+        ]);
+      }
+      for (const [i, r, g, b] of writes) {
+        out[i * 4] = r;
+        out[i * 4 + 1] = g;
+        out[i * 4 + 2] = b;
+      }
+      result.pasted = (result.pasted ?? 0) + writes.length;
+      return;
+    }
+    const thick = local.map((v, k) => (v && !thin[k] ? 1 : 0));
+    const parts = groupsOf(thick, bw, bh);
+    if (!parts.length) return;
+    // The drawing apart from the render photo (22.0): off its wall by more than `drawn`, off the render photo
+    // by 2 px and the design's lines by 1 px, wall in the 3D input.
+    const dLocal = distanceIn(local, bw, bh);
+    const apart = new Uint8Array(bw * bh);
+    for (let k = 0; k < apart.length; k++) {
+      if (dLocal[k] <= 2) continue;
+      const i = at(k);
+      if (Math.abs(now.L(i) - now.ring(i)) <= HOSE_FINISH.drawn) continue;
+      if (near(i % w, (i / w) | 0, 1, isLine) || onPart(i)) continue;
+      apart[k] = 1;
+    }
+    if (d === 'd1') {
+      // Open by `tapOpen` (a square eroded, then grown): thin links (hoses) part from blobs.
+      const r = HOSE_FINISH.tapOpen;
+      const eroded = new Uint8Array(bw * bh);
+      for (let y = 0; y < bh; y++)
+        for (let x = 0; x < bw; x++) {
+          let all = true;
+          for (let ty = y - r; ty <= y + r && all; ty++)
+            for (let tx = x - r; tx <= x + r && all; tx++)
+              if (tx < 0 || ty < 0 || tx >= bw || ty >= bh || !apart[ty * bw + tx]) all = false;
+          if (all) eroded[y * bw + x] = 1;
+        }
+      const opened = new Uint8Array(bw * bh);
+      for (let k = 0; k < eroded.length; k++) {
+        if (!eroded[k]) continue;
+        const x = k % bw,
+          y = (k / bw) | 0;
+        for (let ty = Math.max(0, y - r); ty <= Math.min(bh - 1, y + r); ty++)
+          for (let tx = Math.max(0, x - r); tx <= Math.min(bw - 1, x + r); tx++) opened[ty * bw + tx] = 1;
+      }
+      const dThick = distanceIn(thick, bw, bh);
+      const partOf = new Int32Array(bw * bh).fill(-1);
+      parts.forEach((part, m) => part.forEach((k) => (partOf[k] = m)));
+      const R = HOSE_FINISH.secondTo;
+      const pieces = groupsOf(opened, bw, bh).filter((piece) => {
+        if (!piece.some((k) => dThick[k] >= HOSE_FINISH.besideFrom && dThick[k] <= R)) return false;
+        let best = Infinity,
+          area = 0;
+        for (const k of piece) {
+          const x = k % bw,
+            y = (k / bw) | 0;
+          for (let ty = Math.max(0, y - R); ty <= Math.min(bh - 1, y + R); ty++)
+            for (let tx = Math.max(0, x - R); tx <= Math.min(bw - 1, x + R); tx++) {
+              const q = ty * bw + tx;
+              if (partOf[q] < 0) continue;
+              const dd = Math.max(Math.abs(tx - x), Math.abs(ty - y));
+              if (dd < best) {
+                best = dd;
+                area = parts[partOf[q]].length;
+              }
+            }
+        }
+        const ratio = piece.length / area;
+        return ratio >= HOSE_FINISH.tapAreaFrom && ratio <= HOSE_FINISH.tapAreaTo;
+      });
+      piecesToWall(pieces, x0, y0, bw, bh, local, opened);
+      return;
+    }
+    // d2: the shift that lays the render photo most on the model's drawing (off the design's lines by 1 px).
+    const drawn = new Uint8Array(bw * bh);
+    for (let k = 0; k < drawn.length; k++) {
+      const i = at(k);
+      if (isDrawn(i) && !near(i % w, (i / w) | 0, 1, isLine)) drawn[k] = 1;
+    }
+    const shape: number[] = [];
+    for (let k = 0; k < local.length; k++) if (local[k]) shape.push(k);
+    const cover = (sx: number, sy: number) => {
+      let c = 0;
+      for (const k of shape) {
+        const x = (k % bw) + sx,
+          y = ((k / bw) | 0) + sy;
+        if (x >= 0 && y >= 0 && x < bw && y < bh && drawn[y * bw + x]) c++;
+      }
+      return c;
+    };
+    const S = HOSE_FINISH.tapShift;
+    let best = -1,
+      bx = 0,
+      by = 0;
+    for (let sy = -S; sy <= S; sy++)
+      for (let sx = -S; sx <= S; sx++) {
+        if (Math.max(Math.abs(sx), Math.abs(sy)) < 3) continue;
+        const c = cover(sx, sy);
+        if (c > best) {
+          best = c;
+          bx = sx;
+          by = sy;
+        }
+      }
+    if (best < HOSE_FINISH.tapMatch * shape.length || best <= cover(0, 0)) return;
+    // The model's mixer and head there: the drawing apart within the moved thick part grown 2 px.
+    const zone = new Uint8Array(bw * bh);
+    for (let k = 0; k < thick.length; k++) {
+      if (!thick[k]) continue;
+      const x = (k % bw) + bx,
+        y = ((k / bw) | 0) + by;
+      for (let ty = Math.max(0, y - 2); ty <= Math.min(bh - 1, y + 2); ty++)
+        for (let tx = Math.max(0, x - 2); tx <= Math.min(bw - 1, x + 2); tx++)
+          if (apart[ty * bw + tx]) zone[ty * bw + tx] = 1;
+    }
+    piecesToWall(groupsOf(zone, bw, bh), x0, y0, bw, bh, local, zone);
+  };
   const darkShower = (shower: FluxFixture, x0: number, y0: number, x1: number, y1: number) => {
     const { bw, bh, local, thin, renderMid } = renderShower(x0, y0, x1, y1);
     if (isPhotoShower(shower)) {
@@ -887,6 +1198,7 @@ export function finishHoses(input: {
       }
       result.revived += revived.length;
       if (photoDark) pastePhoto(photoDark, x0, y0, bw, bh, local, thin);
+      if (tapD) darkTap(tapD, x0, y0, bw, bh, local, thin);
       // F4: the photo's thin part is then joined as a standard model's.
       if (!fix('f4')) return;
     }
@@ -1026,7 +1338,19 @@ export function finishHoses(input: {
         if (Math.abs(render[u * 4 + c] - design[u * 4 + c]) > HOSE_FINISH.differ) return true;
       return false;
     };
-    const photoOnly = fix('f3') && isPhotoShower(shower);
+    // step 162: l1 is F3 on a light-wall photo shower; l2 keeps ① off the render photo within `band` px of
+    // its thick part.
+    const photoOnly = (fix('f3') || tapL === 'l1') && isPhotoShower(shower);
+    const tapBox = tapL && isPhotoShower(shower) ? renderShower(x0, y0, x1, y1) : undefined;
+    let nearThick: Uint8Array | undefined;
+    if (tapBox && tapL === 'l2') {
+      const { bw, bh, local, thin } = tapBox;
+      nearThick = distanceIn(
+        local.map((v, k) => (v && !thin[k] ? 1 : 0)),
+        bw,
+        bh,
+      ).map((v) => (v <= HOSE_FINISH.band ? 1 : 0));
+    }
     const revived: number[] = [];
     for (let y = y0; y <= y1; y++)
       for (let x = x0; x <= x1; x++) {
@@ -1034,6 +1358,7 @@ export function finishHoses(input: {
         if (!showsWall(i) || !near(x, y, HOSE_FINISH.band, isFixture) || !isDrawn(i) || near(x, y, 1, isLine))
           continue;
         if (photoOnly && !onRender(i)) continue;
+        if (nearThick && !onRender(i) && nearThick[(y - y0) * tapBox!.bw + (x - x0)]) continue;
         revived.push(i);
       }
     // The picture before ① (F1 puts some back).
@@ -1044,6 +1369,8 @@ export function finishHoses(input: {
       Lshown[i] = Lraw[i];
     }
     result.revived += revived.length;
+    if (tapBox && tapL === 'l1') pastePhoto('p3', x0, y0, tapBox.bw, tapBox.bh, tapBox.local, tapBox.thin);
+    if (tapBox && tapL === 'l3') rimToWall(x0, y0, tapBox.bw, tapBox.bh, tapBox.local);
     if (base === 'band' || isPhotoShower(shower)) continue;
     // ②: the render's shower in the box (its own grid), its thin part, what still shows wall there.
     const bw = x1 - x0 + 1,
