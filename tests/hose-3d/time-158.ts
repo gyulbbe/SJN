@@ -10,6 +10,7 @@
  *     step 159: [--only photo] (file names containing it) [--write refined-<dir>] (the candidate's pictures,
  *     and the app's frame as <dir>-faces, for the measuring tools: the same pixels the refine writes, as the
  *     app's check shows)
+ *     step 162: [--appMode photo-dark] (the app's mode; absent: rest-light)
  */
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -27,6 +28,9 @@ const TREE = arg('tree', 'test-results/hose-3d-20261210/app');
 const OFF = arg('off', 'refined-s152off');
 const APP = arg('app', 'refined-s157default');
 const MODE = arg('mode', 'dark2-g1') as Exclude<HoseMode, 'off'>;
+// step 162: the app's mode the candidate is timed against and checked with (absent: 'rest-light', the app
+// of steps 157–160).
+const APP_MODE = arg('appMode', 'rest-light') as Exclude<HoseMode, 'off'>;
 const RUNS = +arg('runs', '5');
 const ONLY = arg('only', '');
 const WRITE = arg('write', '');
@@ -71,7 +75,7 @@ for (const file of readdirSync(join(TREE, APP)).filter((f) => f.endsWith('.png')
   let appOut: Pixels | undefined, candOut: Pixels | undefined;
   for (let r = 0; r < RUNS; r++)
     for (const [key, mode] of [
-      ['app', 'rest-light'],
+      ['app', APP_MODE],
       ['cand', MODE],
     ] as const) {
       const t0 = performance.now();

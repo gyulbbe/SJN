@@ -303,3 +303,29 @@ export const DRAFTS_160: Draft[] = [
   { variant: 'handheld-wall', wall: 'black', face: 'left', beside: 'basin' },
   { variant: 'overhead-set', wall: 'olive', face: 'back', beside: 'toilet' },
 ];
+/**
+ * Step 162 (22절): scenes nobody has seen, for blind sheet 14 (photo-tap). Light-wall photo showers (8): white,
+ * beige and stone, back and side walls, beside a toilet or the basin; dark-wall photo showers (8): black,
+ * grey (back, u 0.3) and olive, back and side walls; a light and a dark standard shower (the byte check).
+ * SIDE_TILE_SPECS=hose9, seed 162162.
+ */
+export const DRAFTS_162: Draft[] = [
+  { variant: 'photo', wall: 'white', face: 'back', beside: 'basin' },
+  { variant: 'photo', wall: 'white', face: 'left', beside: 'toilet' },
+  { variant: 'photo', wall: 'beige', face: 'back', beside: 'basin' },
+  { variant: 'photo', wall: 'beige', face: 'right', beside: 'toilet' },
+  { variant: 'photo', wall: 'stone', face: 'back', beside: 'toilet' },
+  { variant: 'photo', wall: 'stone', face: 'left', beside: 'basin' },
+  { variant: 'photo', wall: 'white', face: 'right', beside: 'basin' },
+  { variant: 'photo', wall: 'beige', face: 'left', beside: 'toilet' },
+  { variant: 'photo', wall: 'black', face: 'back', beside: 'toilet' },
+  { variant: 'photo', wall: 'black', face: 'right', beside: 'basin' },
+  { variant: 'photo', wall: 'black', face: 'left', beside: 'toilet' },
+  { variant: 'photo', wall: 'grey', face: 'back', beside: 'basin' },
+  { variant: 'photo', wall: 'grey', face: 'back', beside: 'toilet' },
+  { variant: 'photo', wall: 'olive', face: 'back', beside: 'basin' },
+  { variant: 'photo', wall: 'olive', face: 'left', beside: 'toilet' },
+  { variant: 'photo', wall: 'olive', face: 'right', beside: 'basin' },
+  { variant: 'handheld-wall', wall: 'white', face: 'back', beside: 'basin' },
+  { variant: 'hand-spray', wall: 'black', face: 'back', beside: 'toilet' },
+];
