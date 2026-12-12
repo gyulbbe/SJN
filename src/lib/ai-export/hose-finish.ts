@@ -40,10 +40,20 @@
  *     lines and the break) of at least `crossK` × its pixels is not joined (light and dark walls).
  *   - F3 (photo mixer rims): on a light wall a photo shower's ① keeps only the render's shower pixels.
  *   - F4 (dark-wall photo shower): after its ①, its thin part's breaks are joined as a standard model's (D3s).
- * - step 156–157 (16–17절): `rest-light`, the app since step 157, is `dark-d3s` with F1's light-wall part
+ * - step 156–157 (16–17절): `rest-light`, the app of c466bf5 (step 157), is `dark-d3s` with F1's light-wall part
  *   only, on standard showers (blind sheet 10: F1 on light walls 6/1/1; on dark walls 1/2/2 and F3 1/2/0 were
  *   dropped). Two lines on light walls: tuning set 7185 → 1873 px, new scenes 156156 8577 → 3167; white spots
  *   off the render 56 → 33 and 71 → 49; hose kept unchanged; blind sheet 11 13/1/2.
+ * - step 158 (18절, dropped 18.4: blind sheet 12 1/4/10): `dark2-g1` … `dark2-g4`, the dark wall's second line.
+ * - steps 159–161 (19–21절): `photo-dark`, the app since step 161, is `rest-light` plus, on a dark-wall
+ *   (L* < 55) photo shower, P3: the lost pieces of the render photo's thin part (judged by half the render's
+ *   contrast, its soft 1 px rim not counted) pasted whole from the render, and a thick part (mixer, head)
+ *   whose judged core lost more than half pasted whole (`photo-dark-p3`, the same). The model redraws a
+ *   dark-wall photo shower elsewhere in its own shape (19.0: 86 % of the lost photo pixels never drawn there),
+ *   so the design's hose and handset went. Tuning set 20: photo hose shown 0.19 → 0.99; new scenes 160160:
+ *   0.28 → 0.98, white spots and bright lines off the design 0 = 0, blotches 0.5 % of changed, +0.34 s;
+ *   blind sheet 13 14/0/0. `photo-dark-p1` (thin pieces only), `-p2` (P1 skipping a piece with the model's
+ *   hose beside it) and `-p4` (P3 plus the model's traces beside to wall) were not chosen (20.2).
  *
  * Only pixels inside a shower's box (grown `grow` px) change, so a picture with no shower is the same.
  */
@@ -74,6 +84,7 @@ export type HoseMode =
   | 'rest-f3'
   | 'rest-f4'
   | 'rest-light'
+  | 'photo-dark'
   | 'dark2-g1'
   | 'dark2-g2'
   | 'dark2-g3'
@@ -349,10 +360,14 @@ export function finishHoses(input: {
   const rest = mode === 'rest' || mode.startsWith('rest-');
   // step 158: `dark2-gN` is `rest-light` with the dark wall's second line erased (18.1).
   const dark2 = mode.startsWith('dark2-') ? (mode.slice(6) as 'g1' | 'g2' | 'g3' | 'g4') : undefined;
-  // step 159: `photo-dark-pN` is `rest-light` with a dark-wall photo shower's lost pieces pasted (19.1).
-  const photoDark = mode.startsWith('photo-dark-')
-    ? (mode.slice(11) as 'p1' | 'p2' | 'p3' | 'p4')
-    : undefined;
+  // step 159: `photo-dark-pN` is `rest-light` with a dark-wall photo shower's lost pieces pasted (19.1);
+  // `photo-dark` (the app since step 161) is P3 (20.2, blind sheet 13 14/0/0).
+  const photoDark =
+    mode === 'photo-dark'
+      ? 'p3'
+      : mode.startsWith('photo-dark-')
+        ? (mode.slice(11) as 'p1' | 'p2' | 'p3' | 'p4')
+        : undefined;
   // `rest`: the fixes that passed the tuning set (15.2: F1 and F3).
   const fix = (f: 'f1' | 'f2' | 'f3' | 'f4') =>
     (mode === 'rest' && (f === 'f1' || f === 'f3')) || mode === `rest-${f}`;

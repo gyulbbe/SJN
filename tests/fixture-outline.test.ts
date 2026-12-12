@@ -279,7 +279,7 @@ describe('the finishing steps of today\x27s method', () => {
     expect(app.shown!.data).toEqual(before.shown!.data);
   }, 20000);
 
-  it('changes nothing in a scene with no shower, by default (rest-light, step 157) or with any hose switch (step 147)', () => {
+  it('changes nothing in a scene with no shower, by default (photo-dark, step 161) or with any hose switch (step 147)', () => {
     const input = { ...base, behind: { image: behindImage, mask: behind } };
     const app = refineCurrentResult(input);
     expect(app.hoses?.walls).toEqual([]);
@@ -297,6 +297,8 @@ describe('the finishing steps of today\x27s method', () => {
       'rest-f3',
       'rest-f4',
       'rest-light',
+      'photo-dark',
+      'photo-dark-p3',
     ] as const) {
       const set = refineCurrentResult({ ...input, tuning: { hose } });
       expect(set.shown!.data).toEqual(app.shown!.data);
@@ -304,7 +306,7 @@ describe('the finishing steps of today\x27s method', () => {
     expect(refineCurrentResult({ ...input, tuning: { hose: 'off' } }).hoses).toBeUndefined();
   }, 30000);
 
-  it("measures a shower's wall by default (rest-light, step 157), and with hose 'off' is the app before step 151", () => {
+  it("measures a shower's wall by default (photo-dark, step 161), and with hose 'off' is the app before step 151", () => {
     // A shower on the light wall (230) left of the basin.
     const shower = {
       ...basin,
@@ -316,10 +318,14 @@ describe('the finishing steps of today\x27s method', () => {
     const input = { ...base, fixtures: [basin, shower], behind: { image: behindImage, mask: behind } };
     const app = refineCurrentResult(input);
     const off = refineCurrentResult({ ...input, tuning: { hose: 'off' } });
-    // The default is 'rest-light' (step 157). On a light wall 'dark-d3s' (064965c) is 'mix-light' (07efd15).
+    // The default is 'photo-dark' (step 161): on a light-wall standard shower 'rest-light' (c466bf5, step 157).
+    // On a light wall 'dark-d3s' (064965c) is 'mix-light' (07efd15).
     const restLight = refineCurrentResult({ ...input, tuning: { hose: 'rest-light' } });
     expect(app.shown!.data).toEqual(restLight.shown!.data);
     expect(app.hoses).toEqual(restLight.hoses);
+    const photoDark = refineCurrentResult({ ...input, tuning: { hose: 'photo-dark' } });
+    expect(photoDark.shown!.data).toEqual(app.shown!.data);
+    expect(photoDark.hoses).toEqual(app.hoses);
     const mixLight = refineCurrentResult({ ...input, tuning: { hose: 'mix-light' } });
     const darkD3s = refineCurrentResult({ ...input, tuning: { hose: 'dark-d3s' } });
     expect(darkD3s.shown!.data).toEqual(mixLight.shown!.data);

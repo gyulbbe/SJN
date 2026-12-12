@@ -224,8 +224,14 @@ export type RefineTuning = {
    */
   pasteSpeck?: false;
   /**
-   * Shower hoses after every other step (hose-finish.ts, docs/hose-3d-20261208.md 8–17절, steps 146–157).
-   * Absent: 'rest-light', the app since step 157: 'dark-d3s' below, plus on a light-wall standard shower the
+   * Shower hoses after every other step (hose-finish.ts, docs/hose-3d-20261208.md 8–21절, steps 146–161).
+   * Absent: 'photo-dark', the app since step 161: 'rest-light' below, plus on a dark-wall (L* < 55) photo
+   * shower the lost pieces of the render photo's hose, handset and mixer pasted whole from the render (P3;
+   * the model redraws a dark-wall photo shower elsewhere, 19.0). Tuning set 20: photo hose shown 0.19 →
+   * 0.99; new scenes 160160: 0.28 → 0.98, white spots and bright lines off the design unchanged, +0.34 s;
+   * blind sheet 13 14/0/0 (left: the pasted photo is soft and coarse, a mixer can show twice, side walls stay
+   * faint). Every other picture is byte for byte 'rest-light'.
+   * 'rest-light', the app of c466bf5 (step 157): 'dark-d3s' below, plus on a light-wall standard shower the
    * model's hose ① revived 2–16 px beside a join, running its way, goes back (the second line; F1, 15–16절).
    * Tuning set 55: two lines on light walls 7185 → 1873 px, white spots off the render 56 → 33; new light
    * scenes 156156: 8577 → 3167, 71 → 49; blind sheet 11 13/1/2 (the loss: a spray's thin arm to the mixer).
@@ -242,8 +248,9 @@ export type RefineTuning = {
    *   Tuning set 27: hose kept 0.884 → 0.997, white spots off the render shower 3 → 2; new dark scenes 19:
    *   0.883 → 0.996; blind sheet 9 10/0/6.
    * 'dark-d3s': the app of 064965c (steps 154–156); 'mix-light': the app of 07efd15 (dark walls left as the
-   * refine left them); 'off': the app before 8cc9c07; 'band', 'mix', 'dark-d3' and 'grey-45' (dropped, 13.2)
-   * and 'rest', 'rest-f1' … 'rest-f4' (dropped, 15.6) stay for tests.
+   * refine left them); 'off': the app before 8cc9c07; 'band', 'mix', 'dark-d3' and 'grey-45' (dropped, 13.2),
+   * 'rest', 'rest-f1' … 'rest-f4' (dropped, 15.6), 'dark2-g1' … 'g4' (dropped, 18.4) and 'photo-dark-p1',
+   * 'p2', 'p4' (not chosen, 20.2) stay for tests; 'photo-dark-p3' is 'photo-dark'.
    */
   hose?: HoseMode;
   carried?:
@@ -294,7 +301,7 @@ export const EMPTY_CUT_BASIN = { ratio: 1.05 } as const;
 
 export function refineCurrentResult(input: RefineInput): CurrentRefine {
   const refined = refineResult(input);
-  const mode = input.tuning?.hose ?? 'rest-light';
+  const mode = input.tuning?.hose ?? 'photo-dark';
   if (mode === 'off' || !refined.shown || !input.behind || !refined.review.framing.aligned) return refined;
   const { dx, dy } = refined.review.framing;
   const hoses = finishHoses({

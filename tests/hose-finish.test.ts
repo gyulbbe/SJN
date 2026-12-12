@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { FIXTURE_REGION, projectCapture, type Pixels, type RegionMask } from '../src/lib/ai-export/color';
 import { fluxInputLayout } from '../src/lib/ai-export/contract';
 import {
@@ -17,6 +17,10 @@ const grid = (w: number, h: number, on: (x: number, y: number) => boolean) => {
   return set;
 };
 const count = (set: Uint8Array) => set.reduce((a, v) => a + v, 0);
+
+// These tests are long and synchronous; between them, let the worker answer vitest's messages
+// (without it, about 75 s in a row ends in "Timeout calling onTaskUpdate", seen at step 161).
+afterEach(() => new Promise<void>((done) => setTimeout(done, 0)));
 
 describe('the breaks of a thin fitting', () => {
   it('joins a break whose longer side is at least HOSE_FINISH.gap px (more than 4), not a shorter one', () => {
@@ -148,6 +152,8 @@ describe('finishHoses', () => {
       'photo-dark-p1',
       'photo-dark-p2',
       'photo-dark-p3',
+      'photo-dark-p4',
+      'photo-dark',
     ] as const) {
       const out = finishHoses({ ...base, raw: drawn, fixtures: [], mode });
       expect(out.image.data).toEqual(shown.data);
@@ -533,7 +539,7 @@ describe('finishHoses', () => {
     for (let u = 0; u < RW; u++) if (onHose(u, mid)) cols.push(u);
     const centre = cols[cols.length >> 1];
     const at = (p: Pixels, u: number, v = mid) => p.data[(v * RW + u) * 4];
-    const modes = ['photo-dark-p1', 'photo-dark-p2', 'photo-dark-p3', 'photo-dark-p4'] as const;
+    const modes = ['photo-dark-p1', 'photo-dark-p2', 'photo-dark-p3', 'photo-dark-p4', 'photo-dark'] as const;
 
     it('pastes the hose of the render photo where the refine left wall and the model drew none', () => {
       const input = { ...dark, shown: wall, raw: wall, fixtures: [photo] };
@@ -575,6 +581,19 @@ describe('finishHoses', () => {
       const p2 = finishHoses({ ...input, mode: 'photo-dark-p2' });
       expect(p2.pasted ?? 0).toBe(0);
       expect(p2.image.data).toEqual(finishHoses({ ...input, mode: 'rest-light' }).image.data);
+    }, 30000);
+
+    it("'photo-dark' (the app since step 161) is P3 on a dark-wall photo shower", () => {
+      const aside = paint(RW, RH, (u, v) => (onHose(u - 12, v) && v >= mid && v < mid + 60 ? 110 : 60));
+      for (const shown of [wall, aside]) {
+        const input = { ...dark, shown, raw: shown, fixtures: [photo] };
+        const app = finishHoses({ ...input, mode: 'photo-dark' });
+        const p3 = finishHoses({ ...input, mode: 'photo-dark-p3' });
+        expect(app.pasted).toBeGreaterThan(100);
+        expect(app.pasted).toBe(p3.pasted);
+        expect(app.image.data).toEqual(p3.image.data);
+        expect(app.image.data).not.toEqual(finishHoses({ ...input, mode: 'rest-light' }).image.data);
+      }
     }, 30000);
 
     it('P4 turns the model hose left beside the pasted piece to wall as a whole piece; P3 keeps it', () => {
