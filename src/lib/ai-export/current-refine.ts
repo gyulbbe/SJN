@@ -110,6 +110,8 @@ export type CurrentRefine = {
     gaps: number;
     plain: number;
     walls: { wallL: number; done: boolean }[];
+    /** step 158 (`dark2-gN` only): the dark wall's second line turned to wall. */
+    erased?: number;
   };
 };
 
@@ -314,6 +316,7 @@ export function refineCurrentResult(input: RefineInput): CurrentRefine {
       gaps: hoses.gaps,
       plain: hoses.plain,
       walls: hoses.walls,
+      ...(hoses.erased === undefined ? {} : { erased: hoses.erased }),
     },
   };
 }

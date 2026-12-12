@@ -73,7 +73,11 @@ export type HoseMode =
   | 'rest-f2'
   | 'rest-f3'
   | 'rest-f4'
-  | 'rest-light';
+  | 'rest-light'
+  | 'dark2-g1'
+  | 'dark2-g2'
+  | 'dark2-g3'
+  | 'dark2-g4';
 
 /** Written before the results (docs/hose-3d-20261208.md 8.1). */
 export const HOSE_FINISH = {
@@ -123,6 +127,19 @@ export const HOSE_FINISH = {
   wayReach: 5,
   /** F2: the model's hose shown in a break's box (grown 2 px), at least this × its pixels. */
   crossK: 1,
+  /**
+   * step 158 (18.1) dark2: the model's hose shown `secondFrom` (G3 `secondFarFrom`)–`secondTo` px beside a
+   * join on a dark wall goes to wall; its pieces link pixels `secondLink` px apart; G2/G3 keep a piece within
+   * `secondKeep` px of the render's fixtures or shorter than `secondMin` px; at least `secondSamples` wall
+   * samples around.
+   */
+  secondFrom: 2,
+  secondFarFrom: 9,
+  secondTo: 24,
+  secondLink: 3,
+  secondKeep: 2,
+  secondMin: 12,
+  secondSamples: 8,
 } as const;
 
 /** Principal way (radians, 0–π) of points, or NaN under three. */
@@ -249,6 +266,8 @@ export type HoseFinish = {
   plain: number;
   /** Per shower (`mix-light` only): its design wall's median L* around, and whether it was finished. */
   walls: { wallL: number; done: boolean }[];
+  /** step 158 (`dark2-gN` only): the second line's pixels turned to wall. */
+  erased?: number;
 };
 
 export function finishHoses(input: {
@@ -305,13 +324,16 @@ export function finishHoses(input: {
   }
   // step 155: `rest` and `rest-fN` are `dark-d3s` with some of F1–F4.
   const rest = mode === 'rest' || mode.startsWith('rest-');
+  // step 158: `dark2-gN` is `rest-light` with the dark wall's second line erased (18.1).
+  const dark2 = mode.startsWith('dark2-') ? (mode.slice(6) as 'g1' | 'g2' | 'g3' | 'g4') : undefined;
   // `rest`: the fixes that passed the tuning set (15.2: F1 and F3).
   const fix = (f: 'f1' | 'f2' | 'f3' | 'f4') =>
     (mode === 'rest' && (f === 'f1' || f === 'f3')) || mode === `rest-${f}`;
   // `rest-light` (step 156): F1's light-wall part only, on a standard shower (blind sheet 10: light 6/1/1,
   // dark 1/2/2, F3 1/2/0); a photo shower stays as `dark-d3s`.
-  const f1Light = (shower: FluxFixture) => fix('f1') || (mode === 'rest-light' && !isPhotoShower(shower));
-  const base = rest ? 'dark-d3s' : mode;
+  const f1Light = (shower: FluxFixture) =>
+    fix('f1') || ((mode === 'rest-light' || dark2 !== undefined) && !isPhotoShower(shower));
+  const base = rest || dark2 ? 'dark-d3s' : mode;
   const lightModes = base === 'mix-light' || base === 'dark-d3' || base === 'dark-d3s' || base === 'grey-45';
   const darkMode = base === 'dark-d3' || base === 'dark-d3s';
   // The median L* 7–15 px around (sampled every 3 px), per picture, computed once per pixel.
@@ -434,6 +456,151 @@ export function finishHoses(input: {
     }
     return { bw, bh, local, thin, renderMid: median(renderL) };
   };
+  // step 158 (18.1): the model's hose left beside a dark wall's join (the second line) goes to wall.
+  const eraseSecond = (
+    g: 'g1' | 'g2' | 'g3' | 'g4',
+    x0: number,
+    y0: number,
+    bw: number,
+    bh: number,
+    local: Uint8Array,
+    thin: Uint8Array,
+    joinedHere: Uint8Array,
+  ) => {
+    if (!joinedHere.some((v) => v)) return;
+    const at = (k: number) => (y0 + ((k / bw) | 0)) * w + x0 + (k % bw);
+    // The picture after the joins: its L* and the median L* 7–15 px around (as 15.0 reads the final picture).
+    const Lnow = new Float32Array(n).fill(NaN);
+    const nowL = (i: number) => (Number.isNaN(Lnow[i]) ? (Lnow[i] = lightness(out, i)) : Lnow[i]);
+    const ringNow = (i: number) => {
+      const x = i % w,
+        y = (i / w) | 0;
+      const values: number[] = [];
+      for (let dy = -15; dy <= 15; dy += 3)
+        for (let dx = -15; dx <= 15; dx += 3) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) < 7) continue;
+          const nx = x + dx,
+            ny = y + dy;
+          if (nx >= 0 && ny >= 0 && nx < w && ny < h) values.push(nowL(ny * w + nx));
+        }
+      return median(values);
+    };
+    // The model's hose still shown: drawn, off the design's lines by 1 px, off the render's shower and joins.
+    const shownAi = new Uint8Array(bw * bh);
+    for (let k = 0; k < shownAi.length; k++) {
+      if (local[k] || joinedHere[k]) continue;
+      const i = at(k);
+      if (!isDrawn(i) || Math.abs(nowL(i) - ringNow(i)) <= HOSE_FINISH.drawn) continue;
+      if (near(i % w, (i / w) | 0, 1, isLine)) continue;
+      shownAi[k] = 1;
+    }
+    const from = g === 'g3' ? HOSE_FINISH.secondFarFrom : HOSE_FINISH.secondFrom;
+    const R = HOSE_FINISH.secondTo;
+    const joinWays = new Map<number, number>();
+    const second = new Uint8Array(bw * bh);
+    for (let k = 0; k < shownAi.length; k++) {
+      if (!shownAi[k]) continue;
+      const lx = k % bw,
+        ly = (k / bw) | 0;
+      const way = wayAt(shownAi, bw, bh, lx, ly);
+      let beside = false;
+      for (let ty = Math.max(0, ly - R); ty <= Math.min(bh - 1, ly + R) && !beside; ty++)
+        for (let tx = Math.max(0, lx - R); tx <= Math.min(bw - 1, lx + R) && !beside; tx++) {
+          const q = ty * bw + tx;
+          if (!joinedHere[q]) continue;
+          if (Math.max(Math.abs(tx - lx), Math.abs(ty - ly)) < from) continue;
+          let joinWay = joinWays.get(q);
+          if (joinWay === undefined) joinWays.set(q, (joinWay = wayAt(joinedHere, bw, bh, tx, ty)));
+          if (!Number.isNaN(joinWay) && !Number.isNaN(way) && wayOff(joinWay, way) > HOSE_FINISH.sameWay)
+            continue;
+          if (
+            !Number.isNaN(joinWay) &&
+            wayOff(joinWay, Math.atan2(ly - ty, lx - tx)) < HOSE_FINISH.besideAngle
+          )
+            continue;
+          beside = true;
+        }
+      if (beside) second[k] = 1;
+    }
+    // G2/G3/G4: pieces (pixels `secondLink` px apart) to keep.
+    if (g !== 'g1') {
+      const keepNear = g === 'g4' ? local.map((v, k) => (v && !thin[k] ? 1 : 0)) : local;
+      const L = HOSE_FINISH.secondLink,
+        K = HOSE_FINISH.secondKeep;
+      const seen = new Uint8Array(bw * bh);
+      for (let s0 = 0; s0 < second.length; s0++) {
+        if (!second[s0] || seen[s0]) continue;
+        const piece = [s0];
+        seen[s0] = 1;
+        for (let n = 0; n < piece.length; n++) {
+          const px = piece[n] % bw,
+            py = (piece[n] / bw) | 0;
+          for (let ty = Math.max(0, py - L); ty <= Math.min(bh - 1, py + L); ty++)
+            for (let tx = Math.max(0, px - L); tx <= Math.min(bw - 1, px + L); tx++) {
+              const q = ty * bw + tx;
+              if (second[q] && !seen[q]) {
+                seen[q] = 1;
+                piece.push(q);
+              }
+            }
+        }
+        let px0 = bw,
+          py0 = bh,
+          px1 = -1,
+          py1 = -1;
+        let touches = false;
+        for (const p of piece) {
+          const px = p % bw,
+            py = (p / bw) | 0;
+          px0 = Math.min(px0, px);
+          px1 = Math.max(px1, px);
+          py0 = Math.min(py0, py);
+          py1 = Math.max(py1, py);
+          for (let ty = Math.max(0, py - K); ty <= Math.min(bh - 1, py + K) && !touches; ty++)
+            for (let tx = Math.max(0, px - K); tx <= Math.min(bw - 1, px + K) && !touches; tx++)
+              if (keepNear[ty * bw + tx]) touches = true;
+        }
+        const short = Math.max(px1 - px0, py1 - py0) + 1 < HOSE_FINISH.secondMin;
+        if (touches || (g !== 'g4' && short)) for (const p of piece) second[p] = 0;
+      }
+    }
+    // To wall: the design's pixel, its L* moved by the wall around (refined − design, median of wall samples
+    // 7–15 px around off design lines, the render's fixtures and the model's shown hose).
+    const writes: [number, number, number, number][] = [];
+    for (let k = 0; k < second.length; k++) {
+      if (!second[k]) continue;
+      const i = at(k);
+      const u = under(i);
+      if (u < 0) continue;
+      const x = i % w,
+        y = (i / w) | 0;
+      const shifts: number[] = [];
+      for (let dy = -15; dy <= 15; dy += 3)
+        for (let dx = -15; dx <= 15; dx += 3) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) < 7) continue;
+          const nx = x + dx,
+            ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const j = ny * w + nx;
+          if (Number.isNaN(Ldesign[j]) || isLine(j) || isFixture(j)) continue;
+          const lx = nx - x0,
+            ly = ny - y0;
+          if (lx >= 0 && ly >= 0 && lx < bw && ly < bh && (local[ly * bw + lx] || shownAi[ly * bw + lx]))
+            continue;
+          shifts.push(Lshown[j] - Ldesign[j]);
+        }
+      if (shifts.length < HOSE_FINISH.secondSamples) continue;
+      const [Ld, a, b] = rgbToLab(design[u * 4], design[u * 4 + 1], design[u * 4 + 2]);
+      const L = Math.max(0, Math.min(100, Ld + median(shifts)));
+      writes.push([i, ...labToRgb(L, a, b)]);
+    }
+    for (const [i, r, gg, b] of writes) {
+      out[i * 4] = r;
+      out[i * 4 + 1] = gg;
+      out[i * 4 + 2] = b;
+      result.erased = (result.erased ?? 0) + 1;
+    }
+  };
   // step 152 (13.1): a shower on a wall under `lightWall` in dark-d3 / dark-d3s.
   let ringRender: ((i: number) => number) | undefined;
   const darkShower = (shower: FluxFixture, x0: number, y0: number, x1: number, y1: number) => {
@@ -482,6 +649,7 @@ export function finishHoses(input: {
       return false;
     };
     const seen = new Uint8Array(bw * bh);
+    const joinedHere = new Uint8Array(bw * bh);
     for (let s0 = 0; s0 < join.length; s0++) {
       if (!join[s0] || seen[s0]) continue;
       const group = [s0];
@@ -554,10 +722,12 @@ export function finishHoses(input: {
         out[i * 4] = r;
         out[i * 4 + 1] = g;
         out[i * 4 + 2] = bl;
+        joinedHere[p] = 1;
         result.joined++;
         result.plain++;
       }
     }
+    if (dark2) eraseSecond(dark2, x0, y0, bw, bh, local, thin, joinedHere);
   };
   const G = HOSE_FINISH.grow;
   for (const shower of showers) {

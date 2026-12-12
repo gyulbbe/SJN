@@ -14,7 +14,7 @@
  * lines by 1 px, off the render's fixtures, still more than L* 10 off its wall around in the finished picture
  * (the refine moves its colour on dark walls, so not the model's own L*).
  *   npx tsx tests/hose-3d/rest-155.ts [--cand refined-s154default] [--tag app] [--R 16] [--k 1]
- *     [--pictures id,...] [--trees 150,153,new,156]
+ *     [--pictures id,...] [--trees 150,153,new,156,158] [--joins <dir: the joins from this picture (step 158)>]
  * Output: test-results/hose-3d-20261208/rest-155-<tag>.json, docs/plans/pictures/hose-3d/causes-155/*.png
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -34,6 +34,9 @@ const TAG = arg('tag', 'app');
 const R = +arg('R', '16');
 const K = +arg('k', '1');
 const PICTURES = arg('pictures', '').split(',').filter(Boolean);
+// step 158 (18.2): take the joins from this picture dir (the app); a candidate that turns pixels to wall
+// changes them from 'off' too, and they are not joins.
+const JOINS = arg('joins', '');
 type Tree = { name: string; root: string; off: string; summary: string };
 const ALL: Tree[] = [
   {
@@ -59,6 +62,12 @@ const ALL: Tree[] = [
     root: 'test-results/hose-3d-20261212/app',
     off: 'refined-s156off',
     summary: 'refine-app-s156default.json',
+  },
+  {
+    name: '158',
+    root: 'test-results/hose-3d-20261213/app',
+    off: 'refined-s158off',
+    summary: 'refine-app-s158default.json',
   },
 ];
 const TREES = ALL.filter((t) => arg('trees', '150,153').split(',').includes(t.name));
@@ -110,12 +119,13 @@ for (const t of TREES) {
     if (!existsSync(join(t.root, CAND, file))) continue;
     const scene = id.replace(/-\d+$/, '');
     const sd = join(t.root, 'scenes', scene);
-    const [fin, off, raw, cap, beh] = await Promise.all([
+    const [fin, off, raw, cap, beh, jo] = await Promise.all([
       rgba(join(t.root, CAND, file)),
       rgba(join(t.root, t.off, file)),
       rgba(join(t.root, 'original', file)),
       rgba(join(sd, 'capture.png')),
       rgba(join(sd, 'behind.png')),
+      JOINS ? rgba(join(t.root, JOINS, file)) : Promise.resolve(undefined),
     ]);
     const { dx, dy } = (
       JSON.parse(readFileSync(join(t.root, `${CAND}-faces`, `${id}.json`), 'utf8')) as {
@@ -210,8 +220,9 @@ for (const t of TREES) {
       const offL = (k: number) => Lab(off, g(k))[0];
       for (let k = 0; k < joined.length; k++) {
         const i = g(k);
-        if (same(fin, off, i)) continue;
-        if (same(fin, raw, i)) row.revived = (row.revived as number) + 1;
+        const from = jo ?? fin;
+        if (same(from, off, i)) continue;
+        if (same(from, raw, i)) row.revived = (row.revived as number) + 1;
         else joined[k] = 1;
       }
       // The model's hose shown in the finished picture.

@@ -141,6 +141,10 @@ describe('finishHoses', () => {
       'rest-f3',
       'rest-f4',
       'rest-light',
+      'dark2-g1',
+      'dark2-g2',
+      'dark2-g3',
+      'dark2-g4',
     ] as const) {
       const out = finishHoses({ ...base, raw: drawn, fixtures: [], mode });
       expect(out.image.data).toEqual(shown.data);
@@ -418,5 +422,94 @@ describe('finishHoses', () => {
         finishHoses({ ...light, mode: 'dark-d3s' }).image.data,
       );
     }, 20000);
+  });
+
+  describe('step 158 (18.1): dark2, the second line beside a dark wall join', () => {
+    const tone = (p: Pixels, v: number) => {
+      const data = new Uint8ClampedArray(p.data);
+      for (let i = 0; i < data.length; i += 4) if (data[i] === 230 || data[i] === 228) data.fill(v, i, i + 3);
+      return { ...p, data };
+    };
+    // The model's hose drawn `by` px right of the render's (rows `from`–`to` of the result), on a wall of 60.
+    const shifted = (by: number, from = 0, to = RH) =>
+      paint(RW, RH, (u, v) => {
+        const { x, y } = toCapture(u - by, v);
+        return inHose(x, y) && v >= from && v < to ? 110 : 60;
+      });
+    const mid = Math.round(RH / 2);
+    const cols: number[] = [];
+    for (let u = 0; u < RW; u++) if (inHose(toCapture(u, mid).x, toCapture(u, mid).y)) cols.push(u);
+    const right = Math.max(...cols);
+    const at = (p: Pixels, u: number, v = mid) => p.data[(v * RW + u) * 4];
+    const dark = { ...base, capture: tone(capture, 60), behind: tone(behind, 60) };
+
+    it('dark2-g1 turns the model hose left 12 px beside a join to wall; dark-d3s keeps it', () => {
+      // The refine left the model's hose (12 px right) and painted wall over the render's path: a break.
+      const left = shifted(12);
+      const input = { ...dark, shown: left, raw: left, fixtures: [shower] };
+      const d3s = finishHoses({ ...input, mode: 'dark-d3s' });
+      const g1 = finishHoses({ ...input, mode: 'dark2-g1' });
+      expect(d3s.joined).toBeGreaterThan(0);
+      expect(g1.joined).toBe(d3s.joined);
+      expect(at(d3s.image, right + 12)).toBe(110);
+      expect(g1.erased).toBeGreaterThan(0);
+      expect(Math.abs(at(g1.image, right + 12) - 60)).toBeLessThanOrEqual(2);
+      // Off the second line nothing changes: the join is the same.
+      expect(at(g1.image, right)).toBe(at(d3s.image, right));
+      // G4 keeps only pieces at the render's thick parts: none here, so it is G1.
+      expect(finishHoses({ ...input, mode: 'dark2-g4' }).image.data).toEqual(g1.image.data);
+    }, 20000);
+
+    it('dark2 erases nothing with no model hose beside the join, and on a light wall is rest-light', () => {
+      // The model drew the hose on the render's path; the refine painted wall over it: joined, nothing beside.
+      const onPath = { ...dark, shown: tone(shown, 60), raw: tone(drawn, 60), fixtures: [shower] };
+      const g1 = finishHoses({ ...onPath, mode: 'dark2-g1' });
+      expect(g1.joined).toBeGreaterThan(0);
+      expect(g1.erased ?? 0).toBe(0);
+      expect(g1.image.data).toEqual(finishHoses({ ...onPath, mode: 'rest-light' }).image.data);
+      // A light wall: dark2 is rest-light (F1 there).
+      const lightRaw = paint(RW, RH, (u, v) => {
+        const { x, y } = toCapture(u - 4, v);
+        return inHose(x, y) ? 110 : 228;
+      });
+      const light = { ...base, raw: lightRaw, fixtures: [shower] };
+      for (const g of ['dark2-g1', 'dark2-g2', 'dark2-g3', 'dark2-g4'] as const)
+        expect(finishHoses({ ...light, mode: g }).image.data).toEqual(
+          finishHoses({ ...light, mode: 'rest-light' }).image.data,
+        );
+      // A dark-wall photo shower: rest-light (dark-d3s's photo ①).
+      const photo = { ...shower, facing: 'front' as const };
+      const left = shifted(12);
+      const photoInput = { ...dark, shown: left, raw: left, fixtures: [photo] };
+      expect(finishHoses({ ...photoInput, mode: 'dark2-g1' }).image.data).toEqual(
+        finishHoses({ ...photoInput, mode: 'rest-light' }).image.data,
+      );
+    }, 20000);
+
+    it('G2 keeps a piece touching the render (a holder) or shorter than 12 px; G1 erases it', () => {
+      // The render: the hose and a holder block (x 118–127, y 100–111) its lower end; the model's hose
+      // 12 px right of the hose reaches into the holder.
+      const inBlock = (x: number, y: number) => x >= 118 && x <= 127 && y >= 100 && y <= 111;
+      const capture2 = paint(CW, CH, (x, y) => (inHose(x, y) || inBlock(x, y) ? 120 : 60));
+      const mask2: RegionMask = {
+        ...mask,
+        data: grid(CW, CH, (x, y) => inHose(x, y) || inBlock(x, y)).map((v) => (v ? FIXTURE_REGION : 1)),
+      };
+      const left = shifted(12);
+      const input = { ...dark, capture: capture2, mask: mask2, shown: left, raw: left, fixtures: [shower] };
+      const g1 = finishHoses({ ...input, mode: 'dark2-g1' });
+      const g2 = finishHoses({ ...input, mode: 'dark2-g2' });
+      const g4 = finishHoses({ ...input, mode: 'dark2-g4' });
+      expect(g1.erased).toBeGreaterThan(0);
+      expect(at(g1.image, right + 12)).not.toBe(110);
+      expect(at(g2.image, right + 12)).toBe(110);
+      expect(g2.erased ?? 0).toBe(0);
+      expect(at(g4.image, right + 12)).toBe(110);
+      // A short piece (8 rows) off the render: G2 keeps it, G1 erases it.
+      const short = shifted(12, mid - 4, mid + 4);
+      const shortInput = { ...dark, shown: short, raw: short, fixtures: [shower] };
+      expect(at(finishHoses({ ...shortInput, mode: 'dark2-g2' }).image, right + 12)).toBe(110);
+      expect(at(finishHoses({ ...shortInput, mode: 'dark2-g1' }).image, right + 12)).not.toBe(110);
+    }, 30000);
   });
 });
