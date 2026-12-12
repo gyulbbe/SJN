@@ -7,8 +7,11 @@
  * checked against the saved app picture (`--app`), so the inputs are the refine's.
  *   npx tsx tests/hose-3d/time-158.ts [--tree test-results/hose-3d-20261210/app] [--off refined-s152off]
  *     [--app refined-s157default] [--mode dark2-g1] [--runs 5]
+ *     step 159: [--only photo] (file names containing it) [--write refined-<dir>] (the candidate's pictures,
+ *     and the app's frame as <dir>-faces, for the measuring tools: the same pixels the refine writes, as the
+ *     app's check shows)
  */
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import type { Pixels, RegionMask } from '../../src/lib/ai-export/color';
@@ -25,6 +28,8 @@ const OFF = arg('off', 'refined-s152off');
 const APP = arg('app', 'refined-s157default');
 const MODE = arg('mode', 'dark2-g1') as Exclude<HoseMode, 'off'>;
 const RUNS = +arg('runs', '5');
+const ONLY = arg('only', '');
+const WRITE = arg('write', '');
 
 const rgba = async (f: string): Promise<Pixels> => {
   const { data, info } = await sharp(f).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
@@ -41,7 +46,7 @@ for (const file of readdirSync(join(TREE, APP)).filter((f) => f.endsWith('.png')
   const id = file.slice(0, -4);
   const dir = join(TREE, 'scenes', id.replace(/-\d+$/, ''));
   const facesFile = join(TREE, `${APP}-faces`, `${id}.json`);
-  if (!existsSync(join(TREE, OFF, file)) || !existsSync(facesFile)) continue;
+  if (!existsSync(join(TREE, OFF, file)) || !existsSync(facesFile) || !file.includes(ONLY)) continue;
   const fixtures = (
     JSON.parse(readFileSync(join(dir, 'grounding.json'), 'utf8')) as { scene: { fixtures: FluxFixture[] } }
   ).scene.fixtures;
@@ -90,7 +95,17 @@ for (const file of readdirSync(join(TREE, APP)).filter((f) => f.endsWith('.png')
     changed: !eq(appOut!, candOut!),
   };
   rows.push(row);
-  console.log(JSON.stringify(row));
+  console.log(JSON.stringify({ ...row, pasted: finishHoses({ ...input, mode: MODE }).pasted ?? 0 }));
+  if (WRITE) {
+    mkdirSync(join(TREE, WRITE), { recursive: true });
+    mkdirSync(join(TREE, `${WRITE}-faces`), { recursive: true });
+    const { width, height, data } = candOut!;
+    await sharp(Buffer.from(data), { raw: { width, height, channels: 4 } })
+      .removeAlpha()
+      .png()
+      .toFile(join(TREE, WRITE, file));
+    copyFileSync(facesFile, join(TREE, `${WRITE}-faces`, `${id}.json`));
+  }
 }
 const d = rows.map((r) => r.cand - r.app).sort((a, b) => a - b);
 console.log(

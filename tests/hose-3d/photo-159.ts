@@ -266,7 +266,6 @@ for (const t of TREES) {
         return way(pts);
       };
       const renderMid = median([...thin.keys()].filter((k) => thin[k]).map((k) => Lrend[k]));
-      const ringRend = ringRendEarly;
       // Rim: a shower pixel with a 4-neighbour off the shower.
       const rim = new Uint8Array(BW * BH);
       for (let k = 0; k < local.length; k++) {
@@ -347,6 +346,62 @@ for (const t of TREES) {
       if (showCand)
         for (let k = 0; k < local.length; k++)
           if (local[k] && !lostMap[k] && !showCand(k)) add(c, `${thin[k] ? 'thin' : 'thick'}.cand.newLost`);
+      // 19.1: the photo hose's kept share and pieces (thin core: rim off, judged), app and candidate; the
+      // candidate's changed pixels and new blotches (off the render photo by more than 1 px, or a contrast to
+      // the wall more than 6 off the render's).
+      const pieces = (keep: (k: number) => boolean) => {
+        const set = new Uint8Array(BW * BH);
+        for (let k = 0; k < set.length; k++)
+          if (thin[k] && !rim[k] && Math.abs(contrast(k)) >= 2 && keep(k)) set[k] = 1;
+        const seen = new Uint8Array(BW * BH);
+        let count = 0;
+        for (let s0 = 0; s0 < set.length; s0++) {
+          if (!set[s0] || seen[s0]) continue;
+          const stack = [s0];
+          seen[s0] = 1;
+          let size = 0;
+          while (stack.length) {
+            const q = stack.pop()!;
+            size++;
+            const qx = q % BW,
+              qy = (q / BW) | 0;
+            for (let ty = Math.max(0, qy - 1); ty <= Math.min(BH - 1, qy + 1); ty++)
+              for (let tx = Math.max(0, qx - 1); tx <= Math.min(BW - 1, qx + 1); tx++) {
+                const t = ty * BW + tx;
+                if (set[t] && !seen[t]) {
+                  seen[t] = 1;
+                  stack.push(t);
+                }
+              }
+          }
+          if (size >= 3) count++;
+        }
+        return count;
+      };
+      for (let k = 0; k < local.length; k++) {
+        if (!thin[k] || rim[k] || Math.abs(contrast(k)) < 2) continue;
+        add(c, 'core');
+        if (showApp(k)) add(c, 'core.app');
+        if (showCand && showCand(k)) add(c, 'core.cand');
+      }
+      add(c, 'pieces.app', pieces(showApp));
+      if (showCand && Lcand) {
+        add(c, 'pieces.cand', pieces(showCand));
+        const ringCand = ringOf(Lcand);
+        for (let k = 0; k < local.length; k++) {
+          if (!inBox(k)) continue;
+          const i = g(k);
+          if (
+            cand!.data[i * 4] === app.data[i * 4] &&
+            cand!.data[i * 4 + 1] === app.data[i * 4 + 1] &&
+            cand!.data[i * 4 + 2] === app.data[i * 4 + 2]
+          )
+            continue;
+          add(c, 'changed');
+          if (!nearSet((q) => local[q], k, 1)) add(c, 'blotch.off');
+          else if (Math.abs(Lcand[k] - ringCand(k) - contrast(k)) > 6) add(c, 'blotch.tone');
+        }
+      }
       // The model's own hose shown apart (off the render by 2 px) in the final picture, in the box.
       let apartShown = 0;
       for (let k = 0; k < apart.length; k++)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FIXTURE_REGION, type Pixels, type RegionMask } from '../src/lib/ai-export/color';
+import { FIXTURE_REGION, projectCapture, type Pixels, type RegionMask } from '../src/lib/ai-export/color';
 import { fluxInputLayout } from '../src/lib/ai-export/contract';
 import {
   finishHoses,
@@ -145,12 +145,15 @@ describe('finishHoses', () => {
       'dark2-g2',
       'dark2-g3',
       'dark2-g4',
+      'photo-dark-p1',
+      'photo-dark-p2',
+      'photo-dark-p3',
     ] as const) {
       const out = finishHoses({ ...base, raw: drawn, fixtures: [], mode });
       expect(out.image.data).toEqual(shown.data);
       expect(out.revived + out.joined).toBe(0);
     }
-  }, 20000);
+  }, 40000);
 
   it('band keeps the hose the model drew where the refine turned it to wall', () => {
     const out = finishHoses({ ...base, raw: drawn, fixtures: [shower], mode: 'band' });
@@ -510,6 +513,81 @@ describe('finishHoses', () => {
       const shortInput = { ...dark, shown: short, raw: short, fixtures: [shower] };
       expect(at(finishHoses({ ...shortInput, mode: 'dark2-g2' }).image, right + 12)).toBe(110);
       expect(at(finishHoses({ ...shortInput, mode: 'dark2-g1' }).image, right + 12)).not.toBe(110);
+    }, 30000);
+  });
+  describe('step 159 (19.1): photo-dark, the lost pieces of a dark-wall photo shower pasted from the render', () => {
+    const tone = (p: Pixels, v: number) => {
+      const data = new Uint8ClampedArray(p.data);
+      for (let i = 0; i < data.length; i += 4) if (data[i] === 230 || data[i] === 228) data.fill(v, i, i + 3);
+      return { ...p, data };
+    };
+    const photo = { ...shower, facing: 'front' as const };
+    const dark = { ...base, capture: tone(capture, 60), behind: tone(behind, 60) };
+    const onHose = (u: number, v: number) => {
+      const { x, y } = toCapture(u, v);
+      return inHose(x, y);
+    };
+    const wall = paint(RW, RH, () => 60);
+    const mid = Math.round(RH / 2);
+    const cols: number[] = [];
+    for (let u = 0; u < RW; u++) if (onHose(u, mid)) cols.push(u);
+    const centre = cols[cols.length >> 1];
+    const at = (p: Pixels, u: number, v = mid) => p.data[(v * RW + u) * 4];
+    const modes = ['photo-dark-p1', 'photo-dark-p2', 'photo-dark-p3'] as const;
+
+    it('pastes the hose of the render photo where the refine left wall and the model drew none', () => {
+      const input = { ...dark, shown: wall, raw: wall, fixtures: [photo] };
+      const app = finishHoses({ ...input, mode: 'rest-light' });
+      expect(app.image.data).toEqual(wall.data);
+      for (const mode of modes) {
+        const out = finishHoses({ ...input, mode });
+        expect(out.pasted).toBeGreaterThan(100);
+        // The render's grey (120), its L* moved by the wall difference (none here).
+        expect(Math.abs(at(out.image, centre) - 120)).toBeLessThanOrEqual(2);
+        // The rim goes with the piece.
+        expect(at(out.image, cols[0])).not.toBe(60);
+      }
+    }, 30000);
+
+    it('pastes nothing where the photo still shows, or only its soft 1 px rim is gone (the cause of F4)', () => {
+      // The render on the result's grid: the hose with a soft 1 px rim each side (blended with the wall).
+      const kept = projectCapture(dark.capture, layout, { width: RW, height: RH });
+      expect(at(kept, cols[0] - 1)).toBeGreaterThan(60);
+      expect(at(kept, cols[0] - 1)).toBeLessThan(120);
+      // A model hose as wide as the hose without that rim: the rim shows wall.
+      const rimGone = paint(RW, RH, (u, v) => (onHose(u, v) ? 120 : 60));
+      for (const shown of [kept, rimGone]) {
+        const input = { ...dark, shown, raw: wall, fixtures: [photo] };
+        const app = finishHoses({ ...input, mode: 'rest-light' }).image.data;
+        for (const mode of modes) {
+          const out = finishHoses({ ...input, mode });
+          expect(out.pasted ?? 0).toBe(0);
+          expect(out.image.data).toEqual(app);
+        }
+      }
+    }, 30000);
+
+    it('P2 leaves a lost piece with the hose the model drew shown beside it; P1 pastes it', () => {
+      // The refine kept the model's hose drawn 12 px right and painted wall over the render's path.
+      const aside = paint(RW, RH, (u, v) => (onHose(u - 12, v) ? 110 : 60));
+      const input = { ...dark, shown: aside, raw: aside, fixtures: [photo] };
+      expect(finishHoses({ ...input, mode: 'photo-dark-p1' }).pasted).toBeGreaterThan(100);
+      const p2 = finishHoses({ ...input, mode: 'photo-dark-p2' });
+      expect(p2.pasted ?? 0).toBe(0);
+      expect(p2.image.data).toEqual(finishHoses({ ...input, mode: 'rest-light' }).image.data);
+    }, 30000);
+
+    it('is rest-light on a light wall, on a standard shower and with no shower', () => {
+      const light = { ...base, raw: empty, fixtures: [photo] };
+      const standardDark = { ...dark, shown: wall, raw: wall, fixtures: [shower] };
+      for (const input of [light, { ...base, raw: empty, fixtures: [shower] }, standardDark]) {
+        const app = finishHoses({ ...input, mode: 'rest-light' }).image.data;
+        for (const mode of modes) {
+          const out = finishHoses({ ...input, mode });
+          expect(out.image.data).toEqual(app);
+          expect(out.pasted).toBeUndefined();
+        }
+      }
     }, 30000);
   });
 });

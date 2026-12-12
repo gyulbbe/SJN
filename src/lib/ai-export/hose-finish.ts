@@ -77,7 +77,10 @@ export type HoseMode =
   | 'dark2-g1'
   | 'dark2-g2'
   | 'dark2-g3'
-  | 'dark2-g4';
+  | 'dark2-g4'
+  | 'photo-dark-p1'
+  | 'photo-dark-p2'
+  | 'photo-dark-p3';
 
 /** Written before the results (docs/hose-3d-20261208.md 8.1). */
 export const HOSE_FINISH = {
@@ -140,6 +143,16 @@ export const HOSE_FINISH = {
   secondKeep: 2,
   secondMin: 12,
   secondSamples: 8,
+  /**
+   * step 159 (19.1) photo-dark: a dark-wall photo shower's thin part (its 1 px rim off) is lost where the
+   * picture after ① shows less than `photoKeep` of the render's contrast to its wall (render pixels under
+   * `photoFlat` off their wall are not judged); P2 skips a lost piece with the model's hose shown
+   * `asideFrom`–`secondTo` px beside it (the same way within `sameWay`) of at least `aside` × its pixels; P3
+   * pastes a thick part whose core lost more than `photoThick`.
+   */
+  photoKeep: 0.5,
+  photoFlat: 2,
+  photoThick: 0.5,
 } as const;
 
 /** Principal way (radians, 0–π) of points, or NaN under three. */
@@ -268,6 +281,8 @@ export type HoseFinish = {
   walls: { wallL: number; done: boolean }[];
   /** step 158 (`dark2-gN` only): the second line's pixels turned to wall. */
   erased?: number;
+  /** step 159 (`photo-dark-pN` only): the render photo's pixels pasted. */
+  pasted?: number;
 };
 
 export function finishHoses(input: {
@@ -326,14 +341,17 @@ export function finishHoses(input: {
   const rest = mode === 'rest' || mode.startsWith('rest-');
   // step 158: `dark2-gN` is `rest-light` with the dark wall's second line erased (18.1).
   const dark2 = mode.startsWith('dark2-') ? (mode.slice(6) as 'g1' | 'g2' | 'g3' | 'g4') : undefined;
+  // step 159: `photo-dark-pN` is `rest-light` with a dark-wall photo shower's lost pieces pasted (19.1).
+  const photoDark = mode.startsWith('photo-dark-') ? (mode.slice(11) as 'p1' | 'p2' | 'p3') : undefined;
   // `rest`: the fixes that passed the tuning set (15.2: F1 and F3).
   const fix = (f: 'f1' | 'f2' | 'f3' | 'f4') =>
     (mode === 'rest' && (f === 'f1' || f === 'f3')) || mode === `rest-${f}`;
   // `rest-light` (step 156): F1's light-wall part only, on a standard shower (blind sheet 10: light 6/1/1,
   // dark 1/2/2, F3 1/2/0); a photo shower stays as `dark-d3s`.
   const f1Light = (shower: FluxFixture) =>
-    fix('f1') || ((mode === 'rest-light' || dark2 !== undefined) && !isPhotoShower(shower));
-  const base = rest || dark2 ? 'dark-d3s' : mode;
+    fix('f1') ||
+    ((mode === 'rest-light' || dark2 !== undefined || photoDark !== undefined) && !isPhotoShower(shower));
+  const base = rest || dark2 || photoDark ? 'dark-d3s' : mode;
   const lightModes = base === 'mix-light' || base === 'dark-d3' || base === 'dark-d3s' || base === 'grey-45';
   const darkMode = base === 'dark-d3' || base === 'dark-d3s';
   // The median L* 7–15 px around (sampled every 3 px), per picture, computed once per pixel.
@@ -603,6 +621,144 @@ export function finishHoses(input: {
   };
   // step 152 (13.1): a shower on a wall under `lightWall` in dark-d3 / dark-d3s.
   let ringRender: ((i: number) => number) | undefined;
+  let Lrender: Float32Array | undefined;
+  const renderRing = () => {
+    if (!ringRender || !Lrender) {
+      const L = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        const u = under(i);
+        L[i] = u < 0 ? NaN : lightness(render, u);
+      }
+      Lrender = L;
+      ringRender = ringOf(L);
+    }
+    return { Lr: Lrender, ring: ringRender };
+  };
+  // step 159 (19.1): a dark-wall photo shower's lost pieces take the render photo's pixels, whole.
+  const pastePhoto = (
+    p: 'p1' | 'p2' | 'p3',
+    x0: number,
+    y0: number,
+    bw: number,
+    bh: number,
+    local: Uint8Array,
+    thin: Uint8Array,
+  ) => {
+    const { Lr, ring } = renderRing();
+    const at = (k: number) => (y0 + ((k / bw) | 0)) * w + x0 + (k % bw);
+    const isLocal = (lx: number, ly: number) =>
+      lx >= 0 && ly >= 0 && lx < bw && ly < bh && local[ly * bw + lx] === 1;
+    // The render's contrast to its wall, and whether the picture after ① still shows half of it.
+    const contrast = (i: number) => Lr[i] - ring(i);
+    const judged = (k: number) => {
+      const c = contrast(at(k));
+      return !Number.isNaN(c) && Math.abs(c) >= HOSE_FINISH.photoFlat;
+    };
+    const lost = (k: number) => {
+      const i = at(k);
+      const c = contrast(i);
+      return Math.sign(c) * (Lshown[i] - ringShown(i)) < HOSE_FINISH.photoKeep * Math.abs(c);
+    };
+    const rim = new Uint8Array(bw * bh);
+    for (let k = 0; k < local.length; k++) {
+      if (!local[k]) continue;
+      const lx = k % bw,
+        ly = (k / bw) | 0;
+      if (!isLocal(lx + 1, ly) || !isLocal(lx - 1, ly) || !isLocal(lx, ly + 1) || !isLocal(lx, ly - 1))
+        rim[k] = 1;
+    }
+    const gone = new Uint8Array(bw * bh);
+    for (let k = 0; k < thin.length; k++) if (thin[k] && !rim[k] && judged(k) && lost(k)) gone[k] = 1;
+    const paste = new Uint8Array(bw * bh);
+    // P2: the model's hose shown beside a piece (drawn, still shown, off the design's lines and the render's
+    // shower by 2 px).
+    let shownAi: Uint8Array | undefined;
+    const aiShown = () => {
+      if (shownAi) return shownAi;
+      shownAi = new Uint8Array(bw * bh);
+      for (let k = 0; k < shownAi.length; k++) {
+        const i = at(k);
+        if (!isDrawn(i) || Math.abs(Lshown[i] - ringShown(i)) <= HOSE_FINISH.drawn) continue;
+        const lx = k % bw,
+          ly = (k / bw) | 0;
+        if (near(i % w, (i / w) | 0, 1, isLine)) continue;
+        let onRender = false;
+        for (let ty = Math.max(0, ly - 2); ty <= Math.min(bh - 1, ly + 2) && !onRender; ty++)
+          for (let tx = Math.max(0, lx - 2); tx <= Math.min(bw - 1, lx + 2) && !onRender; tx++)
+            if (local[ty * bw + tx]) onRender = true;
+        if (!onRender) shownAi[k] = 1;
+      }
+      return shownAi;
+    };
+    for (const group of groupsOf(gone, bw, bh)) {
+      if (p !== 'p1') {
+        const ai = aiShown();
+        const R = HOSE_FINISH.secondTo;
+        const dist = new Map<number, number>();
+        for (const q of group) {
+          const qx = q % bw,
+            qy = (q / bw) | 0;
+          for (let ty = Math.max(0, qy - R); ty <= Math.min(bh - 1, qy + R); ty++)
+            for (let tx = Math.max(0, qx - R); tx <= Math.min(bw - 1, qx + R); tx++) {
+              const t = ty * bw + tx;
+              if (!ai[t]) continue;
+              const d = Math.max(Math.abs(tx - qx), Math.abs(ty - qy));
+              const was = dist.get(t);
+              if (was === undefined || d < was) dist.set(t, d);
+            }
+        }
+        const groupWay = principalWay(group.map((q) => [q % bw, (q / bw) | 0] as const));
+        let aside = 0;
+        for (const [t, d] of dist) {
+          if (d < HOSE_FINISH.asideFrom) continue;
+          const way = wayAt(ai, bw, bh, t % bw, (t / bw) | 0);
+          if (!Number.isNaN(groupWay) && !Number.isNaN(way) && wayOff(groupWay, way) > HOSE_FINISH.sameWay)
+            continue;
+          aside++;
+        }
+        if (aside >= HOSE_FINISH.aside * group.length) continue;
+      }
+      // The piece and the render photo's pixels within 1 px (its rim).
+      for (const q of group) {
+        const qx = q % bw,
+          qy = (q / bw) | 0;
+        for (let ty = Math.max(0, qy - 1); ty <= Math.min(bh - 1, qy + 1); ty++)
+          for (let tx = Math.max(0, qx - 1); tx <= Math.min(bw - 1, qx + 1); tx++)
+            if (local[ty * bw + tx]) paste[ty * bw + tx] = 1;
+      }
+    }
+    // P3: a thick part (8-connected) whose judged core lost more than `photoThick`, whole.
+    if (p === 'p3') {
+      const thick = local.map((v, k) => (v && !thin[k] ? 1 : 0));
+      for (const part of groupsOf(thick, bw, bh)) {
+        let judgedCore = 0,
+          lostCore = 0;
+        for (const k of part) {
+          if (rim[k] || !judged(k)) continue;
+          judgedCore++;
+          if (lost(k)) lostCore++;
+        }
+        if (judgedCore && lostCore > HOSE_FINISH.photoThick * judgedCore) for (const k of part) paste[k] = 1;
+      }
+    }
+    // The render's colour, L* moved by the refined wall around minus the render's (as D3).
+    const writes: [number, number, number, number][] = [];
+    for (let k = 0; k < paste.length; k++) {
+      if (!paste[k]) continue;
+      const i = at(k);
+      const u = under(i);
+      if (u < 0) continue;
+      const [L, a, b] = rgbToLab(render[u * 4], render[u * 4 + 1], render[u * 4 + 2]);
+      const shift = ringShown(i) - ring(i);
+      writes.push([i, ...labToRgb(Math.max(0, Math.min(100, L + (Number.isNaN(shift) ? 0 : shift))), a, b)]);
+    }
+    for (const [i, r, g, b] of writes) {
+      out[i * 4] = r;
+      out[i * 4 + 1] = g;
+      out[i * 4 + 2] = b;
+    }
+    result.pasted = (result.pasted ?? 0) + writes.length;
+  };
   const darkShower = (shower: FluxFixture, x0: number, y0: number, x1: number, y1: number) => {
     const { bw, bh, local, thin, renderMid } = renderShower(x0, y0, x1, y1);
     if (isPhotoShower(shower)) {
@@ -621,17 +777,11 @@ export function finishHoses(input: {
         Lshown[i] = Lraw[i];
       }
       result.revived += revived.length;
+      if (photoDark) pastePhoto(photoDark, x0, y0, bw, bh, local, thin);
       // F4: the photo's thin part is then joined as a standard model's.
       if (!fix('f4')) return;
     }
-    if (!ringRender) {
-      const Lrender = new Float32Array(n);
-      for (let i = 0; i < n; i++) {
-        const u = under(i);
-        Lrender[i] = u < 0 ? NaN : lightness(render, u);
-      }
-      ringRender = ringOf(Lrender);
-    }
+    renderRing();
     const gone = new Uint8Array(bw * bh);
     for (let k = 0; k < thin.length; k++) {
       if (!thin[k]) continue;
@@ -717,7 +867,7 @@ export function finishHoses(input: {
         const u = under(i);
         if (u < 0) continue;
         const [Lr, a, b] = rgbToLab(render[u * 4], render[u * 4 + 1], render[u * 4 + 2]);
-        const shift = ringShown(i) - ringRender(i);
+        const shift = ringShown(i) - ringRender!(i);
         const [r, g, bl] = labToRgb(Math.max(0, Math.min(100, Lr + (Number.isNaN(shift) ? 0 : shift))), a, b);
         out[i * 4] = r;
         out[i * 4 + 1] = g;
