@@ -74,6 +74,13 @@ const ALL: Tree[] = [
     app: 'refined-s159default',
     summary: 'refine-app-s159default.json',
   },
+  {
+    name: '160',
+    root: 'test-results/hose-3d-20261215/app',
+    off: 'refined-s160off',
+    app: 'refined-s160default',
+    summary: 'refine-app-s160default.json',
+  },
 ];
 const TREES = ALL.filter((t) => arg('trees', '150,153,155155,158').split(',').includes(t.name));
 

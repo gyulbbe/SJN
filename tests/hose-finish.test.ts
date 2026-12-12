@@ -533,7 +533,7 @@ describe('finishHoses', () => {
     for (let u = 0; u < RW; u++) if (onHose(u, mid)) cols.push(u);
     const centre = cols[cols.length >> 1];
     const at = (p: Pixels, u: number, v = mid) => p.data[(v * RW + u) * 4];
-    const modes = ['photo-dark-p1', 'photo-dark-p2', 'photo-dark-p3'] as const;
+    const modes = ['photo-dark-p1', 'photo-dark-p2', 'photo-dark-p3', 'photo-dark-p4'] as const;
 
     it('pastes the hose of the render photo where the refine left wall and the model drew none', () => {
       const input = { ...dark, shown: wall, raw: wall, fixtures: [photo] };
@@ -577,6 +577,44 @@ describe('finishHoses', () => {
       expect(p2.image.data).toEqual(finishHoses({ ...input, mode: 'rest-light' }).image.data);
     }, 30000);
 
+    it('P4 turns the model hose left beside the pasted piece to wall as a whole piece; P3 keeps it', () => {
+      // A 60 px stretch of the model's hose 12 px right (inside the shower box + 8 px), wall on the render's
+      // path: under half the lost piece, so P3 (as P2) still pastes.
+      const inStretch = (u: number, v: number) => onHose(u - 12, v) && v >= mid && v < mid + 60;
+      const aside = paint(RW, RH, (u, v) => (inStretch(u, v) ? 110 : 60));
+      const input = { ...dark, shown: aside, raw: aside, fixtures: [photo] };
+      const p3 = finishHoses({ ...input, mode: 'photo-dark-p3' });
+      const p4 = finishHoses({ ...input, mode: 'photo-dark-p4' });
+      expect(p4.pasted).toBe(p3.pasted);
+      expect(p3.pasted).toBeGreaterThan(100);
+      expect(at(p3.image, centre + 12)).toBe(110);
+      expect(p4.erased).toBeGreaterThan(100);
+      // Every pixel of the model's hose goes to the wall (the design 60 moved by the wall around: none).
+      for (let v = 0; v < RH; v++)
+        for (let u = 0; u < RW; u++)
+          if (onHose(u - 12, v))
+            expect(Math.abs(p4.image.data[(v * RW + u) * 4] - 60)).toBeLessThanOrEqual(2);
+      // The pasted hose stays as P3 pasted it.
+      expect(at(p4.image, centre)).toBe(at(p3.image, centre));
+    }, 30000);
+
+    it('P4 leaves the model hose where the 3D input has a fixture part (capture differs from behind)', () => {
+      // A bright part in the 3D input under the model's hose 12 px right (capture x 124–125).
+      const withPart = (p: Pixels) => {
+        const data = new Uint8ClampedArray(p.data);
+        for (let y = 30; y < 130; y++)
+          for (const x of [124, 125]) data.fill(200, (y * CW + x) * 4, (y * CW + x) * 4 + 3);
+        return { ...p, data };
+      };
+      const aside = paint(RW, RH, (u, v) => (onHose(u - 12, v) && v >= mid && v < mid + 60 ? 110 : 60));
+      const input = { ...dark, capture: withPart(dark.capture), shown: aside, raw: aside, fixtures: [photo] };
+      const p3 = finishHoses({ ...input, mode: 'photo-dark-p3' });
+      const p4 = finishHoses({ ...input, mode: 'photo-dark-p4' });
+      expect(p3.pasted).toBeGreaterThan(100);
+      expect(p4.erased ?? 0).toBe(0);
+      expect(p4.image.data).toEqual(p3.image.data);
+    }, 30000);
+
     it('is rest-light on a light wall, on a standard shower and with no shower', () => {
       const light = { ...base, raw: empty, fixtures: [photo] };
       const standardDark = { ...dark, shown: wall, raw: wall, fixtures: [shower] };
@@ -586,6 +624,7 @@ describe('finishHoses', () => {
           const out = finishHoses({ ...input, mode });
           expect(out.image.data).toEqual(app);
           expect(out.pasted).toBeUndefined();
+          expect(out.erased).toBeUndefined();
         }
       }
     }, 30000);
