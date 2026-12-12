@@ -153,7 +153,8 @@ export function hoseSpecs(materialIds: readonly string[], drafts: Draft[] = DRAF
     const standard: StandardSpec[] = [];
     const products: SceneSpec['products'] = [];
     if (d.variant === 'photo')
-      products.push({ id: 'photo-shower', materialId: one(SHOWER), face: 'back', u: 0.3, v: 0.45 });
+      // Step 159: on the draft's wall (back u 0.3 as before; a side wall at u 0.5).
+      products.push({ id: 'photo-shower', materialId: one(SHOWER), face: d.face, u, v: 0.45 });
     else standard.push(shower(d.variant, d.face, u));
     if (d.beside === 'basin') standard.push(BASIN);
     else products.push({ id: 'photo-toilet', materialId: one(w.toilet), face: 'floor', u: 0.72, v: 0.2 });
@@ -258,4 +259,23 @@ export const DRAFTS_158: Draft[] = [
   { variant: 'handheld-rail', wall: 'white', face: 'left', beside: 'toilet' },
   { variant: 'overhead-set', wall: 'beige', face: 'back', beside: 'basin' },
   { variant: 'photo', wall: 'black', face: 'back', beside: 'toilet' },
+];
+/**
+ * Step 159 (19절): dark-wall photo showers nobody has seen, for the blind sheet 13 (`photo-dark`). The one
+ * registered photo shower (라우치 미스틱 3037N) on black, grey 66517 and olive, on the back wall beside a toilet
+ * or the basin and on the side walls (15); two light-wall photo showers and two dark-wall standard ones (the
+ * byte check). SIDE_TILE_SPECS=hose7, seed 159159.
+ */
+export const DRAFTS_159: Draft[] = [
+  ...(['black', 'grey', 'olive'] as const).flatMap((wall): Draft[] => [
+    { variant: 'photo', wall, face: 'back', beside: 'toilet' },
+    { variant: 'photo', wall, face: 'back', beside: 'basin' },
+    { variant: 'photo', wall, face: 'left', beside: 'toilet' },
+    { variant: 'photo', wall, face: 'left', beside: 'basin' },
+    { variant: 'photo', wall, face: 'right', beside: 'basin' },
+  ]),
+  { variant: 'photo', wall: 'white', face: 'back', beside: 'basin' },
+  { variant: 'photo', wall: 'beige', face: 'left', beside: 'toilet' },
+  { variant: 'handheld-rail', wall: 'black', face: 'back', beside: 'toilet' },
+  { variant: 'hand-spray', wall: 'olive', face: 'left', beside: 'basin' },
 ];
