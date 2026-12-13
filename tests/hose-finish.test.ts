@@ -590,7 +590,7 @@ describe('finishHoses', () => {
       expect(p2.image.data).toEqual(finishHoses({ ...input, mode: 'rest-light' }).image.data);
     }, 30000);
 
-    it("'photo-dark' (the app since step 161) is P3 on a dark-wall photo shower", () => {
+    it("'photo-dark' (the app of 416f89f, step 161) is P3 on a dark-wall photo shower", () => {
       const aside = paint(RW, RH, (u, v) => (onHose(u - 12, v) && v >= mid && v < mid + 60 ? 110 : 60));
       for (const shown of [wall, aside]) {
         const input = { ...dark, shown, raw: shown, fixtures: [photo] };
@@ -740,6 +740,23 @@ describe('finishHoses', () => {
       expect(tap.image.data).toEqual(app.image.data);
       expect(at(tap.image, centre + 20)).toBe(220);
     }, 30000);
+
+    it('l1 works only on a light-wall photo shower, d3 only on a dark-wall one (the app since step 163)', () => {
+      const dark = { ...base, capture: tone(capture, 60), behind: tone(behind, 60) };
+      // l1's case (the model hose drawn wider, all turned to wall) on a dark wall: l1 does nothing there.
+      const darkWall = paint(RW, RH, () => 60);
+      const wide = paint(RW, RH, (u, v) => (onHose(u, v) || onHose(u - 2, v) || onHose(u + 2, v) ? 110 : 60));
+      const onDark = { ...dark, shown: darkWall, raw: wide, fixtures: [photo] };
+      expect(finishHoses({ ...onDark, mode: 'photo-tap-l1' }).image.data).toEqual(
+        finishHoses({ ...onDark, mode: 'photo-dark' }).image.data,
+      );
+      // d3's case (the photo drawn over far off the render) on a light wall: d3 does nothing there.
+      const over = paint(RW, RH, (u, v) => (onHose(u, v) ? 20 : 228));
+      const onLight = { ...base, shown: over, raw: over, fixtures: [photo] };
+      const d3 = finishHoses({ ...onLight, mode: 'photo-tap-d3' });
+      expect(d3.image.data).toEqual(finishHoses({ ...onLight, mode: 'photo-dark' }).image.data);
+      expect(d3.pasted).toBeUndefined();
+    }, 40000);
 
     it("is 'photo-dark' on standard showers, with no shower, and on a photo shown as rendered", () => {
       const dark = { ...base, capture: tone(capture, 60), behind: tone(behind, 60) };

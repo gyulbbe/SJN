@@ -384,7 +384,8 @@ export function finishHoses(input: {
   // `photo-dark` (the app since step 161) is P3 (20.2, blind sheet 13 14/0/0).
   // step 162: `photo-tap-lN` (light wall) / `-dN` (dark wall) is `photo-dark` with one fix of a photo
   // shower's doubled mixer (22.1).
-  // `photo-tap` is l1 + d3, the two that passed the tuning set (22.2).
+  // `photo-tap` (the app since step 163) is l1 + d3, the two chosen on the tuning set (22.2; blind sheet 14
+  // 10/1/5). l2, d1, d2 dropped and l3 passed but not chosen (22.2): kept for tests.
   const tap = mode === 'photo-tap' ? 'l1d3' : mode.startsWith('photo-tap-') ? mode.slice(10) : undefined;
   const tapL = tap === 'l1d3' ? 'l1' : tap === 'l1' || tap === 'l2' || tap === 'l3' ? tap : undefined;
   const tapD = tap === 'l1d3' ? 'd3' : tap === 'd1' || tap === 'd2' || tap === 'd3' ? tap : undefined;

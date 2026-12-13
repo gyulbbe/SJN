@@ -224,8 +224,15 @@ export type RefineTuning = {
    */
   pasteSpeck?: false;
   /**
-   * Shower hoses after every other step (hose-finish.ts, docs/hose-3d-20261208.md 8–21절, steps 146–161).
-   * Absent: 'photo-dark', the app since step 161: 'rest-light' below, plus on a dark-wall (L* < 55) photo
+   * Shower hoses after every other step (hose-finish.ts, docs/hose-3d-20261208.md 8–23절, steps 146–163).
+   * Absent: 'photo-tap', the app since step 163: 'photo-dark' below, plus on a photo shower the doubled
+   * mixer fixed (22절): on a light wall (L* 55 or more) ① revives only on the render photo and its lost
+   * pieces are pasted from the render (l1: dark rim 2460 → 78 px, photo hose shown 0.33 → 1.00); on a dark
+   * wall the pieces the model drew over the photo far off the render's contrast are pasted from the render
+   * (d3: 587 → 4 px). New scenes 162162: rim 513 → 14, drawn-over 67 → 0; blind sheet 14 10/1/5 (left: black
+   * dots on a pasted mixer, a brownish pasted piece on black side walls, a dotted rim over a stone-wall
+   * mixer, grey walls nearly unchanged). Pictures with no photo shower are byte for byte 'photo-dark'.
+   * 'photo-dark', the app of 416f89f (step 161): 'rest-light' below, plus on a dark-wall (L* < 55) photo
    * shower the lost pieces of the render photo's hose, handset and mixer pasted whole from the render (P3;
    * the model redraws a dark-wall photo shower elsewhere, 19.0). Tuning set 20: photo hose shown 0.19 →
    * 0.99; new scenes 160160: 0.28 → 0.98, white spots and bright lines off the design unchanged, +0.34 s;
@@ -250,7 +257,9 @@ export type RefineTuning = {
    * 'dark-d3s': the app of 064965c (steps 154–156); 'mix-light': the app of 07efd15 (dark walls left as the
    * refine left them); 'off': the app before 8cc9c07; 'band', 'mix', 'dark-d3' and 'grey-45' (dropped, 13.2),
    * 'rest', 'rest-f1' … 'rest-f4' (dropped, 15.6), 'dark2-g1' … 'g4' (dropped, 18.4) and 'photo-dark-p1',
-   * 'p2', 'p4' (not chosen, 20.2) stay for tests; 'photo-dark-p3' is 'photo-dark'.
+   * 'p2', 'p4' (not chosen, 20.2), 'photo-tap-l2', 'photo-tap-d1', 'photo-tap-d2' (dropped, 22.2) and
+   * 'photo-tap-l3' (passed, not chosen, 22.2) stay for tests; 'photo-dark-p3' is 'photo-dark';
+   * 'photo-tap-l1' / 'photo-tap-d3' are 'photo-tap' on one side only.
    */
   hose?: HoseMode;
   carried?:
@@ -301,7 +310,7 @@ export const EMPTY_CUT_BASIN = { ratio: 1.05 } as const;
 
 export function refineCurrentResult(input: RefineInput): CurrentRefine {
   const refined = refineResult(input);
-  const mode = input.tuning?.hose ?? 'photo-dark';
+  const mode = input.tuning?.hose ?? 'photo-tap';
   if (mode === 'off' || !refined.shown || !input.behind || !refined.review.framing.aligned) return refined;
   const { dx, dy } = refined.review.framing;
   const hoses = finishHoses({
