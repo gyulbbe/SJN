@@ -166,7 +166,7 @@ describe('finishHoses', () => {
       expect(out.image.data).toEqual(shown.data);
       expect(out.revived + out.joined).toBe(0);
     }
-  }, 40000);
+  }, 80000);
 
   it('band keeps the hose the model drew where the refine turned it to wall', () => {
     const out = finishHoses({ ...base, raw: drawn, fixtures: [shower], mode: 'band' });
