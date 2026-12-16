@@ -329,3 +329,24 @@ export const DRAFTS_162: Draft[] = [
   { variant: 'handheld-wall', wall: 'white', face: 'back', beside: 'basin' },
   { variant: 'hand-spray', wall: 'black', face: 'back', beside: 'toilet' },
 ];
+/** Step 166 (docs/hose-3d-20261208.md 25.1): photo showers for the pasted photo's grain and colour, seed 166166. */
+export const DRAFTS_166: Draft[] = [
+  { variant: 'photo', wall: 'white', face: 'back', beside: 'toilet' },
+  { variant: 'photo', wall: 'white', face: 'right', beside: 'basin' },
+  { variant: 'photo', wall: 'beige', face: 'left', beside: 'basin' },
+  { variant: 'photo', wall: 'beige', face: 'back', beside: 'toilet' },
+  { variant: 'photo', wall: 'stone', face: 'right', beside: 'toilet' },
+  { variant: 'photo', wall: 'stone', face: 'back', beside: 'basin' },
+  { variant: 'photo', wall: 'black', face: 'left', beside: 'basin' },
+  { variant: 'photo', wall: 'black', face: 'right', beside: 'toilet' },
+  { variant: 'photo', wall: 'black', face: 'right', beside: 'basin' },
+  { variant: 'photo', wall: 'black', face: 'back', beside: 'basin' },
+  { variant: 'photo', wall: 'grey', face: 'back', beside: 'toilet' },
+  { variant: 'photo', wall: 'grey', face: 'left', beside: 'basin' },
+  { variant: 'photo', wall: 'olive', face: 'back', beside: 'toilet' },
+  { variant: 'photo', wall: 'olive', face: 'left', beside: 'basin' },
+  { variant: 'photo', wall: 'olive', face: 'right', beside: 'toilet' },
+  { variant: 'photo', wall: 'olive', face: 'back', beside: 'basin' },
+  { variant: 'handheld-wall', wall: 'white', face: 'back', beside: 'basin' },
+  { variant: 'handheld-rail', wall: 'black', face: 'back', beside: 'toilet' },
+];

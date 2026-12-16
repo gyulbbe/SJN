@@ -99,7 +99,13 @@ export type HoseMode =
   | 'photo-tap-l3'
   | 'photo-tap-d1'
   | 'photo-tap-d2'
-  | 'photo-tap-d3';
+  | 'photo-tap-d3'
+  | 'paste-c1'
+  | 'paste-c2'
+  | 'paste-c3'
+  | 'paste-k1'
+  | 'paste-k2'
+  | 'paste-k3';
 
 /** Written before the results (docs/hose-3d-20261208.md 8.1). */
 export const HOSE_FINISH = {
@@ -192,6 +198,17 @@ export const HOSE_FINISH = {
   tapShift: 40,
   tapMatch: 0.3,
   tapRim: 3,
+  /**
+   * step 166 (25.1) paste-*: a dark spot is a pasted pixel more than `spotL` L* darker than the median of the
+   * pasted pixels within `spotReach` px (at least `spotMin`), in 8-connected pieces of up to `spotMax` px; k3
+   * takes the model's colour where it drew more than `drawn` L* off its wall over the pasted pixels, at least
+   * `colourMin` of them.
+   */
+  spotL: 15,
+  spotReach: 2,
+  spotMin: 4,
+  spotMax: 4,
+  colourMin: 8,
 } as const;
 
 /** Principal way (radians, 0–π) of points, or NaN under three. */
@@ -322,6 +339,10 @@ export type HoseFinish = {
   erased?: number;
   /** step 159 (`photo-dark-pN` only): the render photo's pixels pasted. */
   pasted?: number;
+  /** step 166 (`trace` only, measuring tools): the pasted pixels (picture index), in the order written. */
+  pastedAt?: number[];
+  /** step 166 (`paste-*` only): pixels the paste fix changed. */
+  pasteFixed?: number;
 };
 
 export function finishHoses(input: {
@@ -338,6 +359,8 @@ export function finishHoses(input: {
   /** The model's shift: result pixel (x, y) shows render pixel (x − dx, y − dy). */
   frame: { dx: number; dy: number };
   mode: Exclude<HoseMode, 'off'>;
+  /** step 166: also list the pasted pixels (`pastedAt`); the picture is the same. */
+  trace?: boolean;
 }): HoseFinish {
   const { raw, shown, fixtures, frame, mode } = input;
   const { width: w, height: h } = shown;
@@ -386,7 +409,13 @@ export function finishHoses(input: {
   // shower's doubled mixer (22.1).
   // `photo-tap` (the app since step 163) is l1 + d3, the two chosen on the tuning set (22.2; blind sheet 14
   // 10/1/5). l2, d1, d2 dropped and l3 passed but not chosen (22.2): kept for tests.
-  const tap = mode === 'photo-tap' ? 'l1d3' : mode.startsWith('photo-tap-') ? mode.slice(10) : undefined;
+  // step 166: `paste-cN` / `paste-kN` are `photo-tap` with one fix of the pasted render photo's grain (35) or
+  // colour (36) (25.1).
+  const pasteFix = mode.startsWith('paste-')
+    ? (mode.slice(6) as 'c1' | 'c2' | 'c3' | 'k1' | 'k2' | 'k3')
+    : undefined;
+  const tap =
+    mode === 'photo-tap' || pasteFix ? 'l1d3' : mode.startsWith('photo-tap-') ? mode.slice(10) : undefined;
   const tapL = tap === 'l1d3' ? 'l1' : tap === 'l1' || tap === 'l2' || tap === 'l3' ? tap : undefined;
   const tapD = tap === 'l1d3' ? 'd3' : tap === 'd1' || tap === 'd2' || tap === 'd3' ? tap : undefined;
   const photoDark =
@@ -888,6 +917,8 @@ export function finishHoses(input: {
       out[i * 4 + 2] = b;
     }
     result.pasted = (result.pasted ?? 0) + writes.length;
+    if (input.trace) (result.pastedAt ??= []).push(...writes.map((wr) => wr[0]));
+    if (pasteFix) pastedNow.push(...writes.map((wr) => wr[0]));
     for (const [i, r, g, b] of toWall) {
       out[i * 4] = r;
       out[i * 4 + 1] = g;
@@ -1072,6 +1103,8 @@ export function finishHoses(input: {
         out[i * 4 + 2] = b;
       }
       result.pasted = (result.pasted ?? 0) + writes.length;
+      if (input.trace) (result.pastedAt ??= []).push(...writes.map((wr) => wr[0]));
+      if (pasteFix) pastedNow.push(...writes.map((wr) => wr[0]));
       return;
     }
     const thick = local.map((v, k) => (v && !thin[k] ? 1 : 0));
@@ -1180,6 +1213,190 @@ export function finishHoses(input: {
     }
     piecesToWall(groupsOf(zone, bw, bh), x0, y0, bw, bh, local, zone);
   };
+  // step 166 (25.1): the pixels pasted for the shower in hand (picture index), and one fix of them.
+  const pastedNow: number[] = [];
+  const finishPaste = (
+    fix: 'c1' | 'c2' | 'c3' | 'k1' | 'k2' | 'k3',
+    shower: FluxFixture,
+    darkWall: boolean,
+    x0: number,
+    y0: number,
+    bw: number,
+    bh: number,
+  ) => {
+    const P = new Uint8Array(bw * bh);
+    for (const i of pastedNow.splice(0)) {
+      const lx = (i % w) - x0,
+        ly = ((i / w) | 0) - y0;
+      if (lx >= 0 && ly >= 0 && lx < bw && ly < bh) P[ly * bw + lx] = 1;
+    }
+    if (!P.some((v) => v)) return;
+    const at = (k: number) => (y0 + ((k / bw) | 0)) * w + x0 + (k % bw);
+    const labAt = (k: number) => rgbToLab(out[at(k) * 4], out[at(k) * 4 + 1], out[at(k) * 4 + 2]);
+    const writes: [number, number, number, number][] = [];
+    const setLab = (k: number, L: number, a: number, b: number) =>
+      writes.push([at(k), ...labToRgb(Math.max(0, Math.min(100, L)), a, b)]);
+    if (fix === 'c2') {
+      // Dark spots (25.0): to the median L*, a*, b* of the other pasted pixels within `spotReach` px.
+      const R = HOSE_FINISH.spotReach;
+      const lab = new Map<number, [number, number, number]>();
+      for (let k = 0; k < P.length; k++) if (P[k]) lab.set(k, labAt(k));
+      const spot = new Uint8Array(bw * bh);
+      const around = (k: number, skip: Uint8Array) => {
+        const lx = k % bw,
+          ly = (k / bw) | 0;
+        const v: [number, number, number][] = [];
+        for (let ty = Math.max(0, ly - R); ty <= Math.min(bh - 1, ly + R); ty++)
+          for (let tx = Math.max(0, lx - R); tx <= Math.min(bw - 1, lx + R); tx++) {
+            const q = ty * bw + tx;
+            if (q !== k && P[q] && !skip[q]) v.push(lab.get(q)!);
+          }
+        return v;
+      };
+      const none = new Uint8Array(bw * bh);
+      for (const [k, [L]] of lab) {
+        const v = around(k, none);
+        if (v.length >= HOSE_FINISH.spotMin && L < median(v.map((x) => x[0])) - HOSE_FINISH.spotL)
+          spot[k] = 1;
+      }
+      for (const piece of groupsOf(spot, bw, bh)) {
+        if (piece.length > HOSE_FINISH.spotMax) {
+          for (const k of piece) spot[k] = 0;
+          continue;
+        }
+      }
+      for (let k = 0; k < spot.length; k++) {
+        if (!spot[k]) continue;
+        const v = around(k, spot);
+        if (v.length < HOSE_FINISH.spotMin) continue;
+        setLab(k, median(v.map((x) => x[0])), median(v.map((x) => x[1])), median(v.map((x) => x[2])));
+      }
+    } else if (fix === 'c3') {
+      // Within the pasted pixels only: the 3 × 3 median per channel of the pasted pixels (the pixel too).
+      for (let k = 0; k < P.length; k++) {
+        if (!P[k]) continue;
+        const lx = k % bw,
+          ly = (k / bw) | 0;
+        const ch: number[][] = [[], [], []];
+        for (let ty = Math.max(0, ly - 1); ty <= Math.min(bh - 1, ly + 1); ty++)
+          for (let tx = Math.max(0, lx - 1); tx <= Math.min(bw - 1, lx + 1); tx++) {
+            const q = ty * bw + tx;
+            if (!P[q]) continue;
+            for (let c = 0; c < 3; c++) ch[c].push(out[at(q) * 4 + c]);
+          }
+        writes.push([at(k), median(ch[0]), median(ch[1]), median(ch[2])]);
+      }
+    } else if (fix === 'c1') {
+      // The 1 px outside the pasted pieces: half the pasted colour next to it (mean), half the pixel.
+      for (let k = 0; k < P.length; k++) {
+        if (P[k]) continue;
+        const lx = k % bw,
+          ly = (k / bw) | 0;
+        const sum = [0, 0, 0];
+        let count = 0;
+        for (let ty = Math.max(0, ly - 1); ty <= Math.min(bh - 1, ly + 1); ty++)
+          for (let tx = Math.max(0, lx - 1); tx <= Math.min(bw - 1, lx + 1); tx++) {
+            const q = ty * bw + tx;
+            if (!P[q]) continue;
+            for (let c = 0; c < 3; c++) sum[c] += out[at(q) * 4 + c];
+            count++;
+          }
+        if (!count) continue;
+        const i = at(k);
+        writes.push([
+          i,
+          Math.round((out[i * 4] + sum[0] / count) / 2),
+          Math.round((out[i * 4 + 1] + sum[1] / count) / 2),
+          Math.round((out[i * 4 + 2] + sum[2] / count) / 2),
+        ]);
+      }
+    } else {
+      // k1–k3: the pasted pixels' a*, b* moved by one shift each (their spread and L* kept).
+      let shift: [number, number] | undefined;
+      const pa: number[] = [],
+        pb: number[] = [];
+      for (let k = 0; k < P.length; k++) {
+        if (!P[k]) continue;
+        const [, a, b] = labAt(k);
+        pa.push(a);
+        pb.push(b);
+      }
+      // The wall around the grown box, 3–10 px out (median a*, b*): the render's and the refined picture's.
+      const wallAround = (data: Uint8ClampedArray | Uint8Array, shifted: boolean) => {
+        const as: number[] = [],
+          bs: number[] = [];
+        const x1 = x0 + bw - 1,
+          y1 = y0 + bh - 1;
+        for (let y = Math.max(0, y0 - 10); y <= Math.min(h - 1, y1 + 10); y++)
+          for (let x = Math.max(0, x0 - 10); x <= Math.min(w - 1, x1 + 10); x++) {
+            if (Math.max(x0 - x, x - x1, y0 - y, y - y1) < 3) continue;
+            const j = shifted ? under(y * w + x) : y * w + x;
+            if (j < 0) continue;
+            const [L, a, b] = rgbToLab(data[j * 4], data[j * 4 + 1], data[j * 4 + 2]);
+            as.push(a);
+            bs.push(b);
+            if (!shifted) wallL.push(L);
+          }
+        return [median(as), median(bs)] as const;
+      };
+      const wallL: number[] = [];
+      if (fix === 'k1') {
+        // To the shower's registered colour (its photo's average).
+        const hex = shower.color ?? '';
+        if (/^#[0-9a-f]{6}$/i.test(hex)) {
+          const [, a, b] = rgbToLab(
+            parseInt(hex.slice(1, 3), 16),
+            parseInt(hex.slice(3, 5), 16),
+            parseInt(hex.slice(5, 7), 16),
+          );
+          shift = [a - median(pa), b - median(pb)];
+        }
+      } else if (fix === 'k2') {
+        // Side walls: by the refined wall around less the render's (as L* is moved).
+        if (shower.face === 'left' || shower.face === 'right') {
+          const [ra, rb] = wallAround(render, true);
+          const [fa, fb] = wallAround(out, false);
+          shift = [fa - ra, fb - rb];
+        }
+      } else if (darkWall) {
+        // k3, dark walls: to the model's colour where it drew over the pasted pixels.
+        const rawWall: number[] = [];
+        const x1 = x0 + bw - 1,
+          y1 = y0 + bh - 1;
+        for (let y = Math.max(0, y0 - 10); y <= Math.min(h - 1, y1 + 10); y++)
+          for (let x = Math.max(0, x0 - 10); x <= Math.min(w - 1, x1 + 10); x++)
+            if (Math.max(x0 - x, x - x1, y0 - y, y - y1) >= 3) rawWall.push(Lraw[y * w + x]);
+        const rw = median(rawWall);
+        const ai: [number, number][] = [],
+          here: [number, number][] = [];
+        for (let k = 0; k < P.length; k++) {
+          if (!P[k] || Math.abs(Lraw[at(k)] - rw) <= HOSE_FINISH.drawn) continue;
+          const i = at(k);
+          const [, a, b] = rgbToLab(raw.data[i * 4], raw.data[i * 4 + 1], raw.data[i * 4 + 2]);
+          ai.push([a, b]);
+          const [, a2, b2] = labAt(k);
+          here.push([a2, b2]);
+        }
+        if (ai.length >= HOSE_FINISH.colourMin)
+          shift = [
+            median(ai.map((v) => v[0])) - median(here.map((v) => v[0])),
+            median(ai.map((v) => v[1])) - median(here.map((v) => v[1])),
+          ];
+      }
+      if (shift && !Number.isNaN(shift[0]) && !Number.isNaN(shift[1]))
+        for (let k = 0; k < P.length; k++) {
+          if (!P[k]) continue;
+          const [L, a, b] = labAt(k);
+          setLab(k, L, a + shift[0], b + shift[1]);
+        }
+    }
+    for (const [i, r, g, b] of writes) {
+      out[i * 4] = r;
+      out[i * 4 + 1] = g;
+      out[i * 4 + 2] = b;
+    }
+    result.pasteFixed = (result.pasteFixed ?? 0) + writes.length;
+  };
   const darkShower = (shower: FluxFixture, x0: number, y0: number, x1: number, y1: number) => {
     const { bw, bh, local, thin, renderMid } = renderShower(x0, y0, x1, y1);
     if (isPhotoShower(shower)) {
@@ -1200,6 +1417,7 @@ export function finishHoses(input: {
       result.revived += revived.length;
       if (photoDark) pastePhoto(photoDark, x0, y0, bw, bh, local, thin);
       if (tapD) darkTap(tapD, x0, y0, bw, bh, local, thin);
+      if (pasteFix) finishPaste(pasteFix, shower, true, x0, y0, bw, bh);
       // F4: the photo's thin part is then joined as a standard model's.
       if (!fix('f4')) return;
     }
@@ -1372,6 +1590,7 @@ export function finishHoses(input: {
     result.revived += revived.length;
     if (tapBox && tapL === 'l1') pastePhoto('p3', x0, y0, tapBox.bw, tapBox.bh, tapBox.local, tapBox.thin);
     if (tapBox && tapL === 'l3') rimToWall(x0, y0, tapBox.bw, tapBox.bh, tapBox.local);
+    if (tapBox && pasteFix) finishPaste(pasteFix, shower, false, x0, y0, tapBox.bw, tapBox.bh);
     if (base === 'band' || isPhotoShower(shower)) continue;
     // ②: the render's shower in the box (its own grid), its thin part, what still shows wall there.
     const bw = x1 - x0 + 1,
