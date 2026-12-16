@@ -105,7 +105,8 @@ export type HoseMode =
   | 'paste-c3'
   | 'paste-k1'
   | 'paste-k2'
-  | 'paste-k3';
+  | 'paste-k3'
+  | 'paste';
 
 /** Written before the results (docs/hose-3d-20261208.md 8.1). */
 export const HOSE_FINISH = {
@@ -411,9 +412,13 @@ export function finishHoses(input: {
   // 10/1/5). l2, d1, d2 dropped and l3 passed but not chosen (22.2): kept for tests.
   // step 166: `paste-cN` / `paste-kN` are `photo-tap` with one fix of the pasted render photo's grain (35) or
   // colour (36) (25.1).
-  const pasteFix = mode.startsWith('paste-')
-    ? (mode.slice(6) as 'c1' | 'c2' | 'c3' | 'k1' | 'k2' | 'k3')
-    : undefined;
+  // `paste` is the ones that passed the tuning set (25.2: k3 only; no 35 candidate passed).
+  const pasteFix =
+    mode === 'paste'
+      ? 'k3'
+      : mode.startsWith('paste-')
+        ? (mode.slice(6) as 'c1' | 'c2' | 'c3' | 'k1' | 'k2' | 'k3')
+        : undefined;
   const tap =
     mode === 'photo-tap' || pasteFix ? 'l1d3' : mode.startsWith('photo-tap-') ? mode.slice(10) : undefined;
   const tapL = tap === 'l1d3' ? 'l1' : tap === 'l1' || tap === 'l2' || tap === 'l3' ? tap : undefined;

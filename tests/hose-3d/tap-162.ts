@@ -51,6 +51,7 @@ const ALL: Tree[] = [
   { name: '159', root: 'test-results/hose-3d-20261214/app', app: 'refined-s161default' },
   { name: '160', root: 'test-results/hose-3d-20261215/app', app: 'refined-s161default-a' },
   { name: '162', root: 'test-results/hose-3d-20261216/app', app: 'refined-s162default' },
+  { name: '166', root: 'test-results/hose-3d-20261218/app', app: 'refined-s166default' },
 ];
 const TREES = ALL.filter((t) => arg('trees', '150,155155,156156,159,160').split(',').includes(t.name)).map(
   (t) => ({ ...t, app: arg('app', t.app) }),

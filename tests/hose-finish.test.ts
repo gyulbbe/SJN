@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { FIXTURE_REGION, projectCapture, type Pixels, type RegionMask } from '../src/lib/ai-export/color';
+import {
+  FIXTURE_REGION,
+  projectCapture,
+  rgbToLab,
+  type Pixels,
+  type RegionMask,
+} from '../src/lib/ai-export/color';
 import { fluxInputLayout } from '../src/lib/ai-export/contract';
 import {
   finishHoses,
@@ -161,6 +167,13 @@ describe('finishHoses', () => {
       'photo-tap-d1',
       'photo-tap-d2',
       'photo-tap-d3',
+      'paste',
+      'paste-c1',
+      'paste-c2',
+      'paste-c3',
+      'paste-k1',
+      'paste-k2',
+      'paste-k3',
     ] as const) {
       const out = finishHoses({ ...base, raw: drawn, fixtures: [], mode });
       expect(out.image.data).toEqual(shown.data);
@@ -775,6 +788,72 @@ describe('finishHoses', () => {
           expect(out.pasted).toBe(app.pasted);
           expect(out.erased).toBe(app.erased);
         }
+      }
+    }, 40000);
+  });
+
+  describe('step 166 (25.1): paste, the pasted render photo given the model colour on a dark wall (k3)', () => {
+    const photo = { ...shower, facing: 'front' as const };
+    const onHose = (u: number, v: number) => {
+      const { x, y } = toCapture(u, v);
+      return inHose(x, y);
+    };
+    const rgbPaint = (w: number, h: number, value: (x: number, y: number) => readonly number[]): Pixels => {
+      const data = new Uint8ClampedArray(w * h * 4);
+      for (let y = 0; y < h; y++)
+        for (let x = 0; x < w; x++) data.set([...value(x, y), 255], (y * w + x) * 4);
+      return { width: w, height: h, data };
+    };
+    // A dark wall (60) with a warm grey photo hose in the 3D input; the model drew it far brighter and cool,
+    // so d3 pastes the render photo back (22.1).
+    const darkScene = {
+      ...base,
+      capture: rgbPaint(CW, CH, (x, y) => (inHose(x, y) ? [128, 120, 110] : [60, 60, 60])),
+      behind: paint(CW, CH, () => 60),
+    };
+    const cool = rgbPaint(RW, RH, (u, v) => (onHose(u, v) ? [200, 212, 235] : [60, 60, 60]));
+    const lab = (p: Pixels, i: number) => rgbToLab(p.data[i * 4], p.data[i * 4 + 1], p.data[i * 4 + 2]);
+
+    it('moves only the pasted pixels a*, b* to the model colour, their L* kept', () => {
+      const input = { ...darkScene, shown: cool, raw: cool, fixtures: [photo] };
+      const tap = finishHoses({ ...input, mode: 'photo-tap', trace: true });
+      const paste = finishHoses({ ...input, mode: 'paste' });
+      const pasted = new Set(tap.pastedAt);
+      expect(pasted.size).toBeGreaterThan(100);
+      expect(paste.image.data).toEqual(finishHoses({ ...input, mode: 'paste-k3' }).image.data);
+      let changed = 0;
+      for (let i = 0; i < RW * RH; i++) {
+        const same = [0, 1, 2].every((c) => paste.image.data[i * 4 + c] === tap.image.data[i * 4 + c]);
+        if (same) continue;
+        changed++;
+        expect(pasted.has(i)).toBe(true);
+        const [L0, , b0] = lab(tap.image, i);
+        const [L1, , b1] = lab(paste.image, i);
+        expect(Math.abs(L1 - L0)).toBeLessThan(1.5);
+        // the warm render (b* > 0; less on its blended rim) turned the model's cool way (b* < 0)
+        expect(b0).toBeGreaterThan(0);
+        expect(b1).toBeLessThan(b0 - 5);
+      }
+      expect(changed).toBeGreaterThan(100);
+    }, 40000);
+
+    it("is 'photo-tap' on a light wall, on standard showers, with no shower and on a photo shown as rendered", () => {
+      const darkWall = paint(RW, RH, () => 60);
+      const kept = projectCapture(darkScene.capture, layout, { width: RW, height: RH });
+      const wide = paint(RW, RH, (u, v) =>
+        onHose(u, v) || onHose(u - 2, v) || onHose(u + 2, v) ? 110 : 228,
+      );
+      for (const input of [
+        { ...base, raw: wide, fixtures: [photo] },
+        { ...base, raw: drawn, fixtures: [shower] },
+        { ...darkScene, shown: darkWall, raw: darkWall, fixtures: [shower] },
+        { ...base, raw: drawn, fixtures: [] },
+        { ...darkScene, shown: kept, raw: kept, fixtures: [photo] },
+      ]) {
+        const tap = finishHoses({ ...input, mode: 'photo-tap' });
+        const paste = finishHoses({ ...input, mode: 'paste' });
+        expect(paste.image.data).toEqual(tap.image.data);
+        expect(paste.pasted).toBe(tap.pasted);
       }
     }, 40000);
   });
