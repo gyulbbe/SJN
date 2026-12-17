@@ -224,8 +224,14 @@ export type RefineTuning = {
    */
   pasteSpeck?: false;
   /**
-   * Shower hoses after every other step (hose-finish.ts, docs/hose-3d-20261208.md 8–23절, steps 146–163).
-   * Absent: 'photo-tap', the app since step 163: 'photo-dark' below, plus on a photo shower the doubled
+   * Shower hoses after every other step (hose-finish.ts, docs/hose-3d-20261208.md 8–26절, steps 146–167).
+   * Absent: 'paste', the app since step 167: 'photo-tap' below, plus on a dark-wall photo shower the pasted
+   * render pixels' a*, b* moved to the model's chrome around them, L* kept (k3, 25절: the warm photo beside the
+   * cool AI chrome looked brown; black side walls ΔC_ai 23.1 → 3.6, other walls not more, rims, white spots
+   * and photo hose shown unchanged; blind sheet 16 4/0/5). c1–c3 (grain, 35) and k1, k2 dropped (25.2), kept
+   * for tests as 'paste-c1' … 'paste-k2'; 'paste-k3' is 'paste'. Pictures with no dark-wall photo shower are
+   * byte for byte 'photo-tap'.
+   * 'photo-tap', the app of 2767865 (step 163): 'photo-dark' below, plus on a photo shower the doubled
    * mixer fixed (22절): on a light wall (L* 55 or more) ① revives only on the render photo and its lost
    * pieces are pasted from the render (l1: dark rim 2460 → 78 px, photo hose shown 0.33 → 1.00); on a dark
    * wall the pieces the model drew over the photo far off the render's contrast are pasted from the render
@@ -310,7 +316,7 @@ export const EMPTY_CUT_BASIN = { ratio: 1.05 } as const;
 
 export function refineCurrentResult(input: RefineInput): CurrentRefine {
   const refined = refineResult(input);
-  const mode = input.tuning?.hose ?? 'photo-tap';
+  const mode = input.tuning?.hose ?? 'paste';
   if (mode === 'off' || !refined.shown || !input.behind || !refined.review.framing.aligned) return refined;
   const { dx, dy } = refined.review.framing;
   const hoses = finishHoses({

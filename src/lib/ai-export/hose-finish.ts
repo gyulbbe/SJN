@@ -412,7 +412,8 @@ export function finishHoses(input: {
   // 10/1/5). l2, d1, d2 dropped and l3 passed but not chosen (22.2): kept for tests.
   // step 166: `paste-cN` / `paste-kN` are `photo-tap` with one fix of the pasted render photo's grain (35) or
   // colour (36) (25.1).
-  // `paste` is the ones that passed the tuning set (25.2: k3 only; no 35 candidate passed).
+  // `paste` (the app since step 167) is the ones that passed the tuning set (25.2: k3 only, black side walls
+  // ΔC_ai 23.1 → 3.6; blind sheet 16 4/0/5). c1, c2, c3 and k1, k2 dropped (25.2): kept for tests.
   const pasteFix =
     mode === 'paste'
       ? 'k3'
