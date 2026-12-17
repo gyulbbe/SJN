@@ -2,6 +2,15 @@
 
 검증일: 2026-09-06. 작업 환경: Windows, Node.js 22.13.1, npm 10.9.2. 외부 서버 연결·배포 없이 `127.0.0.1:3000`의 로컬 모드를 검증했습니다. 사용자가 입력한 실제 Supabase 자격 증명은 없습니다.
 
+## 2026-12-17 — 다듬기: 검정 옆벽 붙인 사진 샤워 색 (paste, 지시 166–167)
+
+- 무엇: `ai-export/current-refine.ts`의 `tuning.hose` 기본이 `'paste'`다. `'photo-tap'`에 더해 `hose-finish.ts`가 어두운 벽(L\* 55 미만) 사진 샤워에서 붙인 렌더 픽셀의 a\*·b\*를 둘레 AI 크롬 색으로 옮긴다(k3, L\* 그대로). 어두운 벽 사진 샤워가 없는 그림은 `'photo-tap'`과 바이트가 같다. AI에 보내는 그림·문장·호출 수·저장 형식·API·SQL·화면은 그대로다. `'photo-tap'`이면 2767865, `'photo-dark'`면 416f89f, `'rest-light'`면 c466bf5, `'dark-d3s'`면 064965c, `'mix-light'`면 07efd15, `'off'`면 8cc9c07 앱이다.
+- 확인:
+  - 감독 가린 판정(지시 166 시트 16, 새 로컬 어두운 벽 사진 샤워 9줄): 나음 4·나쁨 0·같음 5
+  - 바이트·세 번 실행·시간: [3D 호스](hose-3d-20261208.md) 26절
+  - 단위 `hose-finish`(k3은 붙인 픽셀만, L\* 그대로; 밝은 벽·표준 샤워·샤워 없음은 `'photo-tap'`과 같음)·`fixture-outline`, 전체 vitest, typecheck, lint, e2e(4123)
+- 결과: [3D 호스](hose-3d-20261208.md) 25–26절.
+
 ## 2026-12-13 — 다듬기: 사진 샤워 두 겹 수전 (photo-tap, 지시 162–163)
 
 - 무엇: `ai-export/current-refine.ts`의 `tuning.hose` 기본이 `'photo-tap'`이다. `'photo-dark'`에 더해 `hose-finish.ts`가 밝은 벽(L\* 55 이상) 사진 샤워는 AI 픽셀을 렌더 사진 위에서만 되살리고 사라진 렌더 사진 조각을 붙이며(l1), 어두운 벽 사진 샤워는 사진 위에 렌더와 대비가 크게 다르게 덧그린 AI 조각을 렌더에서 붙인다(d3). 사진 샤워가 없는 그림은 `'photo-dark'`와 바이트가 같다. AI에 보내는 그림·문장·호출 수·저장 형식·API·SQL·화면은 그대로다. `'photo-dark'`면 416f89f, `'rest-light'`면 c466bf5, `'dark-d3s'`면 064965c, `'mix-light'`면 07efd15, `'off'`면 8cc9c07.

@@ -141,45 +141,49 @@ describe('finishHoses', () => {
     return n;
   };
 
-  it('changes nothing without a shower, in every mode', () => {
-    for (const mode of [
-      'mix',
-      'dark-d3s',
-      'rest',
-      'rest-f1',
-      'rest-f2',
-      'rest-f3',
-      'rest-f4',
-      'rest-light',
-      'dark2-g1',
-      'dark2-g2',
-      'dark2-g3',
-      'dark2-g4',
-      'photo-dark-p1',
-      'photo-dark-p2',
-      'photo-dark-p3',
-      'photo-dark-p4',
-      'photo-dark',
-      'photo-tap',
-      'photo-tap-l1',
-      'photo-tap-l2',
-      'photo-tap-l3',
-      'photo-tap-d1',
-      'photo-tap-d2',
-      'photo-tap-d3',
-      'paste',
-      'paste-c1',
-      'paste-c2',
-      'paste-c3',
-      'paste-k1',
-      'paste-k2',
-      'paste-k3',
-    ] as const) {
+  // One test per mode (step 167): 31 modes in one test held the worker over a minute in the full run, long
+  // enough for vitest's "Timeout calling onTaskUpdate", which ended the run before the local-D1 files.
+  it.each([
+    'mix',
+    'dark-d3s',
+    'rest',
+    'rest-f1',
+    'rest-f2',
+    'rest-f3',
+    'rest-f4',
+    'rest-light',
+    'dark2-g1',
+    'dark2-g2',
+    'dark2-g3',
+    'dark2-g4',
+    'photo-dark-p1',
+    'photo-dark-p2',
+    'photo-dark-p3',
+    'photo-dark-p4',
+    'photo-dark',
+    'photo-tap',
+    'photo-tap-l1',
+    'photo-tap-l2',
+    'photo-tap-l3',
+    'photo-tap-d1',
+    'photo-tap-d2',
+    'photo-tap-d3',
+    'paste',
+    'paste-c1',
+    'paste-c2',
+    'paste-c3',
+    'paste-k1',
+    'paste-k2',
+    'paste-k3',
+  ] as const)(
+    'changes nothing without a shower, in mode %s',
+    (mode) => {
       const out = finishHoses({ ...base, raw: drawn, fixtures: [], mode });
       expect(out.image.data).toEqual(shown.data);
       expect(out.revived + out.joined).toBe(0);
-    }
-  }, 80000);
+    },
+    20000,
+  );
 
   it('band keeps the hose the model drew where the refine turned it to wall', () => {
     const out = finishHoses({ ...base, raw: drawn, fixtures: [shower], mode: 'band' });

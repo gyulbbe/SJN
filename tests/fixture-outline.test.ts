@@ -279,11 +279,17 @@ describe('the finishing steps of today\x27s method', () => {
     expect(app.shown!.data).toEqual(before.shown!.data);
   }, 20000);
 
-  it('changes nothing in a scene with no shower, by default (paste, step 167) or with any hose switch (step 147)', () => {
+  describe('changes nothing in a scene with no shower, by default (paste, step 167) or with any hose switch (step 147)', () => {
+    // One test per switch (step 167): the 20 refines in one test held the worker 59 s beside hose-finish's
+    // tests, long enough for vitest's "Timeout calling onTaskUpdate", which ended the full run early.
     const input = { ...base, behind: { image: behindImage, mask: behind } };
-    const app = refineCurrentResult(input);
-    expect(app.hoses?.walls).toEqual([]);
-    for (const hose of [
+    let app: ReturnType<typeof refineCurrentResult> | undefined;
+    const appResult = () => (app ??= refineCurrentResult(input));
+    it('by default', () => {
+      expect(appResult().hoses?.walls).toEqual([]);
+      expect(refineCurrentResult({ ...input, tuning: { hose: 'off' } }).hoses).toBeUndefined();
+    }, 20000);
+    it.each([
       'off',
       'band',
       'mix',
@@ -304,13 +310,15 @@ describe('the finishing steps of today\x27s method', () => {
       'photo-tap-d3',
       'paste',
       'paste-k3',
-    ] as const) {
-      const set = refineCurrentResult({ ...input, tuning: { hose } });
-      expect(set.shown!.data).toEqual(app.shown!.data);
-    }
-    expect(refineCurrentResult({ ...input, tuning: { hose: 'off' } }).hoses).toBeUndefined();
-    // 30 → 80 s (step 167): two 'paste' modes added, 26 s alone and 59 s beside hose-finish's tests.
-  }, 80000);
+    ] as const)(
+      'with hose %s',
+      (hose) => {
+        const set = refineCurrentResult({ ...input, tuning: { hose } });
+        expect(set.shown!.data).toEqual(appResult().shown!.data);
+      },
+      20000,
+    );
+  });
 
   it("measures a shower's wall by default (paste, step 167), and with hose 'off' is the app before step 151", () => {
     // A shower on the light wall (230) left of the basin.
