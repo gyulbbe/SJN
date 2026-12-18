@@ -110,7 +110,9 @@ export type HoseMode =
   | 'paste2-c2'
   | 'paste2-c2b'
   | 'paste2-e1'
-  | 'paste2-e2';
+  | 'paste2-e2'
+  | 'paste2'
+  | 'paste2-full';
 
 /** Written before the results (docs/hose-3d-20261208.md 8.1). */
 export const HOSE_FINISH = {
@@ -423,11 +425,24 @@ export function finishHoses(input: {
   // step 168: `paste2-*` are `paste` with one fix of a pasted mixer's dark spots (35: c2, c2b, every photo
   // shower) or of what is left on a light-wall photo shower after l1 (37: e1 drawn over pasted as d3, e2 l3
   // after l1) (27.1).
-  const paste2 = mode.startsWith('paste2-') ? (mode.slice(7) as 'c2' | 'c2b' | 'e1' | 'e2') : undefined;
+  // `paste2` is `paste` with e1 and e2 (they change no pixel in common on the tuning set), `paste2-full` with c2b
+  // too (27.2: e1, e2 taken on the supervisor's picture verdict).
+  const paste2 =
+    mode === 'paste2' || mode === 'paste2-full'
+      ? mode
+      : mode.startsWith('paste2-')
+        ? (mode.slice(7) as 'c2' | 'c2b' | 'e1' | 'e2')
+        : undefined;
+  const e1 = paste2 === 'e1' || paste2 === 'paste2' || paste2 === 'paste2-full';
+  const e2 = paste2 === 'e2' || paste2 === 'paste2' || paste2 === 'paste2-full';
   // c2b: c2 again on what c2 left, up to `spotRounds` rounds (27.0: what c2 leaves is the pixels beside a filled
   // spot that turn spots once it is filled).
   const spotFix: readonly 'c2'[] =
-    paste2 === 'c2' ? ['c2'] : paste2 === 'c2b' ? Array(HOSE_FINISH.spotRounds).fill('c2') : [];
+    paste2 === 'c2'
+      ? ['c2']
+      : paste2 === 'c2b' || paste2 === 'paste2-full'
+        ? Array(HOSE_FINISH.spotRounds).fill('c2')
+        : [];
   const pasteFix =
     mode === 'paste' || paste2
       ? 'k3'
@@ -1614,8 +1629,8 @@ export function finishHoses(input: {
     result.revived += revived.length;
     if (tapBox && tapL === 'l1') pastePhoto('p3', x0, y0, tapBox.bw, tapBox.bh, tapBox.local, tapBox.thin);
     if (tapBox && tapL === 'l3') rimToWall(x0, y0, tapBox.bw, tapBox.bh, tapBox.local);
-    if (tapBox && paste2 === 'e1') darkTap('d3', x0, y0, tapBox.bw, tapBox.bh, tapBox.local, tapBox.thin);
-    if (tapBox && paste2 === 'e2') rimToWall(x0, y0, tapBox.bw, tapBox.bh, tapBox.local);
+    if (tapBox && e1) darkTap('d3', x0, y0, tapBox.bw, tapBox.bh, tapBox.local, tapBox.thin);
+    if (tapBox && e2) rimToWall(x0, y0, tapBox.bw, tapBox.bh, tapBox.local);
     if (tapBox && pasteFix) finishPaste([pasteFix, ...spotFix], shower, false, x0, y0, tapBox.bw, tapBox.bh);
     if (base === 'band' || isPhotoShower(shower)) continue;
     // ②: the render's shower in the box (its own grid), its thin part, what still shows wall there.

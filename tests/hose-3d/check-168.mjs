@@ -8,7 +8,10 @@
 //   - 'photo-dark' / 'rest-light' / 'dark-d3s' / 'mix-light' / 'off' = 263a9dc (155 app tree, refined-s167<mode>);
 //   - 168168 three runs of the default the same.
 //   Same = the same file or the same decoded pixels.
-//   node tests/hose-3d/check-168.mjs [--run]
+//   - 'paste2' (27.2, e1 + e2 on the supervisor's picture verdict; --paste2 [run]): a picture with no photo shower
+//     and every dark-wall (black/olive/grey L* < 55) photo shower = the default; changes only inside the showers'
+//     boxes grown 8 px (on the answer's grid moved by the shift). --mode names another candidate (paste2-full).
+//   node tests/hose-3d/check-168.mjs [--run] [--paste2 [--mode paste2-full] [--run]]
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, readdirSync, readFileSync, renameSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -75,6 +78,95 @@ const compare = async (tree, a, b) => {
   }
   return `${same}/${n}`;
 };
+const P2 = process.argv.includes('--paste2');
+const MODE = process.argv.includes('--mode') ? process.argv[process.argv.indexOf('--mode') + 1] : 'paste2';
+const ALL = [...TREES, ['168168', NEW]];
+if (P2) {
+  const isPhoto = (s) => s.facing !== undefined || s.sizeMm[2] <= 20;
+  const sum = { noPhoto: [0, 0], changed: 0, photo: 0, outside: 0, darkChanged: 0 };
+  for (const [label, tree] of ALL) {
+    const dir = `refined-s168${MODE}`;
+    if (process.argv.includes('--run') && !(tree === NEW && existsSync(R(tree, dir))))
+      refine(tree, `s168${MODE}`, MODE);
+    let noPhotoSame = 0,
+      noPhoto = 0,
+      changed = 0,
+      photo = 0,
+      outside = 0,
+      darkChanged = [];
+    for (const f of pngs(R(tree, dir))) {
+      const id = f.replace(/\.png$/, '');
+      const g = JSON.parse(
+        readFileSync(R(tree, 'scenes', id.replace(/-\d+$/, ''), 'grounding.json'), 'utf8'),
+      );
+      const showers = g.scene.fixtures.filter((s) => s.kind === 'shower');
+      const a = await sharp(R(tree, dir, f))
+          .ensureAlpha()
+          .raw()
+          .toBuffer({ resolveWithObject: true }),
+        b = await sharp(R(tree, 'refined-s168default', f))
+          .ensureAlpha()
+          .raw()
+          .toBuffer({ resolveWithObject: true });
+      const same = a.data.equals(b.data);
+      if (!showers.some(isPhoto)) {
+        noPhoto++;
+        if (same) noPhotoSame++;
+        continue;
+      }
+      photo++;
+      if (same) continue;
+      changed++;
+      if (/^photo-(black|olive)-/.test(id) || (/^photo-grey-/.test(id) && !/-u\d+-/.test(id)))
+        darkChanged.push(id);
+      const { width: w, height: h } = a.info;
+      const { dx, dy } = JSON.parse(
+        readFileSync(R(tree, 'refined-s168default-faces', `${id}.json`), 'utf8'),
+      ).frame;
+      const boxes = showers.map((s) => [
+        Math.floor(s.box[0] * w + dx) - 8,
+        Math.floor(s.box[1] * h + dy) - 8,
+        Math.ceil(s.box[2] * w + dx) + 8,
+        Math.ceil(s.box[3] * h + dy) + 8,
+      ]);
+      for (let i = 0; i < w * h; i++) {
+        const o = i * 4;
+        if (a.data[o] === b.data[o] && a.data[o + 1] === b.data[o + 1] && a.data[o + 2] === b.data[o + 2])
+          continue;
+        const x = i % w,
+          y = (i / w) | 0;
+        if (!boxes.some(([x0, y0, x1, y1]) => x >= x0 && y >= y0 && x <= x1 && y <= y1)) outside++;
+      }
+    }
+    console.log(
+      label,
+      MODE,
+      JSON.stringify({
+        'no photo shower same': `${noPhotoSame}/${noPhoto}`,
+        changed: `${changed}/${photo}`,
+        outside,
+        darkChanged,
+      }),
+    );
+    sum.noPhoto[0] += noPhotoSame;
+    sum.noPhoto[1] += noPhoto;
+    sum.changed += changed;
+    sum.photo += photo;
+    sum.outside += outside;
+    sum.darkChanged += darkChanged.length;
+  }
+  console.log(
+    'total',
+    MODE,
+    JSON.stringify({
+      'no photo shower same': sum.noPhoto.join('/'),
+      changed: `${sum.changed}/${sum.photo}`,
+      outside: sum.outside,
+      darkChanged: sum.darkChanged,
+    }),
+  );
+  process.exit(0);
+}
 const KEPT = ['photo-dark', 'rest-light', 'dark-d3s', 'mix-light', 'off'];
 if (process.argv.includes('--run')) {
   for (const [, tree] of TREES) {

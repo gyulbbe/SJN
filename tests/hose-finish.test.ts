@@ -179,6 +179,7 @@ describe('finishHoses', () => {
     'paste2-c2b',
     'paste2-e1',
     'paste2-e2',
+    'paste2',
   ] as const)(
     'changes nothing without a shower, in mode %s',
     (mode) => {
@@ -910,13 +911,34 @@ describe('finishHoses', () => {
       expect(changed['paste2-c2b']).toBeGreaterThanOrEqual(changed['paste2-c2']);
     }, 40000);
 
+    it('paste2 changes only what e1 or e2 change; paste2-full is c2b on a dark wall', () => {
+      const wide = paint(RW, RH, (u, v) =>
+        onHose(u, v) || onHose(u - 2, v) || onHose(u + 2, v) ? 110 : 228,
+      );
+      const light = { ...base, raw: wide, fixtures: [photo] };
+      const paste = finishHoses({ ...light, mode: 'paste' }).image.data;
+      const p2 = finishHoses({ ...light, mode: 'paste2' }).image.data;
+      const e1 = finishHoses({ ...light, mode: 'paste2-e1' }).image.data;
+      const e2 = finishHoses({ ...light, mode: 'paste2-e2' }).image.data;
+      const diff = (x: Uint8ClampedArray, i: number) =>
+        [0, 1, 2].some((c) => x[i * 4 + c] !== paste[i * 4 + c]);
+      for (let i = 0; i < RW * RH; i++) if (diff(p2, i)) expect(diff(e1, i) || diff(e2, i)).toBe(true);
+      const dark = { ...darkScene, shown: cool, raw: cool, fixtures: [photo] };
+      expect(finishHoses({ ...dark, mode: 'paste2-full' }).image.data).toEqual(
+        finishHoses({ ...dark, mode: 'paste2-c2b' }).image.data,
+      );
+    }, 60000);
+
     it("e1 / e2 leave a dark wall as 'paste'; every paste2 is 'paste' on standard showers and with no shower", () => {
       const darkWall = paint(RW, RH, () => 60);
       for (const [input, modes] of [
-        [{ ...darkScene, shown: cool, raw: cool, fixtures: [photo] }, ['paste2-e1', 'paste2-e2']],
-        [{ ...base, raw: drawn, fixtures: [shower] }, ['paste2-c2', 'paste2-c2b', 'paste2-e1', 'paste2-e2']],
+        [{ ...darkScene, shown: cool, raw: cool, fixtures: [photo] }, ['paste2-e1', 'paste2-e2', 'paste2']],
+        [
+          { ...base, raw: drawn, fixtures: [shower] },
+          ['paste2-c2', 'paste2-c2b', 'paste2-e1', 'paste2-e2', 'paste2', 'paste2-full'],
+        ],
         [{ ...darkScene, shown: darkWall, raw: darkWall, fixtures: [shower] }, ['paste2-c2', 'paste2-c2b']],
-        [{ ...base, raw: drawn, fixtures: [] }, ['paste2-c2', 'paste2-e1']],
+        [{ ...base, raw: drawn, fixtures: [] }, ['paste2-c2', 'paste2-e1', 'paste2', 'paste2-full']],
       ] as const) {
         const paste = finishHoses({ ...input, mode: 'paste' });
         for (const mode of modes) {
