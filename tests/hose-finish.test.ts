@@ -920,7 +920,7 @@ describe('finishHoses', () => {
       const p2 = finishHoses({ ...light, mode: 'paste2' }).image.data;
       const e1 = finishHoses({ ...light, mode: 'paste2-e1' }).image.data;
       const e2 = finishHoses({ ...light, mode: 'paste2-e2' }).image.data;
-      const diff = (x: Uint8ClampedArray, i: number) =>
+      const diff = (x: ArrayLike<number>, i: number) =>
         [0, 1, 2].some((c) => x[i * 4 + c] !== paste[i * 4 + c]);
       for (let i = 0; i < RW * RH; i++) if (diff(p2, i)) expect(diff(e1, i) || diff(e2, i)).toBe(true);
       const dark = { ...darkScene, shown: cool, raw: cool, fixtures: [photo] };
