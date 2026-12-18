@@ -175,6 +175,10 @@ describe('finishHoses', () => {
     'paste-k1',
     'paste-k2',
     'paste-k3',
+    'paste2-c2',
+    'paste2-c2b',
+    'paste2-e1',
+    'paste2-e2',
   ] as const)(
     'changes nothing without a shower, in mode %s',
     (mode) => {
@@ -860,5 +864,67 @@ describe('finishHoses', () => {
         expect(paste.pasted).toBe(tap.pasted);
       }
     }, 40000);
+  });
+  describe('step 168 (27.1): paste2-*, one fix on top of paste', () => {
+    const photo = { ...shower, facing: 'front' as const };
+    const onHose = (u: number, v: number) => {
+      const { x, y } = toCapture(u, v);
+      return inHose(x, y);
+    };
+    const rgbPaint = (w: number, h: number, value: (x: number, y: number) => readonly number[]): Pixels => {
+      const data = new Uint8ClampedArray(w * h * 4);
+      for (let y = 0; y < h; y++)
+        for (let x = 0; x < w; x++) data.set([...value(x, y), 255], (y * w + x) * 4);
+      return { width: w, height: h, data };
+    };
+    // A dark wall (60) with a warm grey photo hose carrying a few 1 px dark specks in the 3D input; the model
+    // drew it far brighter and cool, so d3 pastes the render photo back with its specks.
+    let specks = 0;
+    const speck = (x: number, y: number) => inHose(x, y) && (x * 7 + y * 13) % 41 === 0;
+    const darkScene = {
+      ...base,
+      capture: rgbPaint(CW, CH, (x, y) =>
+        speck(x, y) ? (specks++, [10, 10, 10]) : inHose(x, y) ? [170, 160, 150] : [60, 60, 60],
+      ),
+      behind: paint(CW, CH, () => 60),
+    };
+    const cool = rgbPaint(RW, RH, (u, v) => (onHose(u, v) ? [235, 242, 255] : [60, 60, 60]));
+
+    it('c2 / c2b change only pasted pixels, and c2b no fewer than c2', () => {
+      expect(specks).toBeGreaterThan(0);
+      const input = { ...darkScene, shown: cool, raw: cool, fixtures: [photo] };
+      const paste = finishHoses({ ...input, mode: 'paste', trace: true });
+      const pasted = new Set(paste.pastedAt);
+      expect(pasted.size).toBeGreaterThan(100);
+      const changed: Record<string, number> = {};
+      for (const mode of ['paste2-c2', 'paste2-c2b'] as const) {
+        const out = finishHoses({ ...input, mode });
+        changed[mode] = 0;
+        for (let i = 0; i < RW * RH; i++) {
+          if ([0, 1, 2].every((c) => out.image.data[i * 4 + c] === paste.image.data[i * 4 + c])) continue;
+          changed[mode]++;
+          expect(pasted.has(i)).toBe(true);
+        }
+      }
+      expect(changed['paste2-c2']).toBeGreaterThan(0);
+      expect(changed['paste2-c2b']).toBeGreaterThanOrEqual(changed['paste2-c2']);
+    }, 40000);
+
+    it("e1 / e2 leave a dark wall as 'paste'; every paste2 is 'paste' on standard showers and with no shower", () => {
+      const darkWall = paint(RW, RH, () => 60);
+      for (const [input, modes] of [
+        [{ ...darkScene, shown: cool, raw: cool, fixtures: [photo] }, ['paste2-e1', 'paste2-e2']],
+        [{ ...base, raw: drawn, fixtures: [shower] }, ['paste2-c2', 'paste2-c2b', 'paste2-e1', 'paste2-e2']],
+        [{ ...darkScene, shown: darkWall, raw: darkWall, fixtures: [shower] }, ['paste2-c2', 'paste2-c2b']],
+        [{ ...base, raw: drawn, fixtures: [] }, ['paste2-c2', 'paste2-e1']],
+      ] as const) {
+        const paste = finishHoses({ ...input, mode: 'paste' });
+        for (const mode of modes) {
+          const out = finishHoses({ ...input, mode });
+          expect(out.image.data).toEqual(paste.image.data);
+          expect(out.pasted).toBe(paste.pasted);
+        }
+      }
+    }, 60000);
   });
 });

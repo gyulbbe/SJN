@@ -52,6 +52,7 @@ import { projectCapture, rgbToLab, type Pixels } from '../../src/lib/ai-export/c
 import { fluxInputLayout } from '../../src/lib/ai-export/contract';
 import { HOSE_FINISH, isPhotoShower, thinPart } from '../../src/lib/ai-export/hose-finish';
 import type { FluxFixture } from '../../src/lib/ai-export/scene-contract';
+import { groups, spotRule } from './spot-def';
 
 const arg = (name: string, fallback: string) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -125,29 +126,6 @@ const distanceTo = (set: Uint8Array, bw: number, bh: number, cap = 255) => {
       d[k] = v;
     }
   return d;
-};
-const groups = (set: Uint8Array, bw: number, bh: number) => {
-  const seen = new Uint8Array(bw * bh);
-  const out: number[][] = [];
-  for (let s0 = 0; s0 < set.length; s0++) {
-    if (!set[s0] || seen[s0]) continue;
-    const g = [s0];
-    seen[s0] = 1;
-    for (let n = 0; n < g.length; n++) {
-      const x = g[n] % bw,
-        y = (g[n] / bw) | 0;
-      for (let ty = Math.max(0, y - 1); ty <= Math.min(bh - 1, y + 1); ty++)
-        for (let tx = Math.max(0, x - 1); tx <= Math.min(bw - 1, x + 1); tx++) {
-          const q = ty * bw + tx;
-          if (set[q] && !seen[q]) {
-            seen[q] = 1;
-            g.push(q);
-          }
-        }
-    }
-    out.push(g);
-  }
-  return out;
 };
 const open = (set: Uint8Array, bw: number, bh: number, r: number) => {
   const eroded = new Uint8Array(bw * bh);
@@ -336,37 +314,7 @@ for (const t of TREES) {
       const Pa = pastedOf(t.app);
       const Pc = cand ? pastedOf(CAND) : undefined;
       const Pu = Pa && (Pc ? Pa.map((v2, k) => (v2 || Pc[k] ? 1 : 0)) : Pa);
-      const around = (L: Float32Array, P: Uint8Array, k: number, skip?: Uint8Array) => {
-        const x = k % BW,
-          y = (k / BW) | 0;
-        const v: number[] = [];
-        for (let ty = Math.max(0, y - 2); ty <= Math.min(BH - 1, y + 2); ty++)
-          for (let tx = Math.max(0, x - 2); tx <= Math.min(BW - 1, x + 2); tx++) {
-            const q = ty * BW + tx;
-            if (q !== k && P[q] && !(skip && skip[q]) && !Number.isNaN(L[q])) v.push(L[q]);
-          }
-        return v;
-      };
-      const spotsOf = (L: Float32Array, P: Uint8Array) => {
-        const all = new Uint8Array(BW * BH);
-        for (let k = 0; k < P.length; k++) {
-          if (!P[k] || Number.isNaN(L[k])) continue;
-          const v = around(L, P, k);
-          if (v.length < 4) continue;
-          const m2 = median(v);
-          if (L[k] < m2 - 15) all[k] = 1;
-          else if (L[k] > m2 + 15) all[k] = 2;
-        }
-        const spot = new Uint8Array(BW * BH);
-        for (const kind of [1, 2])
-          for (const p of groups(
-            all.map((v2) => (v2 === kind ? 1 : 0)),
-            BW,
-            BH,
-          ))
-            if (p.length <= 4) for (const k of p) spot[k] = kind;
-        return { all, spot };
-      };
+      const { around, spotsOf, fixedDefect } = spotRule(BW, BH);
       const pics: [string, Float32Array, (k: number) => number][] = [['app', Lapp, ringApp]];
       if (Lcand && ringCand) pics.push(['cand', Lcand, ringCand]);
       const marks: Record<string, Uint8Array> = {};
@@ -590,13 +538,7 @@ for (const t of TREES) {
               add(c, `spot.left.${why}`);
             }
           }
-          blotchFix = (k: number) => {
-            if (!Pu[k] || Number.isNaN(Lrend[k])) return false;
-            const vr = around(Lrend, Pu, k);
-            if (vr.length < 4 || Math.abs(Lrend[k] - median(vr)) <= 15) return false;
-            const vc = around(Lcand, Pu, k);
-            return vc.length >= 4 && Math.abs(Lcand[k] - median(vc)) <= 6;
-          };
+          blotchFix = (k: number) => fixedDefect(Lrend, Lcand, Pu, k);
         }
       }
       if (cand && Lcand) {
