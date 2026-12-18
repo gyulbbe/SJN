@@ -20,6 +20,27 @@
  *   - with --cand: the same for the candidate, its changed pixels and new blotches (20.1: a changed pixel
  *     within 1 px of the render photo whose contrast to its wall is more than 6 off the render's; a changed
  *     pixel off it whose L* − design L* is more than 6 off the median of the unchanged wall 2–8 px around).
+ *   step 168 (27.0, written before the candidates' results), with the pasted pixels P that specks-168.ts writes
+ *   (<app>-pasted/, <cand>-pasted/; the candidate's P is the app's and its own):
+ *   - spots (25.0): a pixel of P more than L* 15 darker (dark) or brighter (bright) than the median of the
+ *     other P pixels within 2 px (at least 4), in 8-connected pieces of 1–4 px; on the render (its L* on the
+ *     same grid), the app (P = the app's) and the candidate (P = both).
+ *   - made spots: spot px of a picture with no spot of the same kind on the render there; new spots: the
+ *     candidate's spot px with no spot of the same kind on the render or the app there.
+ *   - fixed render defect: a new blotch (20.1) px that is a render spot (the render's L* more than 15 off the
+ *     median of the render's L* on the P pixels within 2 px, at least 4) and whose candidate L* is at most 6 off
+ *     the median of the candidate's L* on the other P pixels within 2 px (at least 4); blotch (27.0) = the
+ *     20.1 blotch px less these.
+ *   - ring spots (37): the walls enclosed by the render photo (pixels off it not 4-connected to the grid's
+ *     edge off it), each enclosed piece's median L*; pixels more than L* 10 off it, off the design's lines by
+ *     1 px, not a rim px, in 8-connected pieces of 1–4 px. `ai` when the model's picture has a ring spot px
+ *     there too (the same rule on its L*), else `made`.
+ *   - where the app's rim px and drawn-over px come from: `render` (rim only: the render more than L* 10 off
+ *     its wall there), `ai` (the model's picture is rim / drawn over there by the same rule on its L*),
+ *     else `made` (by the refine or the hose step).
+ *   - with --cand, the candidate's dark spot px that the app had too or that are new, split (35's cause):
+ *     `big` (the app's dark px in a piece over 4 px), `few` (an app spot with under 4 other P pixels off the
+ *     spots within 2 px), `edge` (not a spot in the app), else `other`.
  *   npx tsx tests/hose-3d/tap-162.ts [--trees 150,155155,156156,159,160] [--app refined-s161default]
  *     [--cand <dir>] [--tag app] [--pictures a,b] [--outdir docs/plans/pictures/hose-3d/14/causes]
  * Output: test-results/hose-3d-20261208/tap-162-<tag>.json, pictures
@@ -301,6 +322,51 @@ for (const t of TREES) {
         ringApp = ringOf(Lapp);
       const Lcand = cand && Lof(cand),
         ringCand = Lcand && ringOf(Lcand);
+      const Lraw = Lof(raw),
+        ringRaw = ringOf(Lraw);
+      // step 168 (27.0): the pasted pixels.
+      const pastedOf = (dir: string) => {
+        const f = join(t.root, `${dir}-pasted`, `${id}.json`);
+        if (!dir || !existsSync(f)) return undefined;
+        const want = new Set(JSON.parse(readFileSync(f, 'utf8')) as number[]);
+        const set = new Uint8Array(BW * BH);
+        for (let k = 0; k < set.length; k++) if (inBox(k) && want.has(g(k))) set[k] = 1;
+        return set;
+      };
+      const Pa = pastedOf(t.app);
+      const Pc = cand ? pastedOf(CAND) : undefined;
+      const Pu = Pa && (Pc ? Pa.map((v2, k) => (v2 || Pc[k] ? 1 : 0)) : Pa);
+      const around = (L: Float32Array, P: Uint8Array, k: number, skip?: Uint8Array) => {
+        const x = k % BW,
+          y = (k / BW) | 0;
+        const v: number[] = [];
+        for (let ty = Math.max(0, y - 2); ty <= Math.min(BH - 1, y + 2); ty++)
+          for (let tx = Math.max(0, x - 2); tx <= Math.min(BW - 1, x + 2); tx++) {
+            const q = ty * BW + tx;
+            if (q !== k && P[q] && !(skip && skip[q]) && !Number.isNaN(L[q])) v.push(L[q]);
+          }
+        return v;
+      };
+      const spotsOf = (L: Float32Array, P: Uint8Array) => {
+        const all = new Uint8Array(BW * BH);
+        for (let k = 0; k < P.length; k++) {
+          if (!P[k] || Number.isNaN(L[k])) continue;
+          const v = around(L, P, k);
+          if (v.length < 4) continue;
+          const m2 = median(v);
+          if (L[k] < m2 - 15) all[k] = 1;
+          else if (L[k] > m2 + 15) all[k] = 2;
+        }
+        const spot = new Uint8Array(BW * BH);
+        for (const kind of [1, 2])
+          for (const p of groups(
+            all.map((v2) => (v2 === kind ? 1 : 0)),
+            BW,
+            BH,
+          ))
+            if (p.length <= 4) for (const k of p) spot[k] = kind;
+        return { all, spot };
+      };
       const pics: [string, Float32Array, (k: number) => number][] = [['app', Lapp, ringApp]];
       if (Lcand && ringCand) pics.push(['cand', Lcand, ringCand]);
       const marks: Record<string, Uint8Array> = {};
@@ -396,7 +462,149 @@ for (const t of TREES) {
           row.thickParts = thickParts.map((p) => p.length);
         }
       }
+      // step 168 (27.0): where the app's rim and drawn-over px come from.
+      {
+        const m = marks.app;
+        for (let k = 0; k < m.length; k++) {
+          if (m[k] === 1 || m[k] === 2) {
+            const from =
+              Math.abs(Lrend[k] - ringRend(k)) > HOSE_FINISH.drawn
+                ? 'render'
+                : Math.abs(Lraw[k] - ringRaw(k)) > HOSE_FINISH.drawn
+                  ? 'ai'
+                  : 'made';
+            add(c, `rim.from.${from}`);
+          } else if (m[k] === 5) {
+            const pc = Lraw[k] - ringRaw(k),
+              rc = contrast(k);
+            const over =
+              Math.sign(pc) === Math.sign(rc)
+                ? Math.abs(pc) - Math.abs(rc) > HOSE_FINISH.drawn
+                : Math.abs(pc) > HOSE_FINISH.drawn;
+            add(c, `over.from.${over ? 'ai' : 'made'}`);
+          }
+        }
+      }
+      // step 168 (27.0): ring spots (37).
+      const enclosed = new Uint8Array(BW * BH);
+      {
+        const reach = new Uint8Array(BW * BH);
+        const stack: number[] = [];
+        for (let k = 0; k < local.length; k++) {
+          const x = k % BW,
+            y = (k / BW) | 0;
+          if (!local[k] && (x === 0 || y === 0 || x === BW - 1 || y === BH - 1)) {
+            reach[k] = 1;
+            stack.push(k);
+          }
+        }
+        while (stack.length) {
+          const k = stack.pop()!;
+          const x = k % BW,
+            y = (k / BW) | 0;
+          for (const [ax, ay] of [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1],
+          ]) {
+            const nx = x + ax,
+              ny = y + ay;
+            if (nx < 0 || ny < 0 || nx >= BW || ny >= BH) continue;
+            const q = ny * BW + nx;
+            if (!local[q] && !reach[q]) {
+              reach[q] = 1;
+              stack.push(q);
+            }
+          }
+        }
+        for (let k = 0; k < local.length; k++) if (!local[k] && !reach[k]) enclosed[k] = 1;
+      }
+      const holes = groups(enclosed, BW, BH);
+      add(c, 'ring.holes', holes.length);
+      add(
+        c,
+        'ring.enclosed',
+        holes.reduce((n2, p) => n2 + p.length, 0),
+      );
+      const ringSpots = (L: Float32Array, m?: Uint8Array) => {
+        const flag = new Uint8Array(BW * BH);
+        for (const hole of holes) {
+          const med = median(hole.map((k) => L[k]));
+          for (const k of hole)
+            if (
+              Math.abs(L[k] - med) > HOSE_FINISH.drawn &&
+              !lineNear[k] &&
+              !(m && (m[k] === 1 || m[k] === 2))
+            )
+              flag[k] = 1;
+        }
+        const out = new Uint8Array(BW * BH);
+        for (const p of groups(flag, BW, BH)) if (p.length <= 4) for (const k of p) out[k] = 1;
+        return out;
+      };
+      const ringRawSp = ringSpots(Lraw);
+      const ringAppSp = ringSpots(Lapp, marks.app);
+      for (let k = 0; k < ringAppSp.length; k++)
+        if (ringAppSp[k]) {
+          add(c, 'ring.app');
+          add(c, ringRawSp[k] ? 'ring.from.ai' : 'ring.from.made');
+        }
+      if (Lcand) {
+        const ringCandSp = ringSpots(Lcand, marks.cand);
+        for (let k = 0; k < ringCandSp.length; k++) if (ringCandSp[k]) add(c, 'ring.cand');
+      }
+      // step 168 (27.0): spots on the pasted pixels.
+      let blotchFix: ((k: number) => boolean) | undefined;
+      // picture marks: 1 a dark spot the app had too, 2 a dark spot not in the app (`edge`)
+      const spotMarks: Record<string, Uint8Array> = {};
+      if (Pa) {
+        const rendA = spotsOf(Lrend, Pa),
+          appA = spotsOf(Lapp, Pa);
+        spotMarks.app = appA.spot.map((v2) => (v2 === 1 ? 1 : 0));
+        for (let k = 0; k < Pa.length; k++) {
+          if (appA.spot[k] === 1) add(c, 'spot.dark.app');
+          if (appA.spot[k] && rendA.spot[k] !== appA.spot[k]) add(c, 'spot.made.app');
+        }
+        if (Lcand && Pu) {
+          const rendU = spotsOf(Lrend, Pu),
+            appU = spotsOf(Lapp, Pu),
+            candU = spotsOf(Lcand, Pu),
+            candA = spotsOf(Lcand, Pa);
+          spotMarks.cand = candA.spot.map((v2, k) => (v2 !== 1 ? 0 : appA.spot[k] === 1 ? 1 : 2));
+          for (let k = 0; k < Pu.length; k++) {
+            if (candU.spot[k] === 1) add(c, 'spot.dark.cand');
+            if (candU.spot[k] && rendU.spot[k] !== candU.spot[k]) add(c, 'spot.made.cand');
+            if (candU.spot[k] && rendU.spot[k] !== candU.spot[k] && appU.spot[k] !== candU.spot[k])
+              add(c, 'spot.new.cand');
+            // 35's cause: the candidate's dark spot px on the app's pasted pixels.
+            if (candA.spot[k] === 1) {
+              const why =
+                appA.all[k] === 1 && appA.spot[k] !== 1
+                  ? 'big'
+                  : appA.spot[k] === 1
+                    ? around(Lapp, Pa, k, appA.spot).length < 4
+                      ? 'few'
+                      : 'other'
+                    : 'edge';
+              add(c, `spot.left.${why}`);
+            }
+          }
+          blotchFix = (k: number) => {
+            if (!Pu[k] || Number.isNaN(Lrend[k])) return false;
+            const vr = around(Lrend, Pu, k);
+            if (vr.length < 4 || Math.abs(Lrend[k] - median(vr)) <= 15) return false;
+            const vc = around(Lcand, Pu, k);
+            return vc.length >= 4 && Math.abs(Lcand[k] - median(vc)) <= 6;
+          };
+        }
+      }
       if (cand && Lcand) {
+        const blotch = (k: number, kind: string) => {
+          add(c, kind);
+          if (blotchFix?.(k)) add(c, 'blotch.fixed');
+          else add(c, 'blotch.new');
+        };
         for (let k = 0; k < local.length; k++) {
           if (!inBox(k)) continue;
           const i = g(k);
@@ -425,9 +633,9 @@ for (const t of TREES) {
                 if (Math.abs(Lapp[q] - ringApp(q)) > HOSE_FINISH.drawn) continue;
                 offs.push(Lcand[q] - Ldes[q]);
               }
-            if (offs.length >= 8 && Math.abs(Lcand[k] - Ldes[k] - median(offs)) > 6) add(c, 'blotch.off');
+            if (offs.length >= 8 && Math.abs(Lcand[k] - Ldes[k] - median(offs)) > 6) blotch(k, 'blotch.off');
             add(c, 'toWall');
-          } else if (Math.abs(Lcand[k] - ringCand!(k) - contrast(k)) > 6) add(c, 'blotch.tone');
+          } else if (Math.abs(Lcand[k] - ringCand!(k) - contrast(k)) > 6) blotch(k, 'blotch.tone');
         }
       }
       if (PICTURES.some((p) => id.includes(p))) {
@@ -447,9 +655,11 @@ for (const t of TREES) {
         };
         const px = (p: Pixels, i: number) =>
           [p.data[i * 4], p.data[i * 4 + 1], p.data[i * 4 + 2]] as [number, number, number];
-        const colourOf = (pic: Pixels, m: Uint8Array) => (k: number) => {
+        const colourOf = (pic: Pixels, m: Uint8Array, sp?: Uint8Array) => (k: number) => {
           const [r, gg, b] = px(pic, g(k));
           const faded: [number, number, number] = [(r + 255) / 2, (gg + 255) / 2, (b + 255) / 2];
+          if (sp?.[k] === 1) return [255, 220, 0] as [number, number, number];
+          if (sp?.[k] === 2) return [0, 220, 255] as [number, number, number];
           if (m[k] === 1) return [255, 40, 40] as [number, number, number];
           if (m[k] === 2) return [255, 150, 0] as [number, number, number];
           if (m[k] === 3) return [220, 40, 220] as [number, number, number];
@@ -468,12 +678,12 @@ for (const t of TREES) {
           }),
           crop((k) => px(raw, g(k))),
           crop((k) => px(app, g(k))),
-          crop(colourOf(app, marks.app)),
-          ...(cand ? [crop((k) => px(cand, g(k))), crop(colourOf(cand, marks.cand))] : []),
+          crop(colourOf(app, marks.app, spotMarks.app)),
+          ...(cand ? [crop((k) => px(cand, g(k))), crop(colourOf(cand, marks.cand, spotMarks.cand))] : []),
         ];
         const tiles = await Promise.all(cols);
         const W = Math.max(bw * S * tiles.length + 10 * (tiles.length - 1), 900);
-        const caption = `${t.name}/${id} — 3D 입력 | AI 원본 | 지금 앱 | 표시${cand ? ` | ${TAG} | 표시` : ''} — 빨강 수전 둘레 테두리 · 주황 호스 둘레 테두리 · 보라 두 겹 수전 · 파랑 다른 AI 그림 · 검정 사진 위 덧그림 · 초록 렌더 사진`;
+        const caption = `${t.name}/${id} — 3D 입력 | AI 원본 | 지금 앱 | 표시${cand ? ` | ${TAG} | 표시` : ''} — 빨강 수전 둘레 테두리 · 주황 호스 둘레 테두리 · 보라 두 겹 수전 · 파랑 다른 AI 그림 · 검정 사진 위 덧그림 · 초록 렌더 사진 · 노랑 검은 점 · 하늘 새로 드러난 검은 점`;
         const label = Buffer.from(
           `<svg width="${W}" height="30" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="white"/><text x="6" y="20" font-size="14" font-family="Malgun Gothic, sans-serif">${caption}</text></svg>`,
         );
