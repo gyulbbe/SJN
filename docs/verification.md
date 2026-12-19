@@ -2,6 +2,15 @@
 
 검증일: 2026-09-06. 작업 환경: Windows, Node.js 22.13.1, npm 10.9.2. 외부 서버 연결·배포 없이 `127.0.0.1:3000`의 로컬 모드를 검증했습니다. 사용자가 입력한 실제 Supabase 자격 증명은 없습니다.
 
+## 2026-12-19 — 다듬기: 밝은 벽 사진 샤워 둘레 벽 위 점 (paste3, 지시 171–172)
+
+- 무엇: `ai-export/current-refine.ts`의 `tuning.hose` 기본이 `'paste3'`이다. `'paste2'`에 더해 `hose-finish.ts`가 밝은 벽(L\* 55 이상) 사진 샤워 둘레 벽 위의 1–6px 어두운 점을 2px 안 벽 색 가운데값으로 메운다(w3). 밝은 벽 사진 샤워가 없는 그림은 `'paste2'`와 바이트가 같다. AI에 보내는 그림·문장·호출 수·저장 형식·API·SQL·화면은 그대로다. `'paste2'`면 d51350d, `'paste'`면 263a9dc, `'photo-tap'`이면 2767865, `'photo-dark'`면 416f89f, `'rest-light'`면 c466bf5, `'dark-d3s'`면 064965c, `'mix-light'`면 07efd15, `'off'`면 8cc9c07 앱이다.
+- 확인:
+  - 감독 가린 판정(지시 171 시트 19, 새 로컬 밝은 벽 사진 샤워 10줄): 나음 9·나쁨 0·같음 1
+  - 바이트·세 번 실행·시간: [3D 호스](hose-3d-20261208.md) 31절
+  - 단위 `hose-finish`(w3은 밝은 벽 사진 샤워에서만; 어두운 벽·표준 샤워·샤워 없음은 `'paste2'`와 같음)·`wall-def`·`spot-def`·`fixture-outline`, 전체 vitest, typecheck, lint, e2e(4123)
+- 결과: [3D 호스](hose-3d-20261208.md) 30–31절.
+
 ## 2026-12-19 — 다듬기: 밝은 벽 사진 샤워의 AI 덧그림·테두리 (paste2, 지시 168–169)
 
 - 무엇: `ai-export/current-refine.ts`의 `tuning.hose` 기본이 `'paste2'`다. `'paste'`에 더해 `hose-finish.ts`가 밝은 벽(L\* 55 이상) 사진 샤워에서 사진 위 AI 덧그림을 렌더에서 붙이고(e1), 렌더 사진 1–3px 둘레의 어두운 조각을 벽으로 돌린다(e2). 밝은 벽 사진 샤워가 없는 그림은 `'paste'`와 바이트가 같다. AI에 보내는 그림·문장·호출 수·저장 형식·API·SQL·화면은 그대로다. `'paste'`면 263a9dc, `'photo-tap'`이면 2767865, `'photo-dark'`면 416f89f, `'rest-light'`면 c466bf5, `'dark-d3s'`면 064965c, `'mix-light'`면 07efd15, `'off'`면 8cc9c07 앱이다.
