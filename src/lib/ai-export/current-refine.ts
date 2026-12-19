@@ -224,8 +224,14 @@ export type RefineTuning = {
    */
   pasteSpeck?: false;
   /**
-   * Shower hoses after every other step (hose-finish.ts, docs/hose-3d-20261208.md 8–28절, steps 146–169).
-   * Absent: 'paste2', the app since step 169: 'paste' below, plus on a light-wall photo shower (L* 55 or more,
+   * Shower hoses after every other step (hose-finish.ts, docs/hose-3d-20261208.md 8–31절, steps 146–172).
+   * Absent: 'paste3', the app since step 172: 'paste2' below, plus on a light-wall photo shower the dark 1–6 px
+   * dots left on the wall around it (most of them the model's round-mixer edge revived by ①) filled with the
+   * median colour of the wall within 2 px (w3, 30절: wall dots 326 → 15 px on the tuning set, blotches 0; blind
+   * sheet 19 9/0/1). Pictures with no light-wall photo shower are byte for byte 'paste2'. 'paste3-w3' is
+   * 'paste3'; 'paste3-t1' / 't2' / 'r1' / 'w1' / 'w2' / 'w4' failed the number criteria (29.2, 30.2) and stay for
+   * tests.
+   * 'paste2', the app of d51350d (step 169): 'paste' below, plus on a light-wall photo shower (L* 55 or more,
    * grey side walls of L* 56–57 too) the model's drawing over the render photo pasted from the render (e1, d3 on
    * light walls) and the dark pieces 1–3 px around the render photo turned to wall after l1 (e2, l3 after l1).
    * Tuning set 75 (27절): drawn over 2251 → 0, double rims 484 → 468, fixed-definition blotch 0 %; blind sheet
@@ -324,7 +330,7 @@ export const EMPTY_CUT_BASIN = { ratio: 1.05 } as const;
 
 export function refineCurrentResult(input: RefineInput): CurrentRefine {
   const refined = refineResult(input);
-  const mode = input.tuning?.hose ?? 'paste2';
+  const mode = input.tuning?.hose ?? 'paste3';
   if (mode === 'off' || !refined.shown || !input.behind || !refined.review.framing.aligned) return refined;
   const { dx, dy } = refined.review.framing;
   const hoses = finishHoses({

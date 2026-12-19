@@ -501,7 +501,9 @@ export function finishHoses(input: {
   // shower (41, 30.1): w1 ①'s 1–6 px pieces off the render's shower and the pasted pixels to the picture before
   // the hose step, w2 ①'s pixels 1 px off the render photo's mask, w3 the wall dots to their wall, w4 ①'s
   // pixels 1 px off the render's shower shown strongly and the pasted pixels.
-  // `paste3` is `paste2` with w3, the one that passed the tuning set (30.2; w1, w2, w4 dropped, kept for tests).
+  // `paste3` (the app since step 172) is `paste2` with w3, the one that passed the tuning set (30.2: wall dots
+  // 326 → 15, blotches 0; blind sheet 19 9/0/1). w1, w2, w4 and t1, t2, r1 failed the number criteria (30.2, 29.2)
+  // and stay for tests; `paste3-w3` is `paste3`.
   const paste3 =
     mode === 'paste3'
       ? 'w3'
