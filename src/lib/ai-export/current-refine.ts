@@ -224,8 +224,16 @@ export type RefineTuning = {
    */
   pasteSpeck?: false;
   /**
-   * Shower hoses after every other step (hose-finish.ts, docs/hose-3d-20261208.md 8–26절, steps 146–167).
-   * Absent: 'paste', the app since step 167: 'photo-tap' below, plus on a dark-wall photo shower the pasted
+   * Shower hoses after every other step (hose-finish.ts, docs/hose-3d-20261208.md 8–28절, steps 146–169).
+   * Absent: 'paste2', the app since step 169: 'paste' below, plus on a light-wall photo shower (L* 55 or more,
+   * grey side walls of L* 56–57 too) the model's drawing over the render photo pasted from the render (e1, d3 on
+   * light walls) and the dark pieces 1–3 px around the render photo turned to wall after l1 (e2, l3 after l1).
+   * Tuning set 75 (27절): drawn over 2251 → 0, double rims 484 → 468, fixed-definition blotch 0 %; blind sheet
+   * 17 6/0/0 (the 3D input's lever mixer back instead of the model's round discs). Pictures with no light-wall
+   * photo shower are byte for byte 'paste'. 'paste2-e1' / 'paste2-e2' are each alone; 'paste2-c2',
+   * 'paste2-c2b' and 'paste2-full' (dark-spot fill, 35) were dropped on the supervisor's picture verdict (27.5)
+   * and stay for tests.
+   * 'paste', the app of 263a9dc (step 167): 'photo-tap' below, plus on a dark-wall photo shower the pasted
    * render pixels' a*, b* moved to the model's chrome around them, L* kept (k3, 25절: the warm photo beside the
    * cool AI chrome looked brown; black side walls ΔC_ai 23.1 → 3.6, other walls not more, rims, white spots
    * and photo hose shown unchanged; blind sheet 16 4/0/5). c1–c3 (grain, 35) and k1, k2 dropped (25.2), kept
@@ -316,7 +324,7 @@ export const EMPTY_CUT_BASIN = { ratio: 1.05 } as const;
 
 export function refineCurrentResult(input: RefineInput): CurrentRefine {
   const refined = refineResult(input);
-  const mode = input.tuning?.hose ?? 'paste';
+  const mode = input.tuning?.hose ?? 'paste2';
   if (mode === 'off' || !refined.shown || !input.behind || !refined.review.framing.aligned) return refined;
   const { dx, dy } = refined.review.framing;
   const hoses = finishHoses({

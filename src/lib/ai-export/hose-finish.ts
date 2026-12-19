@@ -425,8 +425,9 @@ export function finishHoses(input: {
   // step 168: `paste2-*` are `paste` with one fix of a pasted mixer's dark spots (35: c2, c2b, every photo
   // shower) or of what is left on a light-wall photo shower after l1 (37: e1 drawn over pasted as d3, e2 l3
   // after l1) (27.1).
-  // `paste2` is `paste` with e1 and e2 (they change no pixel in common on the tuning set), `paste2-full` with c2b
-  // too (27.2: e1, e2 taken on the supervisor's picture verdict).
+  // `paste2` (the app since step 169) is `paste` with e1 and e2 (they change no pixel in common on the tuning
+  // set; 27.4: e1, e2 taken on the supervisor's picture verdict; blind sheet 17 6/0/0). `paste2-full` adds c2b:
+  // c2, c2b and `paste2-full` dropped on the supervisor's picture verdict (27.5), kept for tests.
   const paste2 =
     mode === 'paste2' || mode === 'paste2-full'
       ? mode

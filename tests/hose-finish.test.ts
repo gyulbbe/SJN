@@ -663,10 +663,16 @@ describe('finishHoses', () => {
       expect(p4.image.data).toEqual(p3.image.data);
     }, 30000);
 
-    it('is rest-light on a light wall, on a standard shower and with no shower', () => {
-      const light = { ...base, raw: empty, fixtures: [photo] };
-      const standardDark = { ...dark, shown: wall, raw: wall, fixtures: [shower] };
-      for (const input of [light, { ...base, raw: empty, fixtures: [shower] }, standardDark]) {
+    // One test per scene (step 169): the three in one test took 80–145 s while another checkout's browser tests
+    // held the CPU (16.8 s alone on an idle PC).
+    it.each([
+      ['a light-wall photo shower', () => ({ ...base, raw: empty, fixtures: [photo] })],
+      ['a light-wall standard shower', () => ({ ...base, raw: empty, fixtures: [shower] })],
+      ['a dark-wall standard shower', () => ({ ...dark, shown: wall, raw: wall, fixtures: [shower] })],
+    ] as const)(
+      'is rest-light on %s',
+      (_, scene) => {
+        const input = scene();
         const app = finishHoses({ ...input, mode: 'rest-light' }).image.data;
         for (const mode of modes) {
           const out = finishHoses({ ...input, mode });
@@ -674,8 +680,9 @@ describe('finishHoses', () => {
           expect(out.pasted).toBeUndefined();
           expect(out.erased).toBeUndefined();
         }
-      }
-    }, 30000);
+      },
+      90000,
+    );
   });
 
   describe('step 162 (22.1): photo-tap, the doubled mixer of a photo shower', () => {
@@ -929,24 +936,41 @@ describe('finishHoses', () => {
       );
     }, 60000);
 
-    it("e1 / e2 leave a dark wall as 'paste'; every paste2 is 'paste' on standard showers and with no shower", () => {
-      const darkWall = paint(RW, RH, () => 60);
-      for (const [input, modes] of [
-        [{ ...darkScene, shown: cool, raw: cool, fixtures: [photo] }, ['paste2-e1', 'paste2-e2', 'paste2']],
-        [
-          { ...base, raw: drawn, fixtures: [shower] },
-          ['paste2-c2', 'paste2-c2b', 'paste2-e1', 'paste2-e2', 'paste2', 'paste2-full'],
-        ],
-        [{ ...darkScene, shown: darkWall, raw: darkWall, fixtures: [shower] }, ['paste2-c2', 'paste2-c2b']],
-        [{ ...base, raw: drawn, fixtures: [] }, ['paste2-c2', 'paste2-e1', 'paste2', 'paste2-full']],
-      ] as const) {
+    // One test per scene (step 169): all four in one test took over 60 s beside fixture-outline in parallel.
+    const darkWall = paint(RW, RH, () => 60);
+    it.each([
+      [
+        'a dark-wall photo shower',
+        () => ({ ...darkScene, shown: cool, raw: cool, fixtures: [photo] }),
+        ['paste2-e1', 'paste2-e2', 'paste2'],
+      ],
+      [
+        'a light-wall standard shower',
+        () => ({ ...base, raw: drawn, fixtures: [shower] }),
+        ['paste2-c2', 'paste2-c2b', 'paste2-e1', 'paste2-e2', 'paste2', 'paste2-full'],
+      ],
+      [
+        'a dark-wall standard shower',
+        () => ({ ...darkScene, shown: darkWall, raw: darkWall, fixtures: [shower] }),
+        ['paste2-c2', 'paste2-c2b', 'paste2'],
+      ],
+      [
+        'no shower',
+        () => ({ ...base, raw: drawn, fixtures: [] }),
+        ['paste2-c2', 'paste2-e1', 'paste2', 'paste2-full'],
+      ],
+    ] as const)(
+      "e1 / e2 leave a dark wall as 'paste'; every paste2 is 'paste' on standard showers and with no shower: %s",
+      (_, scene, modes) => {
+        const input = scene();
         const paste = finishHoses({ ...input, mode: 'paste' });
         for (const mode of modes) {
           const out = finishHoses({ ...input, mode });
           expect(out.image.data).toEqual(paste.image.data);
           expect(out.pasted).toBe(paste.pasted);
         }
-      }
-    }, 60000);
+      },
+      60000,
+    );
   });
 });

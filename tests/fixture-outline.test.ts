@@ -310,6 +310,7 @@ describe('the finishing steps of today\x27s method', () => {
       'photo-tap-d3',
       'paste',
       'paste-k3',
+      'paste2',
     ] as const)(
       'with hose %s',
       (hose) => {
@@ -320,7 +321,7 @@ describe('the finishing steps of today\x27s method', () => {
     );
   });
 
-  it("measures a shower's wall by default (paste, step 167), and with hose 'off' is the app before step 151", () => {
+  it("measures a shower's wall by default (paste2, step 169), and with hose 'off' is the app before step 151", () => {
     // A shower on the light wall (230) left of the basin.
     const shower = {
       ...basin,
@@ -332,7 +333,8 @@ describe('the finishing steps of today\x27s method', () => {
     const input = { ...base, fixtures: [basin, shower], behind: { image: behindImage, mask: behind } };
     const app = refineCurrentResult(input);
     const off = refineCurrentResult({ ...input, tuning: { hose: 'off' } });
-    // The default is 'paste' (step 167): on a standard shower 'photo-tap' (2767865, step 163), which there is
+    // The default is 'paste2' (step 169): on a standard shower 'paste' (263a9dc, step 167), which there is
+    // 'photo-tap' (2767865, step 163), which there is
     // 'photo-dark' (416f89f, step 161), which on a
     // light-wall standard shower is 'rest-light' (c466bf5, step 157).
     // On a light wall 'dark-d3s' (064965c) is 'mix-light' (07efd15).
@@ -342,6 +344,9 @@ describe('the finishing steps of today\x27s method', () => {
     const photoDark = refineCurrentResult({ ...input, tuning: { hose: 'photo-dark' } });
     expect(photoDark.shown!.data).toEqual(app.shown!.data);
     expect(photoDark.hoses).toEqual(app.hoses);
+    const paste = refineCurrentResult({ ...input, tuning: { hose: 'paste' } });
+    expect(paste.shown!.data).toEqual(app.shown!.data);
+    expect(paste.hoses).toEqual(app.hoses);
     const photoTap = refineCurrentResult({ ...input, tuning: { hose: 'photo-tap' } });
     expect(photoTap.shown!.data).toEqual(app.shown!.data);
     expect(photoTap.hoses).toEqual(app.hoses);
