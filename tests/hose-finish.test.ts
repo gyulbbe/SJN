@@ -12,6 +12,7 @@ import {
   HOSE_FINISH,
   isPhotoShower,
   longGaps,
+  thickPart,
   thinPart,
 } from '../src/lib/ai-export/hose-finish';
 import type { FluxFixture } from '../src/lib/ai-export/scene-contract';
@@ -65,6 +66,22 @@ describe('the breaks of a thin fitting', () => {
     // The lead into the box: thin far from it, thick within 3 px of it.
     expect(thin[16 * w + 20]).toBe(1);
     expect(thin[16 * w + 28]).toBe(0);
+  });
+
+  it('takes a 9 px mixer body as the thick part and a 3 px hose not (step 170, 29.0)', () => {
+    const w = 40,
+      h = 30;
+    const body = (x: number, y: number) => x >= 20 && x < 29 && y >= 10 && y < 19;
+    const hose = (x: number, y: number) => x >= 5 && x < 8 && y >= 2 && y < 28;
+    const set = grid(w, h, (x, y) => body(x, y) || hose(x, y));
+    const thick = thickPart(set, w, h);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        if (hose(x, y)) expect(thick[y * w + x]).toBe(0);
+        // the body to its edge (its core is 1 px deeper than 3, grown 3 px)
+        if (body(x, y)) expect(thick[y * w + x]).toBe(1);
+        if (!set[y * w + x]) expect(thick[y * w + x]).toBe(0);
+      }
   });
 
   it('takes a shower with a facing, or a few mm deep, as a photo product', () => {
@@ -969,6 +986,34 @@ describe('finishHoses', () => {
           expect(out.image.data).toEqual(paste.image.data);
           expect(out.pasted).toBe(paste.pasted);
         }
+      },
+      60000,
+    );
+
+    // step 170 (29.1): paste3-* fill dark spots on the render photo's thick part (t1, t2) or its edge (r1) only.
+    it('paste3-t1 / t2 / r1 leave the specks in a thin photo hose as paste2 has them', () => {
+      const input = { ...darkScene, shown: cool, raw: cool, fixtures: [photo] };
+      const p2 = finishHoses({ ...input, mode: 'paste2' }).image.data;
+      // c2 does fill them (the specks are there to fill), paste3 does not
+      expect(finishHoses({ ...input, mode: 'paste2-c2' }).image.data).not.toEqual(p2);
+      for (const mode of ['paste3-t1', 'paste3-t2', 'paste3-r1'] as const)
+        expect(finishHoses({ ...input, mode }).image.data).toEqual(p2);
+    }, 60000);
+
+    it.each([
+      ['a light-wall standard shower', () => ({ ...base, raw: drawn, fixtures: [shower] })],
+      [
+        'a dark-wall standard shower',
+        () => ({ ...darkScene, shown: darkWall, raw: darkWall, fixtures: [shower] }),
+      ],
+      ['no shower', () => ({ ...base, raw: drawn, fixtures: [] })],
+    ] as const)(
+      'paste3-* are paste2 on standard showers and with no shower: %s',
+      (_, scene) => {
+        const input = scene();
+        const p2 = finishHoses({ ...input, mode: 'paste2' });
+        for (const mode of ['paste3-t1', 'paste3-t2', 'paste3-r1'] as const)
+          expect(finishHoses({ ...input, mode }).image.data).toEqual(p2.image.data);
       },
       60000,
     );

@@ -53,3 +53,21 @@ describe('the fixed blotch definition (step 168, 38)', () => {
     expect(r.spot.every((v) => v === 0)).toBe(true);
   });
 });
+
+describe('the fixed app defect (step 170, 38b)', () => {
+  const { spotsOf, fixedDefect, fixedApp } = spotRule(W, H);
+
+  it('takes an app spot filled toward its surroundings as no blotch, though the render had none', () => {
+    const render = field(60);
+    const app = field(60, [[4, 4, 30]]);
+    const cand = field(60, [[4, 4, 57]]);
+    const appSpot = spotsOf(app, P).spot;
+    expect(appSpot[at(4, 4)]).toBe(1);
+    // 38 does not see it (the render was in tone there); 38b does
+    expect(fixedDefect(render, cand, P, at(4, 4))).toBe(false);
+    expect(fixedApp(appSpot, cand, P, at(4, 4))).toBe(true);
+    // a change where the app had no spot, or half way back, stays a blotch
+    expect(fixedApp(appSpot, cand, P, at(2, 2))).toBe(false);
+    expect(fixedApp(appSpot, field(60, [[4, 4, 45]]), P, at(4, 4))).toBe(false);
+  });
+});
