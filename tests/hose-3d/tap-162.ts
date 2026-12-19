@@ -50,7 +50,13 @@ import { join } from 'node:path';
 import sharp from 'sharp';
 import { projectCapture, rgbToLab, type Pixels } from '../../src/lib/ai-export/color';
 import { fluxInputLayout } from '../../src/lib/ai-export/contract';
-import { HOSE_FINISH, isPhotoShower, thinPart } from '../../src/lib/ai-export/hose-finish';
+import {
+  HOSE_FINISH,
+  insideDepth,
+  isPhotoShower,
+  thickPart,
+  thinPart,
+} from '../../src/lib/ai-export/hose-finish';
 import type { FluxFixture } from '../../src/lib/ai-export/scene-contract';
 import { groups, spotRule } from './spot-def';
 
@@ -74,6 +80,8 @@ const ALL: Tree[] = [
   { name: '160', root: 'test-results/hose-3d-20261215/app', app: 'refined-s161default-a' },
   { name: '162', root: 'test-results/hose-3d-20261216/app', app: 'refined-s162default' },
   { name: '166', root: 'test-results/hose-3d-20261218/app', app: 'refined-s166default' },
+  { name: '168', root: 'test-results/hose-3d-20261219/app', app: 'refined-s169default' },
+  { name: '170', root: 'test-results/hose-3d-20261220/app', app: 'refined-s170default' },
 ];
 const TREES = ALL.filter((t) => arg('trees', '150,155155,156156,159,160').split(',').includes(t.name)).map(
   (t) => ({ ...t, app: arg('app', t.app) }),
@@ -251,6 +259,26 @@ for (const t of TREES) {
       }
       const thin = thinPart(local, BW, BH);
       const thick = local.map((v2, k) => (v2 && !thin[k] ? 1 : 0));
+      // step 170 (29.0): how deep the render photo's pixels lie, for the thin part (hose) and the rest (body),
+      // and how much of each a thick part of core T, reach K covers.
+      const depth = insideDepth(local, BW, BH);
+      const thickP = thickPart(local, BW, BH);
+      // 29.0 where a spot lies, in this order: in the thin hose (`thinPart`, its edge too), on the render photo's
+      // other edge (its edge pixel, or 1 px outside it), inside the thick part, elsewhere.
+      const where = (k: number) => {
+        if (thin[k]) return 'thin';
+        if (local[k] ? depth[k] <= 1 : dLocal[k] <= 1) return 'edge';
+        if (thickP[k]) return 'thick';
+        return 'other';
+      };
+      for (let k = 0; k < local.length; k++)
+        if (local[k]) add(c, `depth.${thin[k] ? 'thin' : 'body'}.${Math.min(depth[k], 6)}`);
+      for (const T of [1, 2, 3])
+        for (const K of [1, 2, 3]) {
+          const tp = thickPart(local, BW, BH, T, K);
+          for (let k = 0; k < local.length; k++)
+            if (tp[k]) add(c, `cover.T${T}K${K}.${thin[k] ? 'thin' : 'body'}`);
+        }
       const dLocal = distanceTo(local, BW, BH),
         dThick = distanceTo(thick, BW, BH);
       const ringOf = (L: Float32Array) => {
@@ -314,7 +342,7 @@ for (const t of TREES) {
       const Pa = pastedOf(t.app);
       const Pc = cand ? pastedOf(CAND) : undefined;
       const Pu = Pa && (Pc ? Pa.map((v2, k) => (v2 || Pc[k] ? 1 : 0)) : Pa);
-      const { around, spotsOf, fixedDefect } = spotRule(BW, BH);
+      const { around, spotsOf, fixedDefect, fixedApp } = spotRule(BW, BH);
       const pics: [string, Float32Array, (k: number) => number][] = [['app', Lapp, ringApp]];
       if (Lcand && ringCand) pics.push(['cand', Lcand, ringCand]);
       const marks: Record<string, Uint8Array> = {};
@@ -504,6 +532,7 @@ for (const t of TREES) {
       }
       // step 168 (27.0): spots on the pasted pixels.
       let blotchFix: ((k: number) => boolean) | undefined;
+      let appFix: ((k: number) => boolean) | undefined;
       // picture marks: 1 a dark spot the app had too, 2 a dark spot not in the app (`edge`)
       const spotMarks: Record<string, Uint8Array> = {};
       if (Pa) {
@@ -511,7 +540,11 @@ for (const t of TREES) {
           appA = spotsOf(Lapp, Pa);
         spotMarks.app = appA.spot.map((v2) => (v2 === 1 ? 1 : 0));
         for (let k = 0; k < Pa.length; k++) {
-          if (appA.spot[k] === 1) add(c, 'spot.dark.app');
+          if (appA.spot[k] === 1) {
+            add(c, 'spot.dark.app');
+            add(c, `spot.at.app.${where(k)}.${rendA.spot[k] === 1 ? 'own' : 'made'}`);
+            if (thickP[k]) add(c, 'spot.thick.app');
+          }
           if (appA.spot[k] && rendA.spot[k] !== appA.spot[k]) add(c, 'spot.made.app');
         }
         if (Lcand && Pu) {
@@ -521,7 +554,11 @@ for (const t of TREES) {
             candA = spotsOf(Lcand, Pa);
           spotMarks.cand = candA.spot.map((v2, k) => (v2 !== 1 ? 0 : appA.spot[k] === 1 ? 1 : 2));
           for (let k = 0; k < Pu.length; k++) {
-            if (candU.spot[k] === 1) add(c, 'spot.dark.cand');
+            if (candU.spot[k] === 1) {
+              add(c, 'spot.dark.cand');
+              add(c, `spot.at.cand.${where(k)}`);
+              if (thickP[k]) add(c, 'spot.thick.cand');
+            }
             if (candU.spot[k] && rendU.spot[k] !== candU.spot[k]) add(c, 'spot.made.cand');
             if (candU.spot[k] && rendU.spot[k] !== candU.spot[k] && appU.spot[k] !== candU.spot[k])
               add(c, 'spot.new.cand');
@@ -539,13 +576,20 @@ for (const t of TREES) {
             }
           }
           blotchFix = (k: number) => fixedDefect(Lrend, Lcand, Pu, k);
+          // 38b (29.0): a spot of the app's picture brought within 6 of its pasted neighbours.
+          const appSpot = spotsOf(Lapp, Pu).spot;
+          appFix = (k: number) => fixedApp(appSpot, Lcand, Pu, k);
         }
       }
       if (cand && Lcand) {
         const blotch = (k: number, kind: string) => {
           add(c, kind);
           if (blotchFix?.(k)) add(c, 'blotch.fixed');
-          else add(c, 'blotch.new');
+          else {
+            add(c, 'blotch.new');
+            if (appFix?.(k)) add(c, 'blotch.fixedApp');
+            else add(c, 'blotch.new38b');
+          }
         };
         for (let k = 0; k < local.length; k++) {
           if (!inBox(k)) continue;
@@ -557,6 +601,7 @@ for (const t of TREES) {
           )
             continue;
           add(c, 'changed');
+          if (thin[k]) add(c, 'changed.thin');
           if (dLocal[k] > 1) {
             const x = k % BW,
               y = (k / BW) | 0;
@@ -581,7 +626,7 @@ for (const t of TREES) {
         }
       }
       if (PICTURES.some((p) => id.includes(p))) {
-        const S = 3;
+        const S = Number(arg('scale', '3'));
         const bx = x0 - X0,
           by = y0 - Y0,
           bw = x1 - x0 + 1,
@@ -623,9 +668,18 @@ for (const t of TREES) {
           crop(colourOf(app, marks.app, spotMarks.app)),
           ...(cand ? [crop((k) => px(cand, g(k))), crop(colourOf(cand, marks.cand, spotMarks.cand))] : []),
         ];
+        // 29.0 (--parts): the render photo's thin hose blue, its thick part yellow, the rest of it grey.
+        if (arg('parts', '') === '1')
+          cols.push(
+            crop((k) => {
+              if (!local[k]) return [255, 255, 255];
+              if (thin[k]) return [40, 90, 255];
+              return thickP[k] ? [255, 200, 0] : [150, 150, 150];
+            }),
+          );
         const tiles = await Promise.all(cols);
         const W = Math.max(bw * S * tiles.length + 10 * (tiles.length - 1), 900);
-        const caption = `${t.name}/${id} — 3D 입력 | AI 원본 | 지금 앱 | 표시${cand ? ` | ${TAG} | 표시` : ''} — 빨강 수전 둘레 테두리 · 주황 호스 둘레 테두리 · 보라 두 겹 수전 · 파랑 다른 AI 그림 · 검정 사진 위 덧그림 · 초록 렌더 사진 · 노랑 검은 점 · 하늘 새로 드러난 검은 점`;
+        const caption = `${t.name}/${id} — 3D 입력 | AI 원본 | 지금 앱 | 표시${cand ? ` | ${TAG} | 표시` : ''}${arg('parts', '') === '1' ? ' | 부분(파랑 가는 호스 · 노랑 두꺼운 부분)' : ''} — 빨강 수전 둘레 테두리 · 주황 호스 둘레 테두리 · 보라 두 겹 수전 · 파랑 다른 AI 그림 · 검정 사진 위 덧그림 · 초록 렌더 사진 · 노랑 검은 점 · 하늘 새로 드러난 검은 점`;
         const label = Buffer.from(
           `<svg width="${W}" height="30" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="white"/><text x="6" y="20" font-size="14" font-family="Malgun Gothic, sans-serif">${caption}</text></svg>`,
         );

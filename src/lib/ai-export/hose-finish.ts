@@ -112,7 +112,10 @@ export type HoseMode =
   | 'paste2-e1'
   | 'paste2-e2'
   | 'paste2'
-  | 'paste2-full';
+  | 'paste2-full'
+  | 'paste3-t1'
+  | 'paste3-t2'
+  | 'paste3-r1';
 
 /** Written before the results (docs/hose-3d-20261208.md 8.1). */
 export const HOSE_FINISH = {
@@ -218,6 +221,13 @@ export const HOSE_FINISH = {
   colourMin: 8,
   // step 168 (27.1) c2b: the rounds of c2.
   spotRounds: 3,
+  // step 170 (29.0) the thick part of a render photo: deeper than `thickCore` px, grown `thickReach` px (tuning
+  // set 75: the thin part lies at most 3 px deep; core 3, reach 3 covers 0 hose px and 87 % / 76 % of the rest
+  // on light / dark walls).
+  thickCore: 3,
+  thickReach: 3,
+  // step 170 (29.1) r1: the largest dark piece on the render photo's edge it fills.
+  rimSpotMax: 2,
 } as const;
 
 /** Principal way (radians, 0–π) of points, or NaN under three. */
@@ -287,6 +297,53 @@ export function thinPart(
     }
   const out = new Uint8Array(width * height);
   for (let i = 0; i < out.length; i++) out[i] = set[i] && !thick[i] ? 1 : 0;
+  return out;
+}
+
+/**
+ * step 170 (29.0): how deep each `set` pixel lies: the chessboard distance to the nearest pixel outside `set`
+ * (or outside the grid), 1 on its edge, 0 off it.
+ */
+export function insideDepth(set: Uint8Array, width: number, height: number): Uint8Array {
+  const big = 255;
+  const d = new Uint8Array(width * height);
+  for (let i = 0; i < d.length; i++) d[i] = set[i] ? big : 0;
+  const at = (x: number, y: number) => (x < 0 || y < 0 || x >= width || y >= height ? 0 : d[y * width + x]);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      if (!d[i]) continue;
+      d[i] = Math.min(d[i], at(x - 1, y) + 1, at(x - 1, y - 1) + 1, at(x, y - 1) + 1, at(x + 1, y - 1) + 1);
+    }
+  for (let y = height - 1; y >= 0; y--)
+    for (let x = width - 1; x >= 0; x--) {
+      const i = y * width + x;
+      if (!d[i]) continue;
+      d[i] = Math.min(d[i], at(x + 1, y) + 1, at(x + 1, y + 1) + 1, at(x, y + 1) + 1, at(x - 1, y + 1) + 1);
+    }
+  return d;
+}
+
+/**
+ * step 170 (29.0): the thick part of a render photo (mixer body, holder): its pixels deeper than `core` px
+ * (`insideDepth`), grown `reach` px (chessboard) within `set`. A thin hose lies outside it.
+ */
+export function thickPart(
+  set: Uint8Array,
+  width: number,
+  height: number,
+  core: number = HOSE_FINISH.thickCore,
+  reach: number = HOSE_FINISH.thickReach,
+): Uint8Array {
+  const d = insideDepth(set, width, height);
+  const out = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      if (d[y * width + x] <= core) continue;
+      for (let ty = Math.max(0, y - reach); ty <= Math.min(height - 1, y + reach); ty++)
+        for (let tx = Math.max(0, x - reach); tx <= Math.min(width - 1, x + reach); tx++)
+          if (set[ty * width + tx]) out[ty * width + tx] = 1;
+    }
   return out;
 }
 
@@ -428,9 +485,15 @@ export function finishHoses(input: {
   // `paste2` (the app since step 169) is `paste` with e1 and e2 (they change no pixel in common on the tuning
   // set; 27.4: e1, e2 taken on the supervisor's picture verdict; blind sheet 17 6/0/0). `paste2-full` adds c2b:
   // c2, c2b and `paste2-full` dropped on the supervisor's picture verdict (27.5), kept for tests.
+  // step 170: `paste3-*` are `paste2` with one fix of the dark spots on a pasted render photo (29.1): t1 c2 on
+  // the photo's thick part only (`thickPart`, not its thin hose; 35), t2 c2b there, r1 (light walls) the 1–2 px
+  // dark spots on the photo's edge from its inner pixels only (41).
+  const paste3 = mode.startsWith('paste3-') ? (mode.slice(7) as 't1' | 't2' | 'r1') : undefined;
   const paste2 =
-    mode === 'paste2' || mode === 'paste2-full'
-      ? mode
+    mode === 'paste2' || mode === 'paste2-full' || paste3
+      ? paste3
+        ? 'paste2'
+        : mode
       : mode.startsWith('paste2-')
         ? (mode.slice(7) as 'c2' | 'c2b' | 'e1' | 'e2')
         : undefined;
@@ -438,12 +501,18 @@ export function finishHoses(input: {
   const e2 = paste2 === 'e2' || paste2 === 'paste2' || paste2 === 'paste2-full';
   // c2b: c2 again on what c2 left, up to `spotRounds` rounds (27.0: what c2 leaves is the pixels beside a filled
   // spot that turn spots once it is filled).
-  const spotFix: readonly 'c2'[] =
+  const spotFix: readonly ('c2' | 'c2t' | 'r1')[] =
     paste2 === 'c2'
       ? ['c2']
       : paste2 === 'c2b' || paste2 === 'paste2-full'
         ? Array(HOSE_FINISH.spotRounds).fill('c2')
-        : [];
+        : paste3 === 't1'
+          ? ['c2t']
+          : paste3 === 't2'
+            ? Array(HOSE_FINISH.spotRounds).fill('c2t')
+            : paste3 === 'r1'
+              ? ['r1']
+              : [];
   const pasteFix =
     mode === 'paste' || paste2
       ? 'k3'
@@ -1252,13 +1321,15 @@ export function finishHoses(input: {
   // step 166 (25.1): the pixels pasted for the shower in hand (picture index), and one fix of them.
   const pastedNow: number[] = [];
   const finishPaste = (
-    fixes: readonly ('c1' | 'c2' | 'c2b' | 'c3' | 'k1' | 'k2' | 'k3' | undefined)[],
+    fixes: readonly ('c1' | 'c2' | 'c2b' | 'c2t' | 'c3' | 'k1' | 'k2' | 'k3' | 'r1' | undefined)[],
     shower: FluxFixture,
     darkWall: boolean,
     x0: number,
     y0: number,
     bw: number,
     bh: number,
+    local?: Uint8Array,
+    thin?: Uint8Array,
   ) => {
     const P = new Uint8Array(bw * bh);
     for (const i of pastedNow.splice(0)) {
@@ -1275,7 +1346,59 @@ export function finishHoses(input: {
       const writes: [number, number, number, number][] = [];
       const setLab = (k: number, L: number, a: number, b: number) =>
         writes.push([at(k), ...labToRgb(Math.max(0, Math.min(100, L)), a, b)]);
-      if (fix === 'c2' || fix === 'c2b') {
+      if (fix === 'r1') {
+        // 29.1 r1 (light walls): a 1–2 px dark piece of pasted pixels on the render photo's edge (its edge pixel
+        // or 1 px outside it), more than `spotL` L* under the median of the photo's inner pasted pixels (deeper
+        // than 1 px) within `spotReach` px (at least `spotMin`), to their median L*, a*, b*. The thin hose is
+        // left as it is.
+        if (darkWall || !local || !thin) continue;
+        const depth = insideDepth(local, bw, bh);
+        const R = HOSE_FINISH.spotReach;
+        const inner = (k: number) => P[k] && local[k] && depth[k] > 1;
+        const onEdge = (k: number) => {
+          if (local[k]) return depth[k] <= 1;
+          const lx = k % bw,
+            ly = (k / bw) | 0;
+          for (let ty = Math.max(0, ly - 1); ty <= Math.min(bh - 1, ly + 1); ty++)
+            for (let tx = Math.max(0, lx - 1); tx <= Math.min(bw - 1, lx + 1); tx++)
+              if (local[ty * bw + tx]) return true;
+          return false;
+        };
+        const lab = new Map<number, [number, number, number]>();
+        for (let k = 0; k < P.length; k++) if (P[k]) lab.set(k, labAt(k));
+        const innerAround = (k: number) => {
+          const lx = k % bw,
+            ly = (k / bw) | 0;
+          const v: [number, number, number][] = [];
+          for (let ty = Math.max(0, ly - R); ty <= Math.min(bh - 1, ly + R); ty++)
+            for (let tx = Math.max(0, lx - R); tx <= Math.min(bw - 1, lx + R); tx++) {
+              const q = ty * bw + tx;
+              if (q !== k && inner(q)) v.push(lab.get(q)!);
+            }
+          return v;
+        };
+        const spot = new Uint8Array(bw * bh);
+        for (const [k, [L]] of lab) {
+          if (thin[k] || inner(k)) continue;
+          const v = innerAround(k);
+          if (v.length >= HOSE_FINISH.spotMin && L < median(v.map((x) => x[0])) - HOSE_FINISH.spotL)
+            spot[k] = 1;
+        }
+        for (const piece of groupsOf(spot, bw, bh)) {
+          if (piece.length > HOSE_FINISH.rimSpotMax || !piece.some(onEdge)) continue;
+          for (const k of piece) {
+            const v = innerAround(k);
+            setLab(k, median(v.map((x) => x[0])), median(v.map((x) => x[1])), median(v.map((x) => x[2])));
+          }
+        }
+      } else if (fix === 'c2' || fix === 'c2b' || fix === 'c2t') {
+        // 29.1 c2t: c2 on the render photo's thick part only (`thickPart`, never its thin hose).
+        const only =
+          fix === 'c2t' && local && thin
+            ? thickPart(local, bw, bh).map((v, k) => (v && !thin[k] ? 1 : 0))
+            : fix === 'c2t'
+              ? new Uint8Array(bw * bh)
+              : undefined;
         // Dark spots (25.0): to the median L*, a*, b* of the other pasted pixels within `spotReach` px.
         const R = HOSE_FINISH.spotReach;
         const lab = new Map<number, [number, number, number]>();
@@ -1305,7 +1428,7 @@ export function finishHoses(input: {
           }
         }
         for (let k = 0; k < spot.length; k++) {
-          if (!spot[k]) continue;
+          if (!spot[k] || (only && !only[k])) continue;
           const v = around(k, spot);
           if (v.length < HOSE_FINISH.spotMin) continue;
           setLab(k, median(v.map((x) => x[0])), median(v.map((x) => x[1])), median(v.map((x) => x[2])));
@@ -1457,7 +1580,7 @@ export function finishHoses(input: {
       result.revived += revived.length;
       if (photoDark) pastePhoto(photoDark, x0, y0, bw, bh, local, thin);
       if (tapD) darkTap(tapD, x0, y0, bw, bh, local, thin);
-      if (pasteFix) finishPaste([pasteFix, ...spotFix], shower, true, x0, y0, bw, bh);
+      if (pasteFix) finishPaste([pasteFix, ...spotFix], shower, true, x0, y0, bw, bh, local, thin);
       // F4: the photo's thin part is then joined as a standard model's.
       if (!fix('f4')) return;
     }
@@ -1632,7 +1755,18 @@ export function finishHoses(input: {
     if (tapBox && tapL === 'l3') rimToWall(x0, y0, tapBox.bw, tapBox.bh, tapBox.local);
     if (tapBox && e1) darkTap('d3', x0, y0, tapBox.bw, tapBox.bh, tapBox.local, tapBox.thin);
     if (tapBox && e2) rimToWall(x0, y0, tapBox.bw, tapBox.bh, tapBox.local);
-    if (tapBox && pasteFix) finishPaste([pasteFix, ...spotFix], shower, false, x0, y0, tapBox.bw, tapBox.bh);
+    if (tapBox && pasteFix)
+      finishPaste(
+        [pasteFix, ...spotFix],
+        shower,
+        false,
+        x0,
+        y0,
+        tapBox.bw,
+        tapBox.bh,
+        tapBox.local,
+        tapBox.thin,
+      );
     if (base === 'band' || isPhotoShower(shower)) continue;
     // ②: the render's shower in the box (its own grid), its thin part, what still shows wall there.
     const bw = x1 - x0 + 1,

@@ -76,6 +76,15 @@ export const spotRule = (bw: number, bh: number) => {
     const vc = around(Lcand, P, k);
     return vc.length >= 4 && Math.abs(Lcand[k] - median(vc)) <= FIXED_L;
   };
+  /**
+   * A changed pixel that fixes a spot of the app's picture (38b, step 170): a spot (dark or bright, 25.0) of
+   * `appSpot` brought within 6 of the median of the candidate's pasted pixels within 2 px (at least 4).
+   */
+  const fixedApp = (appSpot: Uint8Array, Lcand: Float32Array, P: Uint8Array, k: number) => {
+    if (!P[k] || !appSpot[k]) return false;
+    const vc = around(Lcand, P, k);
+    return vc.length >= 4 && Math.abs(Lcand[k] - median(vc)) <= FIXED_L;
+  };
   /** Spot px of `cand` (1 dark, 2 bright) that neither the render nor the app has there (a new spot). */
   const newSpots = (Lrend: Float32Array, Lapp: Float32Array, Lcand: Float32Array, P: Uint8Array) => {
     const r = spotsOf(Lrend, P).spot,
@@ -83,5 +92,5 @@ export const spotRule = (bw: number, bh: number) => {
       c = spotsOf(Lcand, P).spot;
     return c.map((v, k) => (v && r[k] !== v && a[k] !== v ? v : 0));
   };
-  return { around, spotsOf, fixedDefect, newSpots };
+  return { around, spotsOf, fixedDefect, fixedApp, newSpots };
 };
