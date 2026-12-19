@@ -341,6 +341,12 @@ for (const t of TREES) {
       };
       const Pa = pastedOf(t.app);
       const Pc = cand ? pastedOf(CAND) : undefined;
+      // step 171 (--judged): the changed pixels off P that walldots-171.ts judged (back / wall), left out here.
+      const judgedF = join(t.root, `${CAND}-judged`, `${id}.json`);
+      const judgedSet =
+        CAND && arg('judged', '') === '1' && existsSync(judgedF)
+          ? new Set(JSON.parse(readFileSync(judgedF, 'utf8')) as number[])
+          : undefined;
       const Pu = Pa && (Pc ? Pa.map((v2, k) => (v2 || Pc[k] ? 1 : 0)) : Pa);
       const { around, spotsOf, fixedDefect, fixedApp } = spotRule(BW, BH);
       const pics: [string, Float32Array, (k: number) => number][] = [['app', Lapp, ringApp]];
@@ -602,6 +608,10 @@ for (const t of TREES) {
             continue;
           add(c, 'changed');
           if (thin[k]) add(c, 'changed.thin');
+          if (judgedSet?.has(i)) {
+            add(c, 'changed.judged');
+            continue;
+          }
           if (dLocal[k] > 1) {
             const x = k % BW,
               y = (k / BW) | 0;

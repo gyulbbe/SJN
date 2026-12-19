@@ -397,3 +397,27 @@ export const DRAFTS_170: Draft[] = [
   { variant: 'handheld-rail', wall: 'white', face: 'back', beside: 'toilet' },
   { variant: 'handheld-wall', wall: 'grey', face: 'back', beside: 'basin' },
 ];
+
+/** Step 171 (30절): seed 171171, 16 photo showers (light 12 with the white front-wall basin and the stone
+ * front-wall toilet, 8 of them on the front wall; dark 4 for the byte check) and two standard showers (light,
+ * dark). */
+export const DRAFTS_171: Draft[] = [
+  { variant: 'photo', wall: 'white', face: 'back', beside: 'basin' },
+  { variant: 'photo', wall: 'stone', face: 'back', beside: 'toilet' },
+  { variant: 'photo', wall: 'white', face: 'back', beside: 'toilet' },
+  { variant: 'photo', wall: 'stone', face: 'back', beside: 'basin' },
+  { variant: 'photo', wall: 'beige', face: 'back', beside: 'basin' },
+  { variant: 'photo', wall: 'beige', face: 'back', beside: 'toilet' },
+  { variant: 'photo', wall: 'white', face: 'back', beside: 'basin', u: 0.6 },
+  { variant: 'photo', wall: 'stone', face: 'back', beside: 'toilet', u: 0.6 },
+  { variant: 'photo', wall: 'white', face: 'left', beside: 'basin' },
+  { variant: 'photo', wall: 'stone', face: 'right', beside: 'toilet' },
+  { variant: 'photo', wall: 'beige', face: 'left', beside: 'toilet' },
+  { variant: 'photo', wall: 'white', face: 'right', beside: 'toilet' },
+  { variant: 'photo', wall: 'black', face: 'back', beside: 'basin' },
+  { variant: 'photo', wall: 'grey', face: 'left', beside: 'toilet' },
+  { variant: 'photo', wall: 'olive', face: 'back', beside: 'toilet' },
+  { variant: 'photo', wall: 'black', face: 'right', beside: 'basin' },
+  { variant: 'handheld-wall', wall: 'stone', face: 'back', beside: 'basin' },
+  { variant: 'handheld-rail', wall: 'black', face: 'back', beside: 'toilet' },
+];

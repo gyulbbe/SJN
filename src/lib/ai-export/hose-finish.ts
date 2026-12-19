@@ -115,7 +115,11 @@ export type HoseMode =
   | 'paste2-full'
   | 'paste3-t1'
   | 'paste3-t2'
-  | 'paste3-r1';
+  | 'paste3-r1'
+  | 'paste3-w1'
+  | 'paste3-w2'
+  | 'paste3-w3'
+  | 'paste3-w4';
 
 /** Written before the results (docs/hose-3d-20261208.md 8.1). */
 export const HOSE_FINISH = {
@@ -228,6 +232,8 @@ export const HOSE_FINISH = {
   thickReach: 3,
   // step 170 (29.1) r1: the largest dark piece on the render photo's edge it fills.
   rimSpotMax: 2,
+  // step 171 (30.1) w1, w3: the largest piece of ①'s pixels (w1) or of wall dots (w3).
+  wallDotMax: 6,
 } as const;
 
 /** Principal way (radians, 0–π) of points, or NaN under three. */
@@ -407,6 +413,8 @@ export type HoseFinish = {
   pasted?: number;
   /** step 166 (`trace` only, measuring tools): the pasted pixels (picture index), in the order written. */
   pastedAt?: number[];
+  /** step 171 (`trace` only, measuring tools): ①'s pixels on a light-wall photo shower (picture index). */
+  revivedAt?: number[];
   /** step 166 (`paste-*` only): pixels the paste fix changed. */
   pasteFixed?: number;
 };
@@ -488,7 +496,15 @@ export function finishHoses(input: {
   // step 170: `paste3-*` are `paste2` with one fix of the dark spots on a pasted render photo (29.1): t1 c2 on
   // the photo's thick part only (`thickPart`, not its thin hose; 35), t2 c2b there, r1 (light walls) the 1–2 px
   // dark spots on the photo's edge from its inner pixels only (41).
-  const paste3 = mode.startsWith('paste3-') ? (mode.slice(7) as 't1' | 't2' | 'r1') : undefined;
+  // step 171: `paste3-w*` are `paste2` with one fix of what ① left on the wall beside a light-wall photo
+  // shower (41, 30.1): w1 ①'s 1–6 px pieces off the render's shower and the pasted pixels to the picture before
+  // the hose step, w2 ①'s pixels 1 px off the render photo's mask, w3 the wall dots to their wall, w4 ①'s
+  // pixels 1 px off the render's shower shown strongly and the pasted pixels.
+  const paste3 = mode.startsWith('paste3-')
+    ? (mode.slice(7) as 't1' | 't2' | 'r1' | 'w1' | 'w2' | 'w3' | 'w4')
+    : undefined;
+  const wallFix =
+    paste3 === 'w1' || paste3 === 'w2' || paste3 === 'w3' || paste3 === 'w4' ? paste3 : undefined;
   const paste2 =
     mode === 'paste2' || mode === 'paste2-full' || paste3
       ? paste3
@@ -1560,6 +1576,120 @@ export function finishHoses(input: {
       result.pasteFixed = (result.pasteFixed ?? 0) + writes.length;
     }
   };
+  // step 171 (30.1): what ① left on the wall beside a light-wall photo shower, after e1, e2 and the paste fix.
+  // The render's shower shown strongly: its mask's pixels whose render L* is more than `drawn` off the design's.
+  const fixWall = (
+    fix: 'w1' | 'w2' | 'w3' | 'w4',
+    revived: readonly number[],
+    pasted: readonly number[],
+    x0: number,
+    y0: number,
+    bw: number,
+    bh: number,
+    local: Uint8Array,
+  ) => {
+    const N = bw * bh;
+    const at = (k: number) => (y0 + ((k / bw) | 0)) * w + x0 + (k % bw);
+    const inBox = (i: number) => {
+      const lx = (i % w) - x0,
+        ly = ((i / w) | 0) - y0;
+      return lx >= 0 && ly >= 0 && lx < bw && ly < bh ? ly * bw + lx : -1;
+    };
+    const shownRender = new Uint8Array(N);
+    for (const i of pasted) {
+      const k = inBox(i);
+      if (k >= 0) shownRender[k] = 1;
+    }
+    for (let k = 0; k < N; k++) {
+      if (!local[k]) continue;
+      const u = under(at(k));
+      if (u >= 0 && Math.abs(lightness(render, u) - lightness(design, u)) > HOSE_FINISH.drawn)
+        shownRender[k] = 1;
+    }
+    const sameAsRaw = (i: number) =>
+      out[i * 4] === raw.data[i * 4] &&
+      out[i * 4 + 1] === raw.data[i * 4 + 1] &&
+      out[i * 4 + 2] === raw.data[i * 4 + 2];
+    // ①'s pixels still showing the model's picture.
+    const left = new Uint8Array(N);
+    for (const i of revived) {
+      const k = inBox(i);
+      if (k >= 0 && sameAsRaw(i)) left[k] = 1;
+    }
+    const touches = (set: Uint8Array, k: number, eight: boolean) => {
+      const lx = k % bw,
+        ly = (k / bw) | 0;
+      for (let ty = Math.max(0, ly - 1); ty <= Math.min(bh - 1, ly + 1); ty++)
+        for (let tx = Math.max(0, lx - 1); tx <= Math.min(bw - 1, lx + 1); tx++) {
+          if (!eight && tx !== lx && ty !== ly) continue;
+          if (set[ty * bw + tx]) return true;
+        }
+      return false;
+    };
+    const back: number[] = [];
+    if (fix === 'w1') {
+      for (const piece of groupsOf(left, bw, bh))
+        if (piece.length <= HOSE_FINISH.wallDotMax && !piece.some((k) => touches(shownRender, k, false)))
+          back.push(...piece);
+    } else if (fix === 'w2' || fix === 'w4') {
+      const off = fix === 'w2' ? local : shownRender;
+      for (let k = 0; k < N; k++) if (left[k] && !touches(off, k, true)) back.push(k);
+    }
+    for (const k of back) {
+      const i = at(k);
+      for (let c = 0; c < 3; c++) out[i * 4 + c] = shown.data[i * 4 + c];
+      Lshown[i] = lightness(shown.data, i);
+    }
+    if (fix !== 'w3') return;
+    // w3: the wall dots (dark) to the median L*, a*, b* of the wall pixels within `spotReach` px.
+    const wall = new Uint8Array(N);
+    const lab: ([number, number, number] | undefined)[] = new Array(N);
+    for (let k = 0; k < N; k++) {
+      if (shownRender[k]) continue;
+      const i = at(k);
+      if (near(x0 + (k % bw), y0 + ((k / bw) | 0), 1, isLine)) continue;
+      wall[k] = 1;
+      lab[k] = rgbToLab(out[i * 4], out[i * 4 + 1], out[i * 4 + 2]);
+    }
+    const R = HOSE_FINISH.spotReach;
+    const around = (k: number, skip?: Uint8Array) => {
+      const lx = k % bw,
+        ly = (k / bw) | 0;
+      const v: [number, number, number][] = [];
+      for (let ty = Math.max(0, ly - R); ty <= Math.min(bh - 1, ly + R); ty++)
+        for (let tx = Math.max(0, lx - R); tx <= Math.min(bw - 1, lx + R); tx++) {
+          const q = ty * bw + tx;
+          if (q !== k && wall[q] && !skip?.[q]) v.push(lab[q]!);
+        }
+      return v;
+    };
+    const dark = new Uint8Array(N);
+    for (let k = 0; k < N; k++) {
+      if (!wall[k]) continue;
+      const v = around(k);
+      if (v.length >= HOSE_FINISH.spotMin && lab[k]![0] < median(v.map((x) => x[0])) - HOSE_FINISH.spotL)
+        dark[k] = 1;
+    }
+    const dots = new Uint8Array(N);
+    for (const piece of groupsOf(dark, bw, bh))
+      if (piece.length <= HOSE_FINISH.wallDotMax) for (const k of piece) dots[k] = 1;
+    const writes: [number, number, number, number][] = [];
+    for (let k = 0; k < N; k++) {
+      if (!dots[k]) continue;
+      const v = around(k, dots);
+      if (v.length < HOSE_FINISH.spotMin) continue;
+      writes.push([
+        at(k),
+        ...labToRgb(median(v.map((x) => x[0])), median(v.map((x) => x[1])), median(v.map((x) => x[2]))),
+      ]);
+    }
+    for (const [i, r, g, b] of writes) {
+      out[i * 4] = r;
+      out[i * 4 + 1] = g;
+      out[i * 4 + 2] = b;
+      Lshown[i] = lightness(out, i);
+    }
+  };
   const darkShower = (shower: FluxFixture, x0: number, y0: number, x1: number, y1: number) => {
     const { bw, bh, local, thin, renderMid } = renderShower(x0, y0, x1, y1);
     if (isPhotoShower(shower)) {
@@ -1751,10 +1881,12 @@ export function finishHoses(input: {
       Lshown[i] = Lraw[i];
     }
     result.revived += revived.length;
+    if (input.trace && isPhotoShower(shower)) (result.revivedAt ??= []).push(...revived);
     if (tapBox && tapL === 'l1') pastePhoto('p3', x0, y0, tapBox.bw, tapBox.bh, tapBox.local, tapBox.thin);
     if (tapBox && tapL === 'l3') rimToWall(x0, y0, tapBox.bw, tapBox.bh, tapBox.local);
     if (tapBox && e1) darkTap('d3', x0, y0, tapBox.bw, tapBox.bh, tapBox.local, tapBox.thin);
     if (tapBox && e2) rimToWall(x0, y0, tapBox.bw, tapBox.bh, tapBox.local);
+    const pastedHere = wallFix ? [...pastedNow] : [];
     if (tapBox && pasteFix)
       finishPaste(
         [pasteFix, ...spotFix],
@@ -1767,6 +1899,7 @@ export function finishHoses(input: {
         tapBox.local,
         tapBox.thin,
       );
+    if (tapBox && wallFix) fixWall(wallFix, revived, pastedHere, x0, y0, tapBox.bw, tapBox.bh, tapBox.local);
     if (base === 'band' || isPhotoShower(shower)) continue;
     // ②: the render's shower in the box (its own grid), its thin part, what still shows wall there.
     const bw = x1 - x0 + 1,
