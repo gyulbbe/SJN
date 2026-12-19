@@ -119,7 +119,8 @@ export type HoseMode =
   | 'paste3-w1'
   | 'paste3-w2'
   | 'paste3-w3'
-  | 'paste3-w4';
+  | 'paste3-w4'
+  | 'paste3';
 
 /** Written before the results (docs/hose-3d-20261208.md 8.1). */
 export const HOSE_FINISH = {
@@ -500,9 +501,13 @@ export function finishHoses(input: {
   // shower (41, 30.1): w1 ①'s 1–6 px pieces off the render's shower and the pasted pixels to the picture before
   // the hose step, w2 ①'s pixels 1 px off the render photo's mask, w3 the wall dots to their wall, w4 ①'s
   // pixels 1 px off the render's shower shown strongly and the pasted pixels.
-  const paste3 = mode.startsWith('paste3-')
-    ? (mode.slice(7) as 't1' | 't2' | 'r1' | 'w1' | 'w2' | 'w3' | 'w4')
-    : undefined;
+  // `paste3` is `paste2` with w3, the one that passed the tuning set (30.2; w1, w2, w4 dropped, kept for tests).
+  const paste3 =
+    mode === 'paste3'
+      ? 'w3'
+      : mode.startsWith('paste3-')
+        ? (mode.slice(7) as 't1' | 't2' | 'r1' | 'w1' | 'w2' | 'w3' | 'w4')
+        : undefined;
   const wallFix =
     paste3 === 'w1' || paste3 === 'w2' || paste3 === 'w3' || paste3 === 'w4' ? paste3 : undefined;
   const paste2 =

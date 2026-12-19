@@ -1017,5 +1017,49 @@ describe('finishHoses', () => {
       },
       60000,
     );
+
+    // step 171 (30.1–30.2): paste3 = paste2 + w3, a dark wall dot beside a light-wall photo shower to its wall.
+    it('paste3 fills a lone dark wall dot beside a light-wall photo shower and keeps the rest as paste2', () => {
+      const wide = paint(RW, RH, (u, v) =>
+        onHose(u, v) || onHose(u - 2, v) || onHose(u + 2, v) ? 110 : 228,
+      );
+      const v = Math.floor(RH / 2);
+      let hoseU = -1;
+      for (let u = RW - 1; u >= 0 && hoseU < 0; u--) if (onHose(u, v)) hoseU = u;
+      expect(hoseU).toBeGreaterThan(0);
+      const dotAt = v * RW + hoseU + 6;
+      const dotted = paint(RW, RH, (u, y) => (y * RW + u === dotAt ? 100 : 228));
+      const input = { ...base, shown: dotted, raw: wide, fixtures: [photo] };
+      const p2 = finishHoses({ ...input, mode: 'paste2' }).image.data;
+      const p3 = finishHoses({ ...input, mode: 'paste3' }).image.data;
+      expect(p2[dotAt * 4]).toBe(100);
+      expect(Math.abs(p3[dotAt * 4] - 228)).toBeLessThanOrEqual(3);
+      for (let i = 0; i < RW * RH; i++)
+        if (i !== dotAt)
+          expect([p3[i * 4], p3[i * 4 + 1], p3[i * 4 + 2]]).toEqual([
+            p2[i * 4],
+            p2[i * 4 + 1],
+            p2[i * 4 + 2],
+          ]);
+    }, 60000);
+
+    it.each([
+      ['a dark-wall photo shower', () => ({ ...darkScene, shown: cool, raw: cool, fixtures: [photo] })],
+      ['a light-wall standard shower', () => ({ ...base, raw: drawn, fixtures: [shower] })],
+      [
+        'a dark-wall standard shower',
+        () => ({ ...darkScene, shown: darkWall, raw: darkWall, fixtures: [shower] }),
+      ],
+      ['no shower', () => ({ ...base, raw: drawn, fixtures: [] })],
+    ] as const)(
+      'paste3 and paste3-w1…w4 are paste2 on a dark wall, on standard showers and with no shower: %s',
+      (_, scene) => {
+        const input = scene();
+        const p2 = finishHoses({ ...input, mode: 'paste2' });
+        for (const mode of ['paste3', 'paste3-w1', 'paste3-w2', 'paste3-w3', 'paste3-w4'] as const)
+          expect(finishHoses({ ...input, mode }).image.data).toEqual(p2.image.data);
+      },
+      60000,
+    );
   });
 });
