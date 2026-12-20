@@ -61,6 +61,11 @@ export const DETACHED_CARRY = { near: 3, min: 200, side: 6 } as const;
 export const CARRIED_THIN = { thick: 4, long: 15 } as const;
 export const CARRIED_MASK = { grow: 6, dark: 15, chroma: 8 } as const;
 export type CarriedExtra = 'thin' | 'all' | 'mask';
+/**
+ * 'carried2' (docs/carried-hose-20261220.md 2.1절): around a carried piece, this many px (chessboard) take
+ * the picture refined without it; the rest stays the app's picture byte for byte.
+ */
+export const CARRIED_ZONE = 3;
 export const METAL_BANDS = 6.5;
 export const METAL_RATIO = 3;
 
@@ -171,27 +176,37 @@ export function trimProtrusions(input: {
   return { cuts, trimmed };
 }
 
-/** `m` grown by `r` px (chessboard). */
+/** `m` grown by `r` px (chessboard): a row pass, then a column pass. */
 function growSquare(m: Uint8Array, width: number, height: number, r: number): Uint8Array {
-  let cur = m;
-  for (let k = 0; k < r; k++) {
-    const next = Uint8Array.from(cur);
-    for (let y = 0; y < height; y++)
-      for (let x = 0; x < width; x++) {
-        const i = y * width + x;
-        if (cur[i]) continue;
-        const y0 = Math.max(0, y - 1),
-          y1 = Math.min(height - 1, y + 1),
-          x0 = Math.max(0, x - 1),
-          x1 = Math.min(width - 1, x + 1);
-        let on = 0;
-        for (let yy = y0; yy <= y1 && !on; yy++)
-          for (let xx = x0; xx <= x1 && !on; xx++) if (cur[yy * width + xx]) on = 1;
-        next[i] = on;
-      }
-    cur = next;
+  if (r <= 0) return Uint8Array.from(m);
+  const rows = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    let last = -Infinity;
+    for (let x = 0; x < width; x++) {
+      if (m[row + x]) last = x;
+      if (x - last <= r) rows[row + x] = 1;
+    }
+    last = Infinity;
+    for (let x = width - 1; x >= 0; x--) {
+      if (m[row + x]) last = x;
+      if (last - x <= r) rows[row + x] = 1;
+    }
   }
-  return cur;
+  const out = new Uint8Array(width * height);
+  for (let x = 0; x < width; x++) {
+    let last = -Infinity;
+    for (let y = 0; y < height; y++) {
+      if (rows[y * width + x]) last = y;
+      if (y - last <= r) out[y * width + x] = 1;
+    }
+    last = Infinity;
+    for (let y = height - 1; y >= 0; y--) {
+      if (rows[y * width + x]) last = y;
+      if (last - y <= r) out[y * width + x] = 1;
+    }
+  }
+  return out;
 }
 
 /** A piece's thickness: 2 × the largest chessboard distance to a pixel outside it − 1. */
@@ -245,7 +260,13 @@ export function trimCarried(input: {
   /** For 'mask': the model's picture and the render (the capture at the picture's place). */
   model?: Pixels;
   render?: Pixels;
-}): { cuts: Cut[]; trimmed: (TrimmedPiece & { why: 'detached' | 'side' | CarriedExtra })[] } {
+  /** 'carried2' (2.1절): the `extra` pieces are only found (`found`, picture indices), not taken out. */
+  find?: boolean;
+}): {
+  cuts: Cut[];
+  trimmed: (TrimmedPiece & { why: 'detached' | 'side' | CarriedExtra })[];
+  found?: { fixture: number; at: number[] }[];
+} {
   const { renderMask, fixtures } = input;
   const { width, height } = renderMask;
   const n = width * height;
@@ -264,6 +285,8 @@ export function trimCarried(input: {
         near0,
       )
     : undefined;
+  const found: { fixture: number; at: number[] }[] | undefined =
+    input.find && extra && extra !== 'mask' ? [] : undefined;
   const cuts = input.cuts.map((cut) => {
     const label = chosen.indexOf(fixtures[cut.fixture]) + 1;
     if (!label) return cut;
@@ -493,6 +516,10 @@ export function trimCarried(input: {
             (Math.max(w, h) < CARRIED_THIN.long || pieceThickness(piece, width) > CARRIED_THIN.thick)
           )
             continue;
+          if (found) {
+            found.push({ fixture: cut.fixture, at: piece });
+            continue;
+          }
           clear(piece);
           changed = true;
           trimmed.push({ fixture: cut.fixture, pixels: piece.length, width: w, height: h, why: extra });
@@ -501,7 +528,30 @@ export function trimCarried(input: {
     }
     return changed ? { ...cut, alpha } : cut;
   });
-  return { cuts, trimmed };
+  return found?.length ? { cuts, trimmed, found } : { cuts, trimmed };
+}
+
+/**
+ * 'carried2' (2.1절): where `pieces` lie, grown by CARRIED_ZONE (chessboard), less every render fixture
+ * grown by `near` (the same band trimCarried keeps away from).
+ */
+export function carriedZone(
+  pieces: readonly (readonly number[])[],
+  renderMask: RegionMask,
+  near: number = DETACHED_CARRY.near,
+): Uint8Array {
+  const { width, height } = renderMask;
+  const at = new Uint8Array(width * height);
+  for (const piece of pieces) for (const i of piece) at[i] = 1;
+  const zone = growSquare(at, width, height, CARRIED_ZONE);
+  const fixturesNear = growSquare(
+    Uint8Array.from(renderMask.data, (v) => (v === FIXTURE_REGION ? 1 : 0)),
+    width,
+    height,
+    near,
+  );
+  for (let i = 0; i < zone.length; i++) if (fixturesNear[i]) zone[i] = 0;
+  return zone;
 }
 
 /**

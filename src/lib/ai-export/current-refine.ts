@@ -61,6 +61,7 @@ import {
   TAP_THIN,
   trimBasinTaps,
   trimCarried,
+  carriedZone,
   DETACHED_CARRY,
   type CarriedExtra,
   fillPasteSpecks,
@@ -100,6 +101,8 @@ export type CurrentRefine = {
   edged?: Pixels;
   /** Thin pieces taken out of the cut-outs (T1). */
   trimmed?: TrimmedPiece[];
+  /** tuning.carried 'carried2': where the pieces found (not taken out) lie (fixture-shape.ts trimCarried). */
+  carriedZone?: Uint8Array;
   /** The ceramics the model drew as metal, put back as the render's (P1). */
   metal?: number[];
   /** Of those, the basins put back for the shape the model drew (S2). */
@@ -285,11 +288,15 @@ export type RefineTuning = {
   hose?: HoseMode;
   /**
    * Step 173 (backlog 42, docs/carried-hose-20261220.md): 'thin' / 'all' / 'mask' = DETACHED_CARRY plus that
-   * trial (fixture-shape.ts CarriedExtra); not the app.
+   * trial (fixture-shape.ts CarriedExtra); not the app. 'carried2' / 'carried2-all' (2.1절): the app's
+   * picture, and only where 'thin' / 'all' pieces lie (+ CARRIED_ZONE, outside every render fixture + 3 px)
+   * the picture refined with that trial (a second refine, only when there is such a piece).
    */
   carried?:
     | false
     | CarriedExtra
+    | 'carried2'
+    | 'carried2-all'
     | {
         detached?: { near: number; min: number; side: number } | false;
         side?: { thin: number; min: number; wide: number } | false;
@@ -335,6 +342,28 @@ export const BASIN_RESHAPE = { below: 0.85, fallback: true } as const;
 export const EMPTY_CUT_BASIN = { ratio: 1.05 } as const;
 
 export function refineCurrentResult(input: RefineInput): CurrentRefine {
+  const refined = refineWithHoses(input);
+  const carried = input.tuning?.carried;
+  if ((carried !== 'carried2' && carried !== 'carried2-all') || !refined.carriedZone || !refined.shown)
+    return refined;
+  // 'carried2' (2.1절): the pieces' zone takes the picture refined without them; the rest stays the app's.
+  const extra = carried === 'carried2' ? 'thin' : 'all';
+  const second = refineWithHoses({ ...input, tuning: { ...input.tuning, carried: extra } });
+  const zone = refined.carriedZone;
+  const { width, height } = refined.shown;
+  if (!second.shown || second.shown.width !== width || second.shown.height !== height) return refined;
+  const data = Uint8ClampedArray.from(refined.shown.data);
+  for (let i = 0; i < zone.length; i++)
+    if (zone[i]) data.set(second.shown.data.subarray(i * 4, i * 4 + 4), i * 4);
+  const taken = (second.trimmed ?? []).filter((t) => 'why' in t && t.why === extra);
+  return {
+    ...refined,
+    shown: { width, height, data },
+    ...(taken.length ? { trimmed: [...(refined.trimmed ?? []), ...taken] } : {}),
+  };
+}
+
+function refineWithHoses(input: RefineInput): CurrentRefine {
   const refined = refineResult(input);
   const mode = input.tuning?.hose ?? 'paste3';
   if (mode === 'off' || !refined.shown || !input.behind || !refined.review.framing.aligned) return refined;
@@ -489,9 +518,16 @@ function refineSteps(input: RefineInput): CurrentRefine {
   const carry =
     tuning.carried === undefined
       ? { detached: { ...DETACHED_CARRY }, side: false as const }
-      : typeof tuning.carried === 'string'
-        ? { detached: { ...DETACHED_CARRY }, side: false as const, extra: tuning.carried }
-        : tuning.carried;
+      : tuning.carried === 'carried2' || tuning.carried === 'carried2-all'
+        ? {
+            detached: { ...DETACHED_CARRY },
+            side: false as const,
+            extra: tuning.carried === 'carried2' ? ('thin' as const) : ('all' as const),
+            find: true,
+          }
+        : typeof tuning.carried === 'string'
+          ? { detached: { ...DETACHED_CARRY }, side: false as const, extra: tuning.carried }
+          : tuning.carried;
   const carried =
     carry && trim && renderMask
       ? trimCarried({
@@ -576,7 +612,10 @@ function refineSteps(input: RefineInput): CurrentRefine {
       })
     : undefined;
   const finished = ceramics?.image ?? corrected;
-  const trimmed = trim?.trimmed.length ? { trimmed: trim.trimmed } : {};
+  const trimmed = {
+    ...(trim?.trimmed.length ? { trimmed: trim.trimmed } : {}),
+    ...carriedAt(carried?.found, outline, renderMask),
+  };
   if (!outline || !finished || !cuts)
     return { joints, review, ceramics, shown: finished, ...(outline ? { outline } : {}), ...trimmed };
   const edges = finishFixtureEdges({ shown: finished, outline, cuts, fixtures });
@@ -606,6 +645,18 @@ function refineSteps(input: RefineInput): CurrentRefine {
     bodies: bodies.fixtures,
     ...trimmed,
   };
+}
+
+/** 'carried2': the zone of the pieces found in cut-outs the outline used (none: nothing). */
+function carriedAt(
+  found: { fixture: number; at: number[] }[] | undefined,
+  outline: FixtureOutline | undefined,
+  renderMask: RegionMask | undefined,
+): { carriedZone?: Uint8Array } {
+  if (!found || !outline || !renderMask) return {};
+  const used = new Set(outline.verdicts.filter((v) => v.used).map((v) => v.fixture));
+  const pieces = found.filter((p) => used.has(p.fixture)).map((p) => p.at);
+  return pieces.length ? { carriedZone: carriedZone(pieces, renderMask) } : {};
 }
 
 /** `image` moved by (dx, dy) as shiftMask moves a mask (step 173 'mask'); outside: transparent black. */

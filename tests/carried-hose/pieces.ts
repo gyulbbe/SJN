@@ -62,6 +62,8 @@ export const TREES: [string, string, string, string][] = [
   ['168168', 'hose-3d-20261219/app', 'refined-s172default', 'hose-3d-20261219/refine-app-s172default.json'],
   ['170170', 'hose-3d-20261220/app', 'refined-s172default', 'hose-3d-20261220/refine-app-s172default.json'],
   ['171171', 'hose-3d-20261221/app', 'refined-s172default', 'hose-3d-20261221/refine-app-s172default.json'],
+  // Step 173's new tree (seed 173173, SIDE_TILE_SPECS=hose15), opened after 1–2절 were committed.
+  ['173173', 'hose-3d-20261222/app', 'refined-s173app', 'hose-3d-20261222/refine-app-s173app.json'],
   // The trees tests/extra-objects used (11-26): cut-outs and scenes only, no picture of today's app.
   ['eo-local', 'extra-objects-20261126/local/app', '', ''],
   ['eo-big', 'big-fixture-20261124/app', '', ''],

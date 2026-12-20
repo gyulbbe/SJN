@@ -2,7 +2,7 @@
  * Step 173, no AI call: the whole refine (refineCurrentResult) re-run in node on the saved inputs of a tree
  * (original/, cuts/, scenes/ — as tests/side-tile-ai/refine.ts feeds it, without the browser's cut-out model:
  * the saved cut-outs are that model's answers), with a tuning. Checked against the saved app pictures with
- * --check <folder> (byte for byte).
+ * --check <folder> (byte for byte; 'app': each tree's app folder in TREES).
  *   npx tsx tests/carried-hose/run.ts --trees 171171,... --suffix s173thin [--tuning '{"carried":"thin"}']
  *     [--pictures id,...] [--check refined-s172default] [--runs 1]
  * Writes <tree>/refined-<suffix>/<id>.png and test-results/carried-hose/run-<suffix>.json (per picture: ms,
@@ -27,7 +27,8 @@ const tuning = JSON.parse(arg('tuning', '{}')) as Parameters<typeof refineCurren
 const out: Record<string, unknown> = {};
 let same = 0,
   checked = 0;
-for (const [name, tree] of TREES) {
+for (const [name, tree, appFinished] of TREES) {
+  const against = check === 'app' ? appFinished : check;
   if (only.length ? !only.includes(name) : name.startsWith('eo-')) continue;
   const root = join('test-results', ...tree.split('/'));
   const dir = suffix ? join(root, `refined-${suffix}`) : '';
@@ -62,8 +63,8 @@ for (const [name, tree] of TREES) {
         .png()
         .toBuffer();
       if (dir) writeFileSync(join(dir, file), png);
-      if (check && existsSync(join(root, check, file))) {
-        const saved = await rgba(join(root, check, file));
+      if (against && existsSync(join(root, against, file))) {
+        const saved = await rgba(join(root, against, file));
         eq = Buffer.compare(Buffer.from(saved.data), Buffer.from(shown.data)) === 0;
         checked++;
         if (eq) same++;

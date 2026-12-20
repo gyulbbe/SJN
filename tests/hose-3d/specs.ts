@@ -421,3 +421,27 @@ export const DRAFTS_171: Draft[] = [
   { variant: 'handheld-wall', wall: 'stone', face: 'back', beside: 'basin' },
   { variant: 'handheld-rail', wall: 'black', face: 'back', beside: 'toilet' },
 ];
+
+/** Step 173 (backlog 42, docs/carried-hose-20261220.md): seed 173173, side-wall showers beside a toilet or a
+ * basin (photo 9, standard 5; the model tends to draw a shower again on the back wall there), light and dark
+ * walls, and 4 front-wall showers (bytes and side effects). */
+export const DRAFTS_173: Draft[] = [
+  { variant: 'photo', wall: 'white', face: 'right', beside: 'toilet' },
+  { variant: 'photo', wall: 'white', face: 'left', beside: 'basin' },
+  { variant: 'photo', wall: 'stone', face: 'left', beside: 'toilet' },
+  { variant: 'photo', wall: 'beige', face: 'right', beside: 'basin' },
+  { variant: 'photo', wall: 'white', face: 'left', beside: 'toilet' },
+  { variant: 'photo', wall: 'stone', face: 'right', beside: 'basin' },
+  { variant: 'photo', wall: 'grey', face: 'right', beside: 'toilet' },
+  { variant: 'photo', wall: 'black', face: 'left', beside: 'toilet' },
+  { variant: 'photo', wall: 'olive', face: 'right', beside: 'basin' },
+  { variant: 'handheld-wall', wall: 'white', face: 'right', beside: 'toilet' },
+  { variant: 'handheld-rail', wall: 'beige', face: 'left', beside: 'basin' },
+  { variant: 'hand-spray', wall: 'stone', face: 'right', beside: 'toilet' },
+  { variant: 'overhead-set', wall: 'black', face: 'left', beside: 'basin' },
+  { variant: 'handheld-wall', wall: 'grey', face: 'left', beside: 'toilet' },
+  { variant: 'photo', wall: 'white', face: 'back', beside: 'toilet' },
+  { variant: 'photo', wall: 'black', face: 'back', beside: 'basin' },
+  { variant: 'handheld-rail', wall: 'white', face: 'back', beside: 'basin' },
+  { variant: 'handheld-wall', wall: 'olive', face: 'back', beside: 'toilet' },
+];

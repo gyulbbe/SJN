@@ -18,8 +18,10 @@ import {
   DETACHED_CARRY,
   trimCarried,
   trimProtrusions,
+  carriedZone,
 } from '../src/lib/ai-export/fixture-shape';
 import { fluxResultNotices } from '../src/lib/ai-export/notices';
+import { detachedPieces } from './carried-hose/pieces';
 import type { FluxFixture } from '../src/lib/ai-export/scene-contract';
 
 /**
@@ -139,6 +141,88 @@ describe('an object the cut-out took along beside the fixture (DETACHED_CARRY, 2
     const brush = (x: number, y: number) => x >= 65 && x < 75 && y >= 70 && y < 100;
     const original = cut(brush);
     expect(trimCarried({ cuts: [original], renderMask, fixtures: [basin] }).cuts[0]).toBe(original);
+  });
+
+  // Step 173 (backlog 42, docs/carried-hose-20261220.md): a hose loop the model drew beside the fixture, one
+  // pixel wide on a diagonal (8-connected only: 4-connected it is 1 px bits), 20 px long, 5 px off the basin.
+  const loop = (x: number, y: number) => x - 55 === y - 15 && x >= 60 && x < 75; // (60,20) … (74,34)
+  const joined = (x: number, y: number) => x >= 76 && x < 80 && y >= 70 && y < 72; // a valve on the basin
+
+  it('counts the diagonal loop as one detached piece (8-connected) and not a piece within 3 px', () => {
+    const { out } = detachedPieces([cut((x, y) => loop(x, y) || joined(x, y))], renderMask, [basin]);
+    expect(out[0].pieces.map((p) => p.length)).toEqual([15]);
+  });
+
+  it("today's rule keeps the loop; 'thin' and 'all' take it off and keep the fixture and what touches it", () => {
+    const original = cut((x, y) => loop(x, y) || joined(x, y));
+    expect(trimCarried({ cuts: [original], renderMask, fixtures: [basin], detached }).cuts[0]).toBe(original);
+    for (const extra of ['thin', 'all'] as const) {
+      const { cuts, trimmed } = trimCarried({
+        cuts: [original],
+        renderMask,
+        fixtures: [basin],
+        detached,
+        extra,
+      });
+      expect(trimmed).toEqual([expect.objectContaining({ fixture: 0, why: extra, pixels: 15 })]);
+      for (let x = 60; x < 75; x++) expect(held(cuts[0], x, x - 40)).toBe(false);
+      expect(held(cuts[0], 77, 70)).toBe(true);
+      for (let y = 57; y < 103; y++)
+        for (let x = 77; x < 123; x++) expect(held(cuts[0], x, y)).toBe(held(original, x, y));
+    }
+    // 'thin' keeps a thick detached block (a brush under 200 px: 8 × 12, 8 px thick).
+    const block = cut((x, y) => x >= 62 && x < 70 && y >= 20 && y < 32);
+    expect(
+      trimCarried({ cuts: [block], renderMask, fixtures: [basin], detached, extra: 'thin' }).cuts[0],
+    ).toBe(block);
+  });
+
+  it("'carried2' finds the loop without taking it off; its zone is the loop + 3 px, off the fixture + 3 px", () => {
+    const original = cut((x, y) => loop(x, y) || joined(x, y));
+    const { cuts, trimmed, found } = trimCarried({
+      cuts: [original],
+      renderMask,
+      fixtures: [basin],
+      detached,
+      extra: 'thin',
+      find: true,
+    });
+    expect(cuts[0]).toBe(original);
+    expect(trimmed).toEqual([]);
+    expect(found).toEqual([{ fixture: 0, at: expect.any(Array) }]);
+    expect(found![0].at).toHaveLength(15);
+    const zone = carriedZone(
+      found!.map((p) => p.at),
+      renderMask,
+    );
+    const { width } = renderMask;
+    expect(zone[20 * width + 60]).toBe(1);
+    expect(zone[20 * width + 57]).toBe(1); // 3 px left of the loop's top
+    expect(zone[20 * width + 56]).toBe(0);
+    // Nothing within 3 px of a render fixture, though the loop's end + 3 px reaches it.
+    for (let i = 0; i < zone.length; i++) {
+      if (!zone[i]) continue;
+      const x = i % width,
+        y = Math.floor(i / width);
+      for (let dy = -3; dy <= 3; dy++)
+        for (let dx = -3; dx <= 3; dx++) {
+          const j = (y + dy) * width + x + dx;
+          if (j >= 0 && j < zone.length) expect(renderMask.data[j]).not.toBe(FIXTURE_REGION);
+        }
+    }
+    // No piece: nothing found.
+    expect(
+      trimCarried({ cuts: [cut(joined)], renderMask, fixtures: [basin], detached, extra: 'thin', find: true })
+        .found,
+    ).toBeUndefined();
+  });
+
+  it("with no detached piece 'thin' and 'all' leave the cut-out as it is", () => {
+    const original = cut(joined);
+    for (const extra of ['thin', 'all'] as const)
+      expect(trimCarried({ cuts: [original], renderMask, fixtures: [basin], detached, extra }).cuts[0]).toBe(
+        original,
+      );
   });
 });
 
