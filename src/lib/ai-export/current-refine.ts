@@ -103,6 +103,11 @@ export type CurrentRefine = {
   trimmed?: TrimmedPiece[];
   /** tuning.carried 'carried2': where the pieces found (not taken out) lie (fixture-shape.ts trimCarried). */
   carriedZone?: Uint8Array;
+  /**
+   * 'carried2': the pieces the second refine took out within that zone. Not in `trimmed`, so the notice's
+   * count stays the one of ad16551 (its words fit risen taps, not loose loops; backlog 46). For tests.
+   */
+  carriedTaken?: TrimmedPiece[];
   /** The ceramics the model drew as metal, put back as the render's (P1). */
   metal?: number[];
   /** Of those, the basins put back for the shape the model drew (S2). */
@@ -203,10 +208,6 @@ export type RefineTuning = {
    */
   taps?: { rise: number; thin: number } | false;
   /**
-   * Objects the cut-out carried along (fixture-shape.ts trimCarried). Absent: DETACHED_CARRY only (the app
-   * since 2026-11-26); false: none (before); an object: these rules (trials).
-   */
-  /**
    * Item 6-a (docs/attached-object-20261205.md): dark pieces a used cut-out adds outside the render
    * fixtures, beside a toilet, stay wall. Absent: ATTACHED (the app since step 117); false: off (before).
    */
@@ -287,16 +288,24 @@ export type RefineTuning = {
    */
   hose?: HoseMode;
   /**
-   * Step 173 (backlog 42, docs/carried-hose-20261220.md): 'thin' / 'all' / 'mask' = DETACHED_CARRY plus that
-   * trial (fixture-shape.ts CarriedExtra); not the app. 'carried2' / 'carried2-all' (2.1절): the app's
-   * picture, and only where 'thin' / 'all' pieces lie (+ CARRIED_ZONE, outside every render fixture + 3 px)
-   * the picture refined with that trial (a second refine, only when there is such a piece).
+   * Objects the cut-out carried along (fixture-shape.ts trimCarried; backlog 42, docs/carried-hose-20261220.md).
+   * Absent: 'carried2', the app since step 174: the 'detached' picture, and only where a thin piece lies apart
+   * from its fixture in a cut-out the outline used (two pixels thick or so and 15 px long, 'thin' below;
+   * + CARRIED_ZONE, outside every render fixture + 3 px) the picture refined with 'thin' (a second refine, only
+   * when there is such a piece). Pieces left 440 → 10 px, 0 px changed in fixture + 3, 326/328 pictures byte
+   * for byte 'detached'; blind sheet 20 2/0/0 (the AI hose loop beside a toilet gone). The notice's count does
+   * not take those pieces (carriedTaken).
+   * 'detached', the app of ad16551 (since 2026-11-26): DETACHED_CARRY only. false: none (before); an object:
+   * these rules (trials). 'thin' / 'all' / 'mask' (DETACHED_CARRY plus that trial, fixture-shape.ts
+   * CarriedExtra) failed: a changed cut-out moves the face and fixture statistics (2.1절), mask 7,803 px in
+   * fixture + 3; 'carried2-all' is 'carried2' with 'all' (not chosen). They stay for tests.
    */
   carried?:
     | false
     | CarriedExtra
     | 'carried2'
     | 'carried2-all'
+    | 'detached'
     | {
         detached?: { near: number; min: number; side: number } | false;
         side?: { thin: number; min: number; wide: number } | false;
@@ -343,7 +352,7 @@ export const EMPTY_CUT_BASIN = { ratio: 1.05 } as const;
 
 export function refineCurrentResult(input: RefineInput): CurrentRefine {
   const refined = refineWithHoses(input);
-  const carried = input.tuning?.carried;
+  const carried = input.tuning?.carried ?? 'carried2';
   if ((carried !== 'carried2' && carried !== 'carried2-all') || !refined.carriedZone || !refined.shown)
     return refined;
   // 'carried2' (2.1절): the pieces' zone takes the picture refined without them; the rest stays the app's.
@@ -356,11 +365,7 @@ export function refineCurrentResult(input: RefineInput): CurrentRefine {
   for (let i = 0; i < zone.length; i++)
     if (zone[i]) data.set(second.shown.data.subarray(i * 4, i * 4 + 4), i * 4);
   const taken = (second.trimmed ?? []).filter((t) => 'why' in t && t.why === extra);
-  return {
-    ...refined,
-    shown: { width, height, data },
-    ...(taken.length ? { trimmed: [...(refined.trimmed ?? []), ...taken] } : {}),
-  };
+  return { ...refined, shown: { width, height, data }, ...(taken.length ? { carriedTaken: taken } : {}) };
 }
 
 function refineWithHoses(input: RefineInput): CurrentRefine {
@@ -516,13 +521,13 @@ function refineSteps(input: RefineInput): CurrentRefine {
       : undefined;
   if (trim && taps?.trimmed.length) trim.trimmed.unshift(...taps.trimmed);
   const carry =
-    tuning.carried === undefined
+    tuning.carried === 'detached'
       ? { detached: { ...DETACHED_CARRY }, side: false as const }
-      : tuning.carried === 'carried2' || tuning.carried === 'carried2-all'
+      : tuning.carried === undefined || tuning.carried === 'carried2' || tuning.carried === 'carried2-all'
         ? {
             detached: { ...DETACHED_CARRY },
             side: false as const,
-            extra: tuning.carried === 'carried2' ? ('thin' as const) : ('all' as const),
+            extra: tuning.carried === 'carried2-all' ? ('all' as const) : ('thin' as const),
             find: true,
           }
         : typeof tuning.carried === 'string'

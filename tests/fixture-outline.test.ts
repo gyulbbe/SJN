@@ -27,6 +27,7 @@ import {
   type Cut,
   type FixtureOutline,
 } from '../src/lib/ai-export/fixture-outline';
+import { DETACHED_CARRY } from '../src/lib/ai-export/fixture-shape';
 import type { FluxFixture } from '../src/lib/ai-export/scene-contract';
 
 /**
@@ -522,6 +523,84 @@ describe('the finishing steps of today\x27s method', () => {
         expect(alpha[y * crop.width + x]).toBeGreaterThan(0);
       }
   }, 20000);
+
+  it("takes a thin loop the cut-out carried off by default ('carried2', step 174) only near it, the notice's count as 'detached'", () => {
+    // Backlog 42: the model drew a dark hose loop 2 px wide and 21 px tall on a slant beside the basin
+    // (result x 184–190, y 140–160; the render basin starts at x 200), and the basin's cut-out holds it,
+    // apart from the basin. (A 1 px line above the basin is T1's: trimProtrusions takes it first.)
+    const onLoop = (u: number, v: number) =>
+      v >= 140 &&
+      v <= 160 &&
+      u - 184 - Math.floor((v - 140) / 4) >= 0 &&
+      u - 184 - Math.floor((v - 140) / 4) < 2;
+    const loopRaw: Pixels = { ...raw, data: Uint8ClampedArray.from(raw.data) };
+    for (let v = 0; v < raw.height; v++)
+      for (let u = 0; u < raw.width; u++)
+        if (onLoop(u, v)) loopRaw.data.set([90, 90, 90], (v * raw.width + u) * 4);
+    const size = { width: raw.width, height: raw.height };
+    const crop = outlineCrops([basin], size)[0];
+    const alpha = new Uint8Array(crop.width * crop.height);
+    for (let y = 0; y < crop.height; y++)
+      for (let x = 0; x < crop.width; x++) {
+        const u = crop.left + x,
+          v = crop.top + y;
+        if (loopRaw.data[(v * raw.width + u) * 4] === 245 || onLoop(u, v)) alpha[y * crop.width + x] = 255;
+      }
+    const input = {
+      ...base,
+      raw: loopRaw,
+      behind: { image: behindImage, mask: behind },
+      cuts: [{ ...crop, alpha }],
+    };
+    // The loop's cut-out reads as another basin shape (BASIN_RESHAPE would put it back as the render's):
+    // off here so that the cut-out stays in the steps.
+    const app = refineCurrentResult({ ...input, tuning: { shapeBelow: false } });
+    const detached = refineCurrentResult({ ...input, tuning: { shapeBelow: false, carried: 'detached' } });
+    expect(app.outline?.verdicts[0].used).toBe(true);
+    expect(app.carriedTaken).toEqual([expect.objectContaining({ fixture: 0, why: 'thin', pixels: 42 })]);
+    // The notice's count is the one of ad16551 ('detached'): the loop is not in `trimmed`.
+    expect(app.trimmed).toEqual(detached.trimmed);
+    expect(detached.carriedZone).toBeUndefined();
+    // Only the loop's zone (loop + 3 px, off the render basin + 3 px) may differ from 'detached'.
+    const zone = app.carriedZone!;
+    expect(zone[140 * size.width + 184]).toBe(1);
+    for (let i = 0; i < size.width * size.height; i++)
+      if (!zone[i])
+        expect(app.shown!.data.subarray(i * 4, i * 4 + 4)).toEqual(
+          detached.shown!.data.subarray(i * 4, i * 4 + 4),
+        );
+    // There the loop is the wall's step and no longer the basin's (lighter here: no widened joints to put back).
+    const at = (image: Pixels) => image.data[(150 * size.width + 186) * 4];
+    expect(at(app.shown!)).toBeGreaterThan(at(detached.shown!));
+    // 'carried2' written out is the default.
+    expect(
+      refineCurrentResult({ ...input, tuning: { shapeBelow: false, carried: 'carried2' } }).shown!.data,
+    ).toEqual(app.shown!.data);
+  }, 40000);
+
+  it("is 'detached' (DETACHED_CARRY only, ad16551) and false as before when no thin loop lies apart", () => {
+    const size = { width: raw.width, height: raw.height };
+    const crop = outlineCrops([basin], size)[0];
+    const alpha = new Uint8Array(crop.width * crop.height);
+    for (let y = 0; y < crop.height; y++)
+      for (let x = 0; x < crop.width; x++)
+        if (raw.data[((crop.top + y) * raw.width + crop.left + x) * 4] === 245)
+          alpha[y * crop.width + x] = 255;
+    const input = { ...base, behind: { image: behindImage, mask: behind }, cuts: [{ ...crop, alpha }] };
+    const app = refineCurrentResult(input);
+    const detached = refineCurrentResult({ ...input, tuning: { carried: 'detached' } });
+    const rules = refineCurrentResult({
+      ...input,
+      tuning: { carried: { detached: { ...DETACHED_CARRY }, side: false } },
+    });
+    const off = refineCurrentResult({ ...input, tuning: { carried: false } });
+    expect(app.carriedZone).toBeUndefined();
+    expect(app.carriedTaken).toBeUndefined();
+    expect(app.shown!.data).toEqual(detached.shown!.data);
+    expect(app.trimmed).toEqual(detached.trimmed);
+    expect(detached.shown!.data).toEqual(rules.shown!.data);
+    expect(off.shown!.data).toEqual(detached.shown!.data);
+  }, 40000);
 });
 
 describe('the rescue of a cut-out that fails MIN_IOU (CUT_RESCUE, 2026-11-26)', () => {
