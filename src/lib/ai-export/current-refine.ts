@@ -62,6 +62,7 @@ import {
   trimBasinTaps,
   trimCarried,
   DETACHED_CARRY,
+  type CarriedExtra,
   fillPasteSpecks,
   trimProtrusions,
   type TrimmedPiece,
@@ -282,8 +283,13 @@ export type RefineTuning = {
    * 'photo-tap-l1' / 'photo-tap-d3' are 'photo-tap' on one side only.
    */
   hose?: HoseMode;
+  /**
+   * Step 173 (backlog 42, docs/carried-hose-20261220.md): 'thin' / 'all' / 'mask' = DETACHED_CARRY plus that
+   * trial (fixture-shape.ts CarriedExtra); not the app.
+   */
   carried?:
     | false
+    | CarriedExtra
     | {
         detached?: { near: number; min: number; side: number } | false;
         side?: { thin: number; min: number; wide: number } | false;
@@ -481,10 +487,22 @@ function refineSteps(input: RefineInput): CurrentRefine {
       : undefined;
   if (trim && taps?.trimmed.length) trim.trimmed.unshift(...taps.trimmed);
   const carry =
-    tuning.carried === undefined ? { detached: { ...DETACHED_CARRY }, side: false as const } : tuning.carried;
+    tuning.carried === undefined
+      ? { detached: { ...DETACHED_CARRY }, side: false as const }
+      : typeof tuning.carried === 'string'
+        ? { detached: { ...DETACHED_CARRY }, side: false as const, extra: tuning.carried }
+        : tuning.carried;
   const carried =
     carry && trim && renderMask
-      ? trimCarried({ cuts: trim.cuts, renderMask, fixtures, ...carry })
+      ? trimCarried({
+          cuts: trim.cuts,
+          renderMask,
+          fixtures,
+          ...carry,
+          ...('extra' in carry && carry.extra === 'mask' && frame
+            ? { model: raw, render: shiftPixels(projectCapture(capture, layout, size), frame.dx, frame.dy) }
+            : {}),
+        })
       : undefined;
   if (trim && carried?.trimmed.length) trim.trimmed.push(...carried.trimmed);
   const cuts = carried?.cuts ?? trim?.cuts ?? input.cuts;
@@ -588,4 +606,20 @@ function refineSteps(input: RefineInput): CurrentRefine {
     bodies: bodies.fixtures,
     ...trimmed,
   };
+}
+
+/** `image` moved by (dx, dy) as shiftMask moves a mask (step 173 'mask'); outside: transparent black. */
+function shiftPixels(image: Pixels, dx: number, dy: number): Pixels {
+  const { width, height } = image;
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    const sy = y - dy;
+    if (sy < 0 || sy >= height) continue;
+    for (let x = 0; x < width; x++) {
+      const sx = x - dx;
+      if (sx >= 0 && sx < width)
+        data.set(image.data.subarray((sy * width + sx) * 4, (sy * width + sx) * 4 + 4), (y * width + x) * 4);
+    }
+  }
+  return { width, height, data };
 }

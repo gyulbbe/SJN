@@ -46,6 +46,21 @@ export const TAP_THIN = 0.2;
  * valve on a tank) stay: the side rule took product parts off (pedestal edges) and is not used.
  */
 export const DETACHED_CARRY = { near: 3, min: 200, side: 6 } as const;
+/**
+ * Step 173 (backlog 42, docs/carried-hose-20261220.md): trials on top of DETACHED_CARRY (not the app). A
+ * "detached piece" here is an 8-connected piece of the cut-out with no pixel within `near` px of its own
+ * render fixture and none within `near` px of any render fixture.
+ *   'thin': also the detached pieces at most `thick` px thick (2 × the largest chessboard distance to the
+ *     piece's edge − 1) and at least `long` px long (box's longer side) leave (a hose loop the model drew
+ *     beside a toilet, carried in 4-connected bits below `min`).
+ *   'all': every detached piece leaves.
+ *   'mask': cut-out pixels more than `grow` px off their own render fixture and more than `near` px off any
+ *     render fixture leave when the model is `dark` darker than the render there (L*), or `dark` off it
+ *     with chroma under `chroma` (metal), joined or not.
+ */
+export const CARRIED_THIN = { thick: 4, long: 15 } as const;
+export const CARRIED_MASK = { grow: 6, dark: 15, chroma: 8 } as const;
+export type CarriedExtra = 'thin' | 'all' | 'mask';
 export const METAL_BANDS = 6.5;
 export const METAL_RATIO = 3;
 
@@ -156,6 +171,57 @@ export function trimProtrusions(input: {
   return { cuts, trimmed };
 }
 
+/** `m` grown by `r` px (chessboard). */
+function growSquare(m: Uint8Array, width: number, height: number, r: number): Uint8Array {
+  let cur = m;
+  for (let k = 0; k < r; k++) {
+    const next = Uint8Array.from(cur);
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < width; x++) {
+        const i = y * width + x;
+        if (cur[i]) continue;
+        const y0 = Math.max(0, y - 1),
+          y1 = Math.min(height - 1, y + 1),
+          x0 = Math.max(0, x - 1),
+          x1 = Math.min(width - 1, x + 1);
+        let on = 0;
+        for (let yy = y0; yy <= y1 && !on; yy++)
+          for (let xx = x0; xx <= x1 && !on; xx++) if (cur[yy * width + xx]) on = 1;
+        next[i] = on;
+      }
+    cur = next;
+  }
+  return cur;
+}
+
+/** A piece's thickness: 2 × the largest chessboard distance to a pixel outside it − 1. */
+export function pieceThickness(piece: readonly number[], width: number): number {
+  const set = new Set(piece);
+  const done = new Set<number>();
+  const around = (i: number) => {
+    const x = i % width;
+    const out = [i - width, i + width];
+    if (x > 0) out.push(i - 1, i - width - 1, i + width - 1);
+    if (x < width - 1) out.push(i + 1, i - width + 1, i + width + 1);
+    return out;
+  };
+  let front = piece.filter((i) => around(i).some((j) => !set.has(j)) || around(i).length < 8);
+  for (const i of front) done.add(i);
+  let d = front.length ? 1 : 0;
+  while (front.length) {
+    const next: number[] = [];
+    for (const i of front)
+      for (const j of around(i))
+        if (set.has(j) && !done.has(j)) {
+          done.add(j);
+          next.push(j);
+        }
+    if (next.length) d++;
+    front = next;
+  }
+  return 2 * d - 1;
+}
+
 /**
  * Trial (backlog item 8, 2026-11-26, default off): objects the cut-out model took along with a fixture
  * (it cuts every foreground object in the crop). Of each cut-out:
@@ -174,14 +240,30 @@ export function trimCarried(input: {
   fixtures: readonly FluxFixture[];
   detached?: { near: number; min: number; side: number } | false;
   side?: { thin: number; min: number; wide: number } | false;
-}): { cuts: Cut[]; trimmed: (TrimmedPiece & { why: 'detached' | 'side' })[] } {
+  /** Step 173 trials (CARRIED_THIN / CARRIED_MASK); absent: none (the app). */
+  extra?: CarriedExtra;
+  /** For 'mask': the model's picture and the render (the capture at the picture's place). */
+  model?: Pixels;
+  render?: Pixels;
+}): { cuts: Cut[]; trimmed: (TrimmedPiece & { why: 'detached' | 'side' | CarriedExtra })[] } {
   const { renderMask, fixtures } = input;
   const { width, height } = renderMask;
   const n = width * height;
   const far = Math.max(4, Math.round(width * PROTRUSION_FAR));
   const own = fixtureMask(renderMask, fixtures, FLUX_FIXTURE_KINDS).mask.data;
   const chosen = fixtures.filter((f) => f.box && FLUX_FIXTURE_KINDS.includes(f.kind));
-  const trimmed: (TrimmedPiece & { why: 'detached' | 'side' })[] = [];
+  const trimmed: (TrimmedPiece & { why: 'detached' | 'side' | CarriedExtra })[] = [];
+  const extra = input.extra;
+  const near0 = input.detached ? input.detached.near : DETACHED_CARRY.near;
+  // Step 173: any render fixture, grown by `near` (chessboard), and for 'mask' each fixture's own, grown.
+  const anyNear = extra
+    ? growSquare(
+        Uint8Array.from(renderMask.data, (v) => (v === FIXTURE_REGION ? 1 : 0)),
+        width,
+        height,
+        near0,
+      )
+    : undefined;
   const cuts = input.cuts.map((cut) => {
     const label = chosen.indexOf(fixtures[cut.fixture]) + 1;
     if (!label) return cut;
@@ -342,6 +424,79 @@ export function trimCarried(input: {
           height: pieceHeight,
           why: 'side',
         });
+      }
+    }
+    if (extra && anyNear) {
+      const mineNear = growSquare(mine, width, height, extra === 'mask' ? CARRIED_MASK.grow : near0);
+      if (extra === 'mask') {
+        const { model, render } = input;
+        if (model && render) {
+          let count = 0;
+          for (let y = 0; y < cut.height; y++)
+            for (let x = 0; x < cut.width; x++) {
+              const k = y * cut.width + x;
+              if (alpha[k] < 128) continue;
+              const i = at(x, y);
+              if (mineNear[i] || anyNear[i]) continue;
+              const a = rgbToLab(model.data[i * 4], model.data[i * 4 + 1], model.data[i * 4 + 2]);
+              const r = rgbToLab(render.data[i * 4], render.data[i * 4 + 1], render.data[i * 4 + 2]);
+              const dark = a[0] < r[0] - CARRIED_MASK.dark;
+              const metal =
+                Math.abs(a[0] - r[0]) > CARRIED_MASK.dark && Math.hypot(a[1], a[2]) < CARRIED_MASK.chroma;
+              if (!dark && !metal) continue;
+              alpha[k] = 0;
+              count++;
+            }
+          if (count) {
+            changed = true;
+            trimmed.push({
+              fixture: cut.fixture,
+              pixels: count,
+              width: cut.width,
+              height: cut.height,
+              why: 'mask',
+            });
+          }
+        }
+      } else {
+        const seen = new Uint8Array(cut.width * cut.height);
+        for (let s = 0; s < seen.length; s++) {
+          if (seen[s] || alpha[s] < 128) continue;
+          const piece: number[] = [];
+          const stack = [s];
+          seen[s] = 1;
+          let touches = false;
+          while (stack.length) {
+            const k = stack.pop()!;
+            const x = k % cut.width,
+              y = Math.floor(k / cut.width);
+            const i = at(x, y);
+            piece.push(i);
+            if (mineNear[i] || anyNear[i]) touches = true;
+            for (let dy = -1; dy <= 1; dy++)
+              for (let dx = -1; dx <= 1; dx++) {
+                const nx = x + dx,
+                  ny = y + dy;
+                if (nx < 0 || ny < 0 || nx >= cut.width || ny >= cut.height) continue;
+                const q = ny * cut.width + nx;
+                if (seen[q] || alpha[q] < 128) continue;
+                seen[q] = 1;
+                stack.push(q);
+              }
+          }
+          if (touches) continue;
+          const b = box(piece);
+          const w = b.maxX - b.minX + 1,
+            h = b.maxY - b.minY + 1;
+          if (
+            extra === 'thin' &&
+            (Math.max(w, h) < CARRIED_THIN.long || pieceThickness(piece, width) > CARRIED_THIN.thick)
+          )
+            continue;
+          clear(piece);
+          changed = true;
+          trimmed.push({ fixture: cut.fixture, pixels: piece.length, width: w, height: h, why: extra });
+        }
       }
     }
     return changed ? { ...cut, alpha } : cut;
