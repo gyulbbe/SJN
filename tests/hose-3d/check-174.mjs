@@ -6,7 +6,8 @@
 //     on the 2 pictures with a piece (166166, 171171);
 //   - the notice's count: every picture's `trimmed` the same as ad16551's (refine-<rev>-<app>.json);
 //   - 'detached' (= ad16551) = ad16551's default on 166166, 171171 and 155;
-//   - hose 'paste2' on 171171 = d51350d's default (refined-s172paste2); 171171 new default three runs the same.
+//   - hose 'paste2' on 171171 against d51350d's default (refined-s172paste2: the same but on the loop picture;
+//     --old: 'paste2' + 'detached' = it); 171171 new default three runs the same.
 //   Same = the same file or the same decoded pixels.
 // --time: three rounds of the new default and 'detached' in turn on photo-white-right-toilet-171171,
 //   photo-white-back-basin-171171 and wall-white-back-basin-166166 (refine.ts --only), refineMs medians.
@@ -97,6 +98,16 @@ if (process.argv.includes('--run')) {
   refine(T171, 's174paste2', { hose: 'paste2' });
   refine(T171, 's174default-c');
   refine(T171, 's174default-d');
+}
+// --old: d51350d's app is 'paste2' with the carried pieces as then ('detached'): 18/18 on 171171 (the new
+// default 'paste2' differs on photo-white-right-toilet-171171 only, the loop it takes).
+if (process.argv.includes('--old')) {
+  refine(T171, 's174paste2-detached', { hose: 'paste2', carried: 'detached' });
+  console.log(
+    "171171 'paste2' + 'detached' = d51350d default (refined-s172paste2)",
+    (await compare(T171, 'refined-s174paste2-detached', 'refined-s172paste2')).join('/'),
+  );
+  process.exit(0);
 }
 if (process.argv.includes('--time')) {
   const cases = [
