@@ -7,6 +7,7 @@ import type { SceneSpec } from '../export-photoreal/scene-builder';
 import { TILES, TOILETS } from './needed.mjs';
 import { basinPhotoSpecs } from '../basin-photo/specs';
 import { bandSpecs } from '../basin-band/specs';
+import { groutSpecs } from '../grout-colour/specs';
 import {
   DRAFTS_150,
   DRAFTS_152,
@@ -252,54 +253,56 @@ export function charcoalSpecs(materialIds: readonly string[]): SceneSpec[] {
     },
   ];
 }
-/** The scene set the trial tools draw: SIDE_TILE_SPECS=hose (step 146, tests/hose-3d/specs.ts), hose2 (step 150), hose3 (step 152), hose4 (step 155), hose5 (step 156), hose6 (step 158), hose7 (step 159), hose8 (step 160), hose9 (step 162), hose11 (step 166), hose12 (step 168), hose13 (step 170), hose14 (step 171), hose15 (step 173), hose16 (step 176), hose17, hose18 (step 177), hose19 (step 181), band (step 179, tests/basin-band/specs.ts), big (item 6), photo (item 9), held (item 10), basin (item 7, tests/basin-photo/specs.ts), else the side-tile scenes. */
+/** The scene set the trial tools draw: SIDE_TILE_SPECS=hose (step 146, tests/hose-3d/specs.ts), hose2 (step 150), hose3 (step 152), hose4 (step 155), hose5 (step 156), hose6 (step 158), hose7 (step 159), hose8 (step 160), hose9 (step 162), hose11 (step 166), hose12 (step 168), hose13 (step 170), hose14 (step 171), hose15 (step 173), hose16 (step 176), hose17, hose18 (step 177), hose19 (step 181), band (step 179, tests/basin-band/specs.ts), grout (step 183, tests/grout-colour/specs.ts), big (item 6), photo (item 9), held (item 10), basin (item 7, tests/basin-photo/specs.ts), else the side-tile scenes. */
 export const sceneSpecs = (materialIds: readonly string[]) =>
-  process.env.SIDE_TILE_SPECS === 'hose'
-    ? hoseSpecs(materialIds)
-    : process.env.SIDE_TILE_SPECS === 'hose2'
-      ? hoseSpecs(materialIds, DRAFTS_150)
-      : process.env.SIDE_TILE_SPECS === 'hose3'
-        ? hoseSpecs(materialIds, DRAFTS_152)
-        : process.env.SIDE_TILE_SPECS === 'hose4'
-          ? hoseSpecs(materialIds, DRAFTS_155)
-          : process.env.SIDE_TILE_SPECS === 'hose5'
-            ? hoseSpecs(materialIds, DRAFTS_156)
-            : process.env.SIDE_TILE_SPECS === 'hose6'
-              ? hoseSpecs(materialIds, DRAFTS_158)
-              : process.env.SIDE_TILE_SPECS === 'hose7'
-                ? hoseSpecs(materialIds, DRAFTS_159)
-                : process.env.SIDE_TILE_SPECS === 'hose8'
-                  ? hoseSpecs(materialIds, DRAFTS_160)
-                  : process.env.SIDE_TILE_SPECS === 'hose9'
-                    ? hoseSpecs(materialIds, DRAFTS_162)
-                    : process.env.SIDE_TILE_SPECS === 'hose11'
-                      ? hoseSpecs(materialIds, DRAFTS_166)
-                      : process.env.SIDE_TILE_SPECS === 'hose12'
-                        ? hoseSpecs(materialIds, DRAFTS_168)
-                        : process.env.SIDE_TILE_SPECS === 'hose13'
-                          ? hoseSpecs(materialIds, DRAFTS_170)
-                          : process.env.SIDE_TILE_SPECS === 'hose14'
-                            ? hoseSpecs(materialIds, DRAFTS_171)
-                            : process.env.SIDE_TILE_SPECS === 'hose15'
-                              ? hoseSpecs(materialIds, DRAFTS_173)
-                              : process.env.SIDE_TILE_SPECS === 'hose16'
-                                ? hoseSpecs(materialIds, DRAFTS_176)
-                                : process.env.SIDE_TILE_SPECS === 'hose17'
-                                  ? hoseSpecs(materialIds, DRAFTS_177)
-                                  : process.env.SIDE_TILE_SPECS === 'hose18'
-                                    ? hoseSpecs(materialIds, DRAFTS_177B)
-                                    : process.env.SIDE_TILE_SPECS === 'hose19'
-                                      ? hoseSpecs(materialIds, DRAFTS_181)
-                                      : process.env.SIDE_TILE_SPECS === 'band'
-                                        ? bandSpecs(materialIds)
-                                        : process.env.SIDE_TILE_SPECS === 'charcoal'
-                                          ? charcoalSpecs(materialIds)
-                                          : process.env.SIDE_TILE_SPECS === 'big'
-                                            ? bigFixtureSpecs(materialIds)
-                                            : process.env.SIDE_TILE_SPECS === 'photo'
-                                              ? photoColourSpecs(materialIds)
-                                              : process.env.SIDE_TILE_SPECS === 'held'
-                                                ? heldOutSpecs(materialIds)
-                                                : process.env.SIDE_TILE_SPECS === 'basin'
-                                                  ? basinPhotoSpecs(materialIds)
-                                                  : trialSpecs(materialIds);
+  process.env.SIDE_TILE_SPECS === 'grout'
+    ? groutSpecs(materialIds)
+    : process.env.SIDE_TILE_SPECS === 'hose'
+      ? hoseSpecs(materialIds)
+      : process.env.SIDE_TILE_SPECS === 'hose2'
+        ? hoseSpecs(materialIds, DRAFTS_150)
+        : process.env.SIDE_TILE_SPECS === 'hose3'
+          ? hoseSpecs(materialIds, DRAFTS_152)
+          : process.env.SIDE_TILE_SPECS === 'hose4'
+            ? hoseSpecs(materialIds, DRAFTS_155)
+            : process.env.SIDE_TILE_SPECS === 'hose5'
+              ? hoseSpecs(materialIds, DRAFTS_156)
+              : process.env.SIDE_TILE_SPECS === 'hose6'
+                ? hoseSpecs(materialIds, DRAFTS_158)
+                : process.env.SIDE_TILE_SPECS === 'hose7'
+                  ? hoseSpecs(materialIds, DRAFTS_159)
+                  : process.env.SIDE_TILE_SPECS === 'hose8'
+                    ? hoseSpecs(materialIds, DRAFTS_160)
+                    : process.env.SIDE_TILE_SPECS === 'hose9'
+                      ? hoseSpecs(materialIds, DRAFTS_162)
+                      : process.env.SIDE_TILE_SPECS === 'hose11'
+                        ? hoseSpecs(materialIds, DRAFTS_166)
+                        : process.env.SIDE_TILE_SPECS === 'hose12'
+                          ? hoseSpecs(materialIds, DRAFTS_168)
+                          : process.env.SIDE_TILE_SPECS === 'hose13'
+                            ? hoseSpecs(materialIds, DRAFTS_170)
+                            : process.env.SIDE_TILE_SPECS === 'hose14'
+                              ? hoseSpecs(materialIds, DRAFTS_171)
+                              : process.env.SIDE_TILE_SPECS === 'hose15'
+                                ? hoseSpecs(materialIds, DRAFTS_173)
+                                : process.env.SIDE_TILE_SPECS === 'hose16'
+                                  ? hoseSpecs(materialIds, DRAFTS_176)
+                                  : process.env.SIDE_TILE_SPECS === 'hose17'
+                                    ? hoseSpecs(materialIds, DRAFTS_177)
+                                    : process.env.SIDE_TILE_SPECS === 'hose18'
+                                      ? hoseSpecs(materialIds, DRAFTS_177B)
+                                      : process.env.SIDE_TILE_SPECS === 'hose19'
+                                        ? hoseSpecs(materialIds, DRAFTS_181)
+                                        : process.env.SIDE_TILE_SPECS === 'band'
+                                          ? bandSpecs(materialIds)
+                                          : process.env.SIDE_TILE_SPECS === 'charcoal'
+                                            ? charcoalSpecs(materialIds)
+                                            : process.env.SIDE_TILE_SPECS === 'big'
+                                              ? bigFixtureSpecs(materialIds)
+                                              : process.env.SIDE_TILE_SPECS === 'photo'
+                                                ? photoColourSpecs(materialIds)
+                                                : process.env.SIDE_TILE_SPECS === 'held'
+                                                  ? heldOutSpecs(materialIds)
+                                                  : process.env.SIDE_TILE_SPECS === 'basin'
+                                                    ? basinPhotoSpecs(materialIds)
+                                                    : trialSpecs(materialIds);
