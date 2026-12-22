@@ -3,14 +3,16 @@ import { labToRgb, rgbToLab, type Pixels } from './color';
 /**
  * Step 181 (backlog 51, docs/shower-body-20261223.md 2절): a standard shower's thick parts (head, handle, mixer)
  * the model drew elsewhere or in another shape end as wall in the finished picture. Trial candidates, not the
- * app's (`tuning.hose` 'body1', 'body2', 'body3': 'paste5' with this step before other fixtures are put back):
+ * app's (`tuning.hose` 'body1'–'body4': 'paste5' with this step before other fixtures are put back):
  *   body1  a thick piece (8-connected) that lost more than half of its core takes the render's pixels, whole
  *   body2  when one piece did, every thick piece of that shower does
  *   body3  when one piece did, the whole shower does (hose and rail too), and what the picture still shows on
  *          the wall within `reach` px around it goes to wall
+ *   body4  body3, but the design's lines (grout, vein) stay: a leftover starts and runs on off them only, and a
+ *          line's pixel goes to wall only within `lineReach` px of one (5.1; body3 painted sound grout)
  * A shower whose pieces all show stays as it is.
  */
-export type BodyMode = 'body1' | 'body2' | 'body3';
+export type BodyMode = 'body1' | 'body2' | 'body3' | 'body4';
 
 export const SHOWER_BODY = {
   /** A render pixel this far (Lab) off the wall behind it is judged; the picture shows it at `keep` of that. */
@@ -29,6 +31,9 @@ export const SHOWER_BODY = {
   /** Its wall's offset is read on wall pixels as light as its own design pixel (grout with grout): L* ±, at least. */
   alike: 4,
   alikeSamples: 4,
+  /** body4: a design line is this far (L*) off the median 7–15 px around; its pixels and 1 px beside it. */
+  line: 4,
+  lineReach: 2,
 } as const;
 
 type Lab = [number, number, number];
@@ -163,7 +168,7 @@ export function pasteShowerBody(input: {
   });
   if (!gone.length) return none;
   const paste = new Uint8Array(w * h);
-  if (mode === 'body3') paste.set(whole);
+  if (mode === 'body3' || mode === 'body4') paste.set(whole);
   else for (const piece of mode === 'body1' ? gone : pieces) for (const i of piece) paste[i] = 1;
   const write = (i: number, d: ArrayLike<number>, s: Lab) => {
     const p = lab(d, i);
@@ -180,12 +185,12 @@ export function pasteShowerBody(input: {
       write(i, render.data, [shift(i)[0] - renderShift(i)[0], 0, 0]);
       pasted++;
     }
-  if (mode !== 'body3') return { pasted, erased };
+  if (mode !== 'body3' && mode !== 'body4') return { pasted, erased };
   const R = S.reach;
   const zone = new Uint8Array(w * h);
   // The wall's offset for a pixel of the design: from the pixels around as light as it (the design's grout is
   // put back in another tone than its tiles).
-  const alike = (i: number): Lab => {
+  const alike = (i: number): Lab | undefined => {
     const L = lab(design.data, i)[0];
     const v: number[][] = [[], [], []];
     around(i, S.near, 3, (j) => {
@@ -195,10 +200,31 @@ export function pasteShowerBody(input: {
       const p = lab(picture, j);
       for (let c = 0; c < 3; c++) v[c].push(p[c] - d[c]);
     });
-    if (v[0].length < S.alikeSamples) return shift(i);
+    if (v[0].length < S.alikeSamples) return undefined;
     return v.map((a) => a.sort((p, q) => p - q)[a.length >> 1]) as Lab;
   };
   const offsets = new Map<number, Lab>();
+  // body4: the design's lines, and the pixels beside them.
+  const lineAt = new Int8Array(w * h);
+  const isLine = (i: number) => {
+    if (!lineAt[i]) {
+      const v: number[] = [];
+      around(i, 15, 3, (j) => {
+        const far = Math.max(Math.abs((j % w) - (i % w)), Math.abs(((j / w) | 0) - ((i / w) | 0)));
+        if (far >= 7) v.push(lab(design.data, j)[0]);
+      });
+      const mid = v.sort((p, q) => p - q)[v.length >> 1];
+      lineAt[i] = Math.abs(lab(design.data, i)[0] - mid) > S.line ? 1 : -1;
+    }
+    return lineAt[i] === 1;
+  };
+  const nearLine = (i: number) => {
+    let near = false;
+    around(i, 1, 1, (j) => {
+      if (!near && isLine(j)) near = true;
+    });
+    return near;
+  };
   // Within R px of the shower: grown along the rows, then along the columns.
   const wide = new Uint8Array(w * h);
   for (let i = 0; i < body.length; i++)
@@ -219,14 +245,24 @@ export function pasteShowerBody(input: {
       if (!(down[y] || last - y <= R)) continue;
       if (drawn[i] || !input.isWall(i) || !design.data[i * 4 + 3]) continue;
       if (off(picture, i, shift(i)) < S.edge) continue;
-      const s = alike(i);
+      const held = mode === 'body4' && nearLine(i);
+      const s = alike(i) ?? (held ? undefined : shift(i));
+      if (!s) continue;
       const d = off(picture, i, s);
-      zone[i] = d >= S.clear ? 2 : d >= S.edge ? 1 : 0;
+      zone[i] = d < S.edge ? 0 : held ? 3 : d >= S.clear ? 2 : 1;
       if (zone[i]) offsets.set(i, s);
     }
   }
   const left: number[] = [];
   for (let i = 0; i < zone.length; i++) if (zone[i] === 2) left.push(i);
+  // body4: a line's pixels beside a leftover (not running on along the line).
+  for (const i of [...left])
+    around(i, S.lineReach, 1, (j) => {
+      if (zone[j] !== 3) return;
+      zone[j] = 0;
+      write(j, design.data, offsets.get(j)!);
+      erased++;
+    });
   for (let k = 0; k < left.length; k++) {
     around(left[k], 1, 1, (j) => {
       if (zone[j] === 1) {

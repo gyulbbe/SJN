@@ -286,7 +286,29 @@ export async function readScene(root: string, id: string, appDir: string) {
       lost,
     };
   };
+  /** 5.1: line px (design lines + 1 px) off the shower and the app's leftovers that `picture` changed. */
+  const lineChanged = (app: ArrayLike<number>, picture: ArrayLike<number>) => {
+    const at = wallOff(app);
+    const isWall = (i: number) => region.regions[region.data[i] - 1]?.kind === 'wall';
+    const left = new Uint8Array(n);
+    for (let i = 0; i < n; i++)
+      if (within[i] && !nearLine[i] && !nearDrawn[i] && isWall(i) && size3(at(i)) >= CLEAR) left[i] = 1;
+    const nearLeft = grown(left, 2);
+    const px: number[] = [];
+    for (let i = 0; i < n; i++)
+      if (
+        within[i] &&
+        nearLine[i] &&
+        !nearDrawn[i] &&
+        !nearLeft[i] &&
+        isWall(i) &&
+        apart(app, picture, i) > DIFFER
+      )
+        px.push(i);
+    return px;
+  };
   return {
+    lineChanged,
     w,
     h,
     n,

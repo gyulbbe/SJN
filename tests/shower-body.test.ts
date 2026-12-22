@@ -105,7 +105,7 @@ const mean = (picture: Pixels, l: number, t: number, r: number, b: number) => {
     }
   return sum / n;
 };
-const MODES = ['body1', 'body2', 'body3'] as const;
+const MODES = ['body1', 'body2', 'body3', 'body4'] as const;
 
 describe('step 181: a standard shower’s lost thick parts', () => {
   it.each(MODES)(
@@ -132,11 +132,13 @@ describe('step 181: a standard shower’s lost thick parts', () => {
       ...parts,
       shown: result((x, y) => (mixer(x, y) ? 90 : hose(x, y) || aiHead(x, y) ? METAL : WALL)),
     };
-    const [one, two, three] = MODES.map((mode) => finishHoses({ ...tinted, mode }));
+    const [one, two, three, four] = MODES.map((mode) => finishHoses({ ...tinted, mode }));
     const at = (p: Pixels) => mean(p, 96, 100, 120, 112);
     expect(at(one.image)).toBeLessThan(95);
     expect(at(two.image)).toBeGreaterThan(METAL - 5);
     expect(at(three.image)).toBeGreaterThan(METAL - 5);
+    // body4 is body3 with no design line around.
+    expect(four.image.data).toEqual(three.image.data);
     const left = (p: Pixels) => mean(p, 110, 60, 113, 66);
     expect(left(two.image)).toBeLessThan(METAL + 5);
     expect(left(three.image)).toBeGreaterThan(WALL - 5);
@@ -172,4 +174,49 @@ describe('step 181: a standard shower’s lost thick parts', () => {
     },
     60000,
   );
+
+  it('body4 keeps sound grout of another tone than the design’s, body3 paints it', () => {
+    // Two grout lines behind the shower, darker near it in the finished picture than in the design; a leftover
+    // lies on the wall too.
+    const isGrout: Test = (_, y) => y === 70 || y === 90;
+    const over = (metal: Test, line: (x: number) => number) => (x: number, y: number) =>
+      metal(x, y) ? METAL : isGrout(x, y) ? line(x) : WALL;
+    const parts: Test = (x, y) => hose(x, y) || mixer(x, y) || aiHead(x, y);
+    const input = {
+      ...scene(parts),
+      capture: paint(
+        CW,
+        CH,
+        over(inShower, () => 190),
+      ),
+      behind: paint(
+        CW,
+        CH,
+        over(
+          () => false,
+          () => 190,
+        ),
+      ),
+      shown: result(over(parts, (x) => (x > 109 && x < 113 ? 130 : 190))),
+    };
+    const three = finishHoses({ ...input, mode: 'body3' }),
+      four = finishHoses({ ...input, mode: 'body4' });
+    const grout = (p: Pixels) => {
+      let sum = 0,
+        n = 0;
+      for (let v = 0; v < RH; v++)
+        for (let u = 0; u < RW; u++) {
+          const [x, y] = toCapture(u, v);
+          if (x !== 111 || y !== 90) continue;
+          sum += p.data[(v * RW + u) * 4];
+          n++;
+        }
+      return sum / n;
+    };
+    expect(grout(input.shown)).toBe(130);
+    expect(grout(three.image)).toBeGreaterThan(180);
+    expect(grout(four.image)).toBe(130);
+    expect(mean(four.image, 110, 60, 113, 66)).toBeGreaterThan(WALL - 5);
+    expect(four.body!.pasted).toBe(three.body!.pasted);
+  }, 60000);
 });

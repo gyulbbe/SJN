@@ -56,6 +56,7 @@ for (const { root, file, id, label } of answers(arg('trees').split(',').filter(B
     for (let i = 0; i < scene.n; i++)
       if ([0, 1, 2].some((c) => app![i * 4 + c] !== data[i * 4 + c])) changed++;
     const m = scene.measure(data, off.data);
+    const lines = scene.lineChanged(app!, data).length;
     rows[mode].push({
       tree: label,
       id,
@@ -76,6 +77,7 @@ for (const { root, file, id, label } of answers(arg('trees').split(',').filter(B
       byAi: 0,
       later: 0,
       changed,
+      lines,
       ms,
       body,
     });
