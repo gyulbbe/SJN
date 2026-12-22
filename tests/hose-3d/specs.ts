@@ -445,3 +445,27 @@ export const DRAFTS_173: Draft[] = [
   { variant: 'handheld-rail', wall: 'white', face: 'back', beside: 'basin' },
   { variant: 'handheld-wall', wall: 'olive', face: 'back', beside: 'toilet' },
 ];
+
+/** Step 176 (backlog 32, docs/hose-3d-20261208.md 33절): seed 176176, grey 66517 walls (the light/dark rule's
+ * threshold): photo showers 11 (front u 0.3–0.6, both side walls, toilet and basin), standard 3, and white /
+ * olive walls 4 (bytes). */
+export const DRAFTS_176: Draft[] = [
+  { variant: 'photo', wall: 'grey', face: 'back', beside: 'toilet', u: 0.4 },
+  { variant: 'photo', wall: 'grey', face: 'back', beside: 'basin', u: 0.4 },
+  { variant: 'photo', wall: 'grey', face: 'back', beside: 'toilet', u: 0.5 },
+  { variant: 'photo', wall: 'grey', face: 'back', beside: 'basin', u: 0.5 },
+  { variant: 'photo', wall: 'grey', face: 'back', beside: 'toilet', u: 0.6 },
+  { variant: 'photo', wall: 'grey', face: 'back', beside: 'basin', u: 0.6 },
+  { variant: 'photo', wall: 'grey', face: 'back', beside: 'toilet' },
+  { variant: 'photo', wall: 'grey', face: 'left', beside: 'toilet' },
+  { variant: 'photo', wall: 'grey', face: 'left', beside: 'basin' },
+  { variant: 'photo', wall: 'grey', face: 'right', beside: 'toilet' },
+  { variant: 'photo', wall: 'grey', face: 'right', beside: 'basin' },
+  { variant: 'handheld-rail', wall: 'grey', face: 'back', beside: 'basin' },
+  { variant: 'hand-spray', wall: 'grey', face: 'left', beside: 'toilet' },
+  { variant: 'overhead-set', wall: 'grey', face: 'right', beside: 'basin' },
+  { variant: 'photo', wall: 'white', face: 'back', beside: 'toilet' },
+  { variant: 'photo', wall: 'olive', face: 'left', beside: 'basin' },
+  { variant: 'handheld-wall', wall: 'white', face: 'right', beside: 'toilet' },
+  { variant: 'photo', wall: 'olive', face: 'back', beside: 'toilet' },
+];
