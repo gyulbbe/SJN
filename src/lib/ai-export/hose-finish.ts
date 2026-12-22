@@ -563,13 +563,14 @@ export function finishHoses(input: {
   // shower (41, 30.1): w1 ①'s 1–6 px pieces off the render's shower and the pasted pixels to the picture before
   // the hose step, w2 ①'s pixels 1 px off the render photo's mask, w3 the wall dots to their wall, w4 ①'s
   // pixels 1 px off the render's shower shown strongly and the pasted pixels.
-  // `paste3` (the app since step 172) is `paste2` with w3, the one that passed the tuning set (30.2: wall dots
+  // `paste3` (the app of step 172–177, = d5b63f7) is `paste2` with w3, the one that passed the tuning set (30.2: wall dots
   // 326 → 15, blotches 0; blind sheet 19 9/0/1). w1, w2, w4 and t1, t2, r1 failed the number criteria (30.2, 29.2)
   // and stay for tests; `paste3-w3` is `paste3`.
   // step 177 (34.1, backlog 47): `paste3-o1` is `paste3` with what the hose step wrote on another fixture (a
   // basin beside the shower, `otherFixtures`) put back; `-o2` also 1 px around it. `-o3` (34.2) is `-o1` where a step
   // across an edge of the 3D input counts as longer (a hose touching the basin stays the shower's).
-  // `paste5` is `-o3`.
+  // `paste5` (the app since step 178) is `-o3`: painted px on basins 1,329 → 5, blind sheet 22 15/0/1. `-o1` (it also
+  // put some of the hose back) and `-o2` were not picked and stay for tests.
   const byEdge = mode === 'paste3-o3' || mode === 'paste5';
   const others = mode === 'paste3-o1' || byEdge ? 0 : mode === 'paste3-o2' ? 1 : undefined;
   const paste3 =

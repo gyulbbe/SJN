@@ -1035,7 +1035,7 @@ describe('finishHoses', () => {
       const p3 = finishHoses({ ...input, mode: 'paste3' }).image.data;
       expect(p2[dotAt * 4]).toBe(100);
       expect(Math.abs(p3[dotAt * 4] - 228)).toBeLessThanOrEqual(3);
-      // step 172: 'paste3' is the app default; 'paste3-w3' is the same
+      // step 172: 'paste3' was the app default until step 178 ('paste5'); 'paste3-w3' is the same
       expect(finishHoses({ ...input, mode: 'paste3-w3' }).image.data).toEqual(p3);
       for (let i = 0; i < RW * RH; i++)
         if (i !== dotAt)

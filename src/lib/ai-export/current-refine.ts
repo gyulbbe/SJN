@@ -229,8 +229,14 @@ export type RefineTuning = {
    */
   pasteSpeck?: false;
   /**
-   * Shower hoses after every other step (hose-finish.ts, docs/hose-3d-20261208.md 8–31절, steps 146–172).
-   * Absent: 'paste3', the app since step 172: 'paste2' below, plus on a light-wall photo shower the dark 1–6 px
+   * Shower hoses after every other step (hose-finish.ts, docs/hose-3d-20261208.md 8–35절, steps 146–178).
+   * Absent: 'paste5', the app since step 178: 'paste3' below, plus the pixels of another fixture beside the shower
+   * (a basin in its box) put back to what they were before the hose step (34절: painted px on basins 1,329 → 5 in
+   * 368 pictures; blind sheet 22 15/0/1). Left: where the hose runs right behind a basin's tap of a like colour, a
+   * part of the hose is taken for the basin. Pictures whose shower's box meets no other fixture are byte for byte
+   * 'paste3'. 'paste3-o3' is 'paste5'; 'paste3-o1' / 'o2' were not picked (o1 also puts some of the hose back) and
+   * stay for tests.
+   * 'paste3', the app of d5b63f7 (step 172): 'paste2' below, plus on a light-wall photo shower the dark 1–6 px
    * dots left on the wall around it (most of them the model's round-mixer edge revived by ①) filled with the
    * median colour of the wall within 2 px (w3, 30절: wall dots 326 → 15 px on the tuning set, blotches 0; blind
    * sheet 19 9/0/1). Pictures with no light-wall photo shower are byte for byte 'paste2'. 'paste3-w3' is
@@ -370,7 +376,7 @@ export function refineCurrentResult(input: RefineInput): CurrentRefine {
 
 function refineWithHoses(input: RefineInput): CurrentRefine {
   const refined = refineResult(input);
-  const mode = input.tuning?.hose ?? 'paste3';
+  const mode = input.tuning?.hose ?? 'paste5';
   if (mode === 'off' || !refined.shown || !input.behind || !refined.review.framing.aligned) return refined;
   const { dx, dy } = refined.review.framing;
   const hoses = finishHoses({

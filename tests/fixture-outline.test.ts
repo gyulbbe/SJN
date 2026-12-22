@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   FIXTURE_REGION,
   reviewResultColors,
@@ -29,6 +29,10 @@ import {
 } from '../src/lib/ai-export/fixture-outline';
 import { DETACHED_CARRY } from '../src/lib/ai-export/fixture-shape';
 import type { FluxFixture } from '../src/lib/ai-export/scene-contract';
+
+// The refines run without a pause for about a minute in all; vitest's worker must answer its host within 60 s
+// ("Timeout calling onTaskUpdate", backlog 39). Give it a turn after every test (step 178).
+afterEach(() => new Promise<void>((resolve) => setImmediate(resolve)));
 
 /**
  * The model's fixture outline (docs/fixture-haze-20261116.md, F1), in result pixels: a 120 × 80 result,
@@ -312,6 +316,8 @@ describe('the finishing steps of today\x27s method', () => {
       'paste',
       'paste-k3',
       'paste2',
+      'paste3',
+      'paste5',
     ] as const)(
       'with hose %s',
       (hose) => {
@@ -322,7 +328,28 @@ describe('the finishing steps of today\x27s method', () => {
     );
   });
 
-  it("measures a shower's wall by default (paste2, step 169), and with hose 'off' is the app before step 151", () => {
+  // Its own test: more refines in the next one hold the worker past vitest's RPC wait (step 178).
+  it.each(['paste3', 'paste2'] as const)(
+    'with hose %s is the default on a standard shower apart from the basin',
+    (hose) => {
+      // A shower on the light wall (230) left of the basin.
+      const shower = {
+        ...basin,
+        kind: 'shower' as const,
+        forms: ['handheld-rail' as const],
+        finish: 'metal' as const,
+        box: [0.06, 0.08, 0.14, 0.4] as [number, number, number, number],
+      };
+      const input = { ...base, fixtures: [basin, shower], behind: { image: behindImage, mask: behind } };
+      const app = refineCurrentResult(input);
+      const set = refineCurrentResult({ ...input, tuning: { hose } });
+      expect(set.shown!.data).toEqual(app.shown!.data);
+      expect(set.hoses).toEqual(app.hoses);
+    },
+    20000,
+  );
+
+  it("measures a shower's wall by default (paste5, step 178), and with hose 'off' is the app before step 151", () => {
     // A shower on the light wall (230) left of the basin.
     const shower = {
       ...basin,
@@ -334,7 +361,8 @@ describe('the finishing steps of today\x27s method', () => {
     const input = { ...base, fixtures: [basin, shower], behind: { image: behindImage, mask: behind } };
     const app = refineCurrentResult(input);
     const off = refineCurrentResult({ ...input, tuning: { hose: 'off' } });
-    // The default is 'paste2' (step 169): on a standard shower 'paste' (263a9dc, step 167), which there is
+    // The default is 'paste5' (step 178), which with no other fixture in the shower's box is 'paste3' (d5b63f7,
+    // step 172), on a standard shower 'paste2' (d51350d, step 169), which there is 'paste' (263a9dc, step 167), which there is
     // 'photo-tap' (2767865, step 163), which there is
     // 'photo-dark' (416f89f, step 161), which on a
     // light-wall standard shower is 'rest-light' (c466bf5, step 157).
@@ -373,6 +401,61 @@ describe('the finishing steps of today\x27s method', () => {
       expect(y).toBeGreaterThanOrEqual(Math.floor(y0 * h + dy) - 8);
       expect(y).toBeLessThanOrEqual(Math.ceil(y1 * h + dy) + 8);
     }
+  }, 30000);
+
+  // step 178 (docs/hose-3d-20261208.md 35절): the default 'paste5'.
+  it("leaves a basin in a photo shower's box as before the hose step by default; hose 'paste3' paints it", () => {
+    // The photo shower's hose (x 86–87, y 20–64) comes down beside the basin; the model drew the basin darker,
+    // which the ceramic step lifts and ① of 'paste3' brings back.
+    const inHose = (x: number, y: number) => x >= 86 && x < 88 && y >= 20 && y < 64;
+    const box = (l: number, t: number, r: number, b: number): [number, number, number, number] => [
+      (l * layout.scale + layout.x) / layout.width,
+      (t * layout.scale + layout.y) / layout.height,
+      (r * layout.scale + layout.x) / layout.width,
+      (b * layout.scale + layout.y) / layout.height,
+    ];
+    const shower: FluxFixture = {
+      ...basin,
+      kind: 'shower',
+      forms: ['handheld-rail'],
+      finish: 'metal',
+      facing: 'front',
+      box: box(80, 18, 112, 84),
+    };
+    const toCapture = (u: number, v: number) => [
+      ((u + 0.5) / 2 - layout.x) / layout.scale,
+      ((v + 0.5) / 2 - layout.y) / layout.scale,
+    ];
+    const input = {
+      ...base,
+      capture: paint(CW, CH, (x, y) => (inHose(x, y) ? 110 : inBasin(x, y) ? 245 : y < 110 ? 230 : 190)),
+      mask: {
+        ...captureMask,
+        data: captureMask.data.map((v, i) => (inHose(i % CW, Math.floor(i / CW)) ? FIXTURE_REGION : v)),
+      },
+      raw: paint(layout.width * 2, layout.height * 2, (u, v) => {
+        const [x, y] = toCapture(u, v);
+        return inHose(x, y) ? 110 : inBasin(x, y) ? 205 : y < 110 ? 230 : 190;
+      }),
+      fixtures: [basin, shower],
+      behind: { image: behindImage, mask: behind },
+    };
+    const off = refineCurrentResult({ ...input, tuning: { hose: 'off' } }).shown!;
+    const app = refineCurrentResult(input);
+    const paste3 = refineCurrentResult({ ...input, tuning: { hose: 'paste3' } }).shown!;
+    const paste5 = refineCurrentResult({ ...input, tuning: { hose: 'paste5' } });
+    expect(app.shown!.data).toEqual(paste5.shown!.data);
+    expect(app.hoses).toEqual(paste5.hoses);
+    let painted = 0,
+      kept = 0;
+    for (let i = 0; i < off.width * off.height; i++) {
+      const [x, y] = toCapture(i % off.width, Math.floor(i / off.width));
+      if (!(x >= 101 && x < 129 && y >= 61 && y < 99)) continue;
+      if (paste3.data[i * 4] !== off.data[i * 4]) painted++;
+      if (app.shown!.data[i * 4] !== off.data[i * 4]) kept++;
+    }
+    expect(painted).toBeGreaterThan(0);
+    expect(kept).toBe(0);
   }, 30000);
 
   it('keeps the outline and the result of before with specks false (step 145)', () => {
