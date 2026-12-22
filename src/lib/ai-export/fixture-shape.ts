@@ -899,7 +899,7 @@ export function moveBoxes(fixtures: readonly FluxFixture[], dx: number, dy: numb
  * `shown`: the picture finished without the cut-outs of `metal`, the model's shift `dx`, `dy`; the
  * render's pixels of those ceramics go on at their place, lit by the model's light around them.
  * PASTE_E12 applies to the fixtures of `reshaped` only (C2's basins); `old`: not at all (before step 126).
- * `boxes` 'b1' (step 179, docs/basin-band-20261223.md, a trial): a fixture pixel no box holds takes its owner
+ * `boxes` 'b1' (docs/basin-band-20261223.md, the app since step 180): a fixture pixel no box holds takes its owner
  * from the boxes moved by the shift, as fixture-outline.ts `movedFixtures`. Without it the rows a moved basin
  * has below its unmoved box have no owner and keep the model's basin (a grey band along the bottom).
  */

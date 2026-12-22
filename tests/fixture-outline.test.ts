@@ -524,6 +524,45 @@ describe('the finishing steps of today\x27s method', () => {
         expect((ol[i] === 255 && ol[i + w] !== 255) || (ol[i] !== 255 && ol[i - w] === 255)).toBe(true);
   }, 30000);
 
+  it("pastes a basin the model's shift moved down to its last row by default ('b1', step 180); false as before", () => {
+    // The same picture and empty cut-out as above, the model's whole picture 8 px lower.
+    const DY = 8;
+    const { width: w, height: h } = raw;
+    const data = new Uint8ClampedArray(raw.data);
+    for (let y = DY; y < h; y++)
+      data.set(raw.data.subarray((y - DY) * w * 4, (y - DY + 1) * w * 4), y * w * 4);
+    const lower = { width: w, height: h, data };
+    const run = (tuning?: { pasteBoxes: false | 'b1' }) => {
+      const crop = outlineCrops([basin], lower)[0];
+      return refineCurrentResult({
+        ...base,
+        raw: lower,
+        behind: { image: behindImage, mask: behind },
+        cuts: [{ ...crop, alpha: new Uint8Array(crop.width * crop.height) }],
+        tuning: { shapeBelow: false, ...tuning },
+      });
+    };
+    const app = run(),
+      before = run({ pasteBoxes: false });
+    // The shift found on this small plain scene is 4 px off sideways (a step of the search).
+    expect(app.review.framing).toMatchObject({ aligned: true, dy: DY });
+    expect(Math.abs(app.review.framing.dx)).toBeLessThanOrEqual(4);
+    expect(app.metal).toEqual([0]);
+    expect(app.shown!.data).toEqual(run({ pasteBoxes: 'b1' }).shown!.data);
+    // What differs clearly lies at or past the unmoved box's edge (the light around may move the rest a little).
+    const [left, , right, bottom] = basin.box!.map((v, k) => v * (k % 2 ? h : w));
+    let below = 0;
+    for (let i = 0; i < w * h; i++)
+      if (Math.abs(app.shown!.data[i * 4] - before.shown!.data[i * 4]) > 6) {
+        const x = i % w,
+          y = Math.floor(i / w);
+        expect(x <= left + 1 || x >= right - 2 || y >= bottom - 2).toBe(true);
+        if (y >= bottom) below++;
+      }
+    expect(below).toBeGreaterThan(0);
+    // Without a shift the switch does nothing: tests/fixture-shape.test.ts.
+  }, 60000);
+
   it('keeps a dark piece beside a toilet as wall by default (ATTACHED, step 117); off as before', () => {
     // The same picture with a toilet, and a valve the model drew on the wall right of it (capture x
     // 130–136, y 70–80) that the toilet's cut-out took along.

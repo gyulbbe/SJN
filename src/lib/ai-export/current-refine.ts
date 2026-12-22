@@ -151,10 +151,13 @@ export const REFINE_LIGHT_KEEP = 0;
  */
 export type RefineTuning = {
   /**
-   * 'b1' (step 179, backlog 50, a trial): the ceramics put back as the render's also cover the pixels the
-   * model's shift moved out of every fixture's box (fixture-shape.ts pasteRenderFixtures `boxes`). Absent: not.
+   * Absent: 'b1', the app since step 180 (backlog 50, docs/basin-band-20261223.md): the ceramics put back as
+   * the render's also cover the pixels the model's shift moved out of every fixture's box (fixture-shape.ts
+   * pasteRenderFixtures `boxes`); before, a grey band of the model's basin stayed along the bottom. Pixels
+   * left out 64,681 → 0 in 199 pasted pictures, blind sheet 23 16/0/0; no pasted bath was seen.
+   * false: not (the app of 03923c3).
    */
-  pasteBoxes?: 'b1';
+  pasteBoxes?: false | 'b1';
   /** A restored face's share of the model's light shape (REFINE_LIGHT_KEEP). */
   lightKeep?: number;
   /** A restored face's share of the model's own fine detail (joints.ts restoreJoints, 0). */
@@ -483,7 +486,7 @@ function pasteBack(
 ): Pixels {
   const { dx, dy } = again.review.framing;
   const { tuning, ...paste } = input;
-  const boxes = tuning?.pasteBoxes;
+  const boxes = tuning?.pasteBoxes ?? 'b1';
   const base = { ...paste, shown: again.shown!, metal, dx, dy, reshaped, ...(boxes ? { boxes } : {}) };
   const shown = pasteRenderFixtures({ ...base, ...(tuning?.paste === false ? { old: true } : {}) });
   if (tuning?.paste === false || tuning?.pasteSpeck === false || !again.outline) return shown;
