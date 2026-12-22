@@ -349,7 +349,7 @@ describe('the finishing steps of today\x27s method', () => {
     20000,
   );
 
-  it("measures a shower's wall by default (paste5, step 178), and with hose 'off' is the app before step 151", () => {
+  it("measures a shower's wall by default (body4, step 182), and with hose 'off' is the app before step 151", () => {
     // A shower on the light wall (230) left of the basin.
     const shower = {
       ...basin,
@@ -361,7 +361,7 @@ describe('the finishing steps of today\x27s method', () => {
     const input = { ...base, fixtures: [basin, shower], behind: { image: behindImage, mask: behind } };
     const app = refineCurrentResult(input);
     const off = refineCurrentResult({ ...input, tuning: { hose: 'off' } });
-    // The default is 'paste5' (step 178), which with no other fixture in the shower's box is 'paste3' (d5b63f7,
+    // The default is 'body4' (step 182), which with no thick part of the shower lost is 'paste5' (a2e4f42, step 178), which with no other fixture in the shower's box is 'paste3' (d5b63f7,
     // step 172), on a standard shower 'paste2' (d51350d, step 169), which there is 'paste' (263a9dc, step 167), which there is
     // 'photo-tap' (2767865, step 163), which there is
     // 'photo-dark' (416f89f, step 161), which on a
@@ -403,7 +403,7 @@ describe('the finishing steps of today\x27s method', () => {
     }
   }, 30000);
 
-  // step 178 (docs/hose-3d-20261208.md 35절): the default 'paste5'.
+  // step 178 (docs/hose-3d-20261208.md 35절): 'paste5', which on a photo shower the default 'body4' is.
   it("leaves a basin in a photo shower's box as before the hose step by default; hose 'paste3' paints it", () => {
     // The photo shower's hose (x 86–87, y 20–64) comes down beside the basin; the model drew the basin darker,
     // which the ceramic step lifts and ① of 'paste3' brings back.
@@ -456,6 +456,55 @@ describe('the finishing steps of today\x27s method', () => {
     }
     expect(painted).toBeGreaterThan(0);
     expect(kept).toBe(0);
+  }, 30000);
+
+  // step 182 (docs/shower-body-20261223.md): the default 'body4'.
+  it("pastes a standard shower's lost head from the render by default; hose 'paste5' leaves it wall", () => {
+    const head = (x: number, y: number) => x >= 20 && x < 40 && y >= 20 && y < 40;
+    const box = (l: number, t: number, r: number, b: number): [number, number, number, number] => [
+      (l * layout.scale + layout.x) / layout.width,
+      (t * layout.scale + layout.y) / layout.height,
+      (r * layout.scale + layout.x) / layout.width,
+      (b * layout.scale + layout.y) / layout.height,
+    ];
+    const shower: FluxFixture = {
+      ...basin,
+      kind: 'shower',
+      forms: ['handheld-rail'],
+      finish: 'metal',
+      box: box(20, 20, 40, 40),
+    };
+    // The model drew no shower there (`raw` as it is).
+    const input = {
+      ...base,
+      capture: paint(CW, CH, (x, y) => (head(x, y) ? 110 : inBasin(x, y) ? 245 : y < 110 ? 230 : 190)),
+      mask: {
+        ...captureMask,
+        data: captureMask.data.map((v, i) => (head(i % CW, Math.floor(i / CW)) ? FIXTURE_REGION : v)),
+      },
+      fixtures: [basin, shower],
+      behind: { image: behindImage, mask: behind },
+    };
+    const mean = (hose?: 'paste5' | 'body4') => {
+      const { data, width, height } = refineCurrentResult({
+        ...input,
+        ...(hose ? { tuning: { hose } } : {}),
+      }).shown!;
+      let sum = 0,
+        n = 0;
+      for (let i = 0; i < width * height; i++) {
+        const x = (((i % width) + 0.5) / 2 - layout.x) / layout.scale,
+          y = ((Math.floor(i / width) + 0.5) / 2 - layout.y) / layout.scale;
+        if (x < 24 || x >= 36 || y < 24 || y >= 36) continue;
+        sum += data[i * 4];
+        n++;
+      }
+      return sum / n;
+    };
+    const app = mean();
+    expect(app).toBeLessThan(130);
+    expect(app).toBe(mean('body4'));
+    expect(mean('paste5')).toBeGreaterThan(210);
   }, 30000);
 
   it('keeps the outline and the result of before with specks false (step 145)', () => {

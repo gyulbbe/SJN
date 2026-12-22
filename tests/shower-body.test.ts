@@ -105,7 +105,7 @@ const mean = (picture: Pixels, l: number, t: number, r: number, b: number) => {
     }
   return sum / n;
 };
-const MODES = ['body1', 'body2', 'body3', 'body4'] as const;
+const MODES = ['body3', 'body4'] as const;
 
 describe('step 181: a standard shower’s lost thick parts', () => {
   it.each(MODES)(
@@ -125,22 +125,22 @@ describe('step 181: a standard shower’s lost thick parts', () => {
     60000,
   );
 
-  it('body1 pastes the lost piece only, body2 every thick piece, body3 also turns leftovers to wall', () => {
+  it('pastes the whole shower when one piece is lost and turns leftovers to wall', () => {
     // The mixer shows in another grey; a piece of the model's own head lies on the wall beside the hose.
     const parts = scene((x, y) => mixer(x, y) || hose(x, y) || aiHead(x, y));
     const tinted = {
       ...parts,
       shown: result((x, y) => (mixer(x, y) ? 90 : hose(x, y) || aiHead(x, y) ? METAL : WALL)),
     };
-    const [one, two, three, four] = MODES.map((mode) => finishHoses({ ...tinted, mode }));
+    const app = finishHoses({ ...tinted, mode: 'paste5' }).image;
+    const [three, four] = MODES.map((mode) => finishHoses({ ...tinted, mode }));
     const at = (p: Pixels) => mean(p, 96, 100, 120, 112);
-    expect(at(one.image)).toBeLessThan(95);
-    expect(at(two.image)).toBeGreaterThan(METAL - 5);
+    expect(at(app)).toBeLessThan(95);
     expect(at(three.image)).toBeGreaterThan(METAL - 5);
     // body4 is body3 with no design line around.
     expect(four.image.data).toEqual(three.image.data);
     const left = (p: Pixels) => mean(p, 110, 60, 113, 66);
-    expect(left(two.image)).toBeLessThan(METAL + 5);
+    expect(left(app)).toBeLessThan(METAL + 5);
     expect(left(three.image)).toBeGreaterThan(WALL - 5);
     expect(three.body!.erased).toBeGreaterThan(20);
   }, 60000);

@@ -524,11 +524,9 @@ export function finishHoses(input: {
   trace?: boolean;
 }): HoseFinish {
   const { raw, shown, fixtures, frame } = input;
-  // step 181 (docs/shower-body-20261223.md 2절): `bodyN` is `paste5`, then a standard shower's lost thick parts.
-  const bodyMode =
-    input.mode === 'body1' || input.mode === 'body2' || input.mode === 'body3' || input.mode === 'body4'
-      ? input.mode
-      : undefined;
+  // `body4` (the app since step 182, docs/shower-body-20261223.md) and `body3` are `paste5`, then a standard
+  // shower that lost a thick part pasted from the render (shower-body.ts).
+  const bodyMode = input.mode === 'body3' || input.mode === 'body4' ? input.mode : undefined;
   const mode = bodyMode ? 'paste5' : input.mode;
   const { width: w, height: h } = shown;
   const n = w * h;

@@ -3,7 +3,8 @@
  * re-run in node from the picture before it (refined-s181off) as the app ('paste5', checked against the saved app
  * picture) and as --modes; each picture is measured as lost-181.ts does (lost-<mode>-<part>.json, --sum there)
  * and saved (test-results/shower-body/<mode>/<tree>/<id>.png).
- *   npx tsx tests/shower-body/cand-181.ts [--modes body1,body2,body3] [--trees 155,…] [--part 1/8] [--app dir]
+ * (body1 and body2 are out of the code since step 182.)
+ *   npx tsx tests/shower-body/cand-181.ts [--modes body3,body4] [--trees 155,…] [--part 1/8] [--app dir]
  */
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -15,7 +16,7 @@ const arg = (name: string, fallback = '') => {
   const i = process.argv.indexOf(`--${name}`);
   return i > 0 ? process.argv[i + 1] : fallback;
 };
-const MODES = ['paste5', ...arg('modes', 'body1,body2,body3').split(',')] as Exclude<HoseMode, 'off'>[];
+const MODES = ['paste5', ...arg('modes', 'body3,body4').split(',')] as Exclude<HoseMode, 'off'>[];
 const [PART, PARTS] = arg('part', '1/1').split('/').map(Number);
 const OUT = 'test-results/shower-body';
 const rows: Record<string, unknown[]> = Object.fromEntries(MODES.map((m) => [m, []]));

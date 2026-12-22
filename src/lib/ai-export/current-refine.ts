@@ -239,7 +239,13 @@ export type RefineTuning = {
   pasteSpeck?: false;
   /**
    * Shower hoses after every other step (hose-finish.ts, docs/hose-3d-20261208.md 8–35절, steps 146–178).
-   * Absent: 'paste5', the app since step 178: 'paste3' below, plus the pixels of another fixture beside the shower
+   * Absent: 'body4', the app since step 182 (shower-body.ts, docs/shower-body-20261223.md): 'paste5' below, plus a
+   * standard shower that lost a thick part (head, handle, mixer) pasted whole from the render, and the model's
+   * leftovers within 24 px turned to wall, the design's grout kept. Pictures with under half of the thick parts
+   * shown 152 → 0 of 218; blind sheets 24 ('body3' against the app 16/0/0) and 24b ('body4' against 'body3'
+   * 4/1/3). Left (4.1절): a shower whose every part shows a little over half stays, the model's dark dots where
+   * the render's part is as the wall behind it, its faint shadows. Photo showers are byte for byte 'paste5'.
+   * 'paste5', the app of a2e4f42 (step 178): 'paste3' below, plus the pixels of another fixture beside the shower
    * (a basin in its box) put back to what they were before the hose step (34절: painted px on basins 1,329 → 5 in
    * 368 pictures; blind sheet 22 15/0/1). Left: where the hose runs right behind a basin's tap of a like colour, a
    * part of the hose is taken for the basin. Pictures whose shower's box meets no other fixture are byte for byte
@@ -385,7 +391,7 @@ export function refineCurrentResult(input: RefineInput): CurrentRefine {
 
 function refineWithHoses(input: RefineInput): CurrentRefine {
   const refined = refineResult(input);
-  const mode = input.tuning?.hose ?? 'paste5';
+  const mode = input.tuning?.hose ?? 'body4';
   if (mode === 'off' || !refined.shown || !input.behind || !refined.review.framing.aligned) return refined;
   const { dx, dy } = refined.review.framing;
   const hoses = finishHoses({

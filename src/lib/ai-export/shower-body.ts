@@ -1,18 +1,18 @@
 import { labToRgb, rgbToLab, type Pixels } from './color';
 
 /**
- * Step 181 (backlog 51, docs/shower-body-20261223.md 2절): a standard shower's thick parts (head, handle, mixer)
- * the model drew elsewhere or in another shape end as wall in the finished picture. Trial candidates, not the
- * app's (`tuning.hose` 'body1'–'body4': 'paste5' with this step before other fixtures are put back):
- *   body1  a thick piece (8-connected) that lost more than half of its core takes the render's pixels, whole
- *   body2  when one piece did, every thick piece of that shower does
- *   body3  when one piece did, the whole shower does (hose and rail too), and what the picture still shows on
- *          the wall within `reach` px around it goes to wall
- *   body4  body3, but the design's lines (grout, vein) stay: a leftover starts and runs on off them only, and a
- *          line's pixel goes to wall only within `lineReach` px of one (5.1; body3 painted sound grout)
- * A shower whose pieces all show stays as it is.
+ * Step 181 (backlog 51, docs/shower-body-20261223.md): a standard shower's thick parts (head, handle, mixer) the
+ * model drew elsewhere or in another shape end as wall in the finished picture. After the hose step ('paste5'),
+ * before other fixtures' pixels are put back: when a thick piece (8-connected) lost more than half of its core,
+ * the whole shower (hose and rail too) takes the render's pixels, and what the picture still shows on the wall
+ * within `reach` px around it goes to wall. A shower whose pieces all show stays as it is.
+ *   body4  the app since step 182: the design's lines (grout, vein) stay. A leftover starts and runs on off them
+ *          only, and a line's pixel goes to wall only within `lineReach` px of one
+ *   body3  without that rule: it painted sound grout in the design's tone (5.1). Kept to draw sheet 24b again.
+ * Dropped (4절): 'body1' (the lost pieces only) and 'body2' (every thick piece) mixed render parts with the
+ * model's fragments.
  */
-export type BodyMode = 'body1' | 'body2' | 'body3' | 'body4';
+export type BodyMode = 'body3' | 'body4';
 
 export const SHOWER_BODY = {
   /** A render pixel this far (Lab) off the wall behind it is judged; the picture shows it at `keep` of that. */
@@ -25,7 +25,7 @@ export const SHOWER_BODY = {
   near: 24,
   far: 48,
   samples: 8,
-  /** body3: around the render's shower; a leftover starts at `clear` off its wall and takes in `edge`. */
+  /** Around the render's shower; a leftover starts at `clear` off its wall and takes in `edge`. */
   reach: 24,
   edge: 6,
   /** Its wall's offset is read on wall pixels as light as its own design pixel (grout with grout): L* ±, at least. */
@@ -37,6 +37,9 @@ export const SHOWER_BODY = {
 } as const;
 
 type Lab = [number, number, number];
+
+/** The median (the upper of two); a typed array sorts numbers several times faster than a comparator. */
+const middle = (values: number[]) => Float64Array.from(values).sort()[values.length >> 1];
 
 export function pasteShowerBody(input: {
   mode: BodyMode;
@@ -50,7 +53,7 @@ export function pasteShowerBody(input: {
   /** The render's shower (no other fixture), and its thick part. */
   body: Uint8Array;
   thick: Uint8Array;
-  /** body3: all the 3D input draws of that shower, the hose's pixels the mask misses too. */
+  /** All the 3D input draws of that shower, the hose's pixels the mask misses too. */
   whole: Uint8Array;
   /** Every pixel the 3D input draws something on (fixtures and their edges). */
   drawn: Uint8Array;
@@ -121,7 +124,7 @@ export function pasteShowerBody(input: {
         });
         if (v[0].length >= S.samples) break;
       }
-      const m = v.map((a) => (a.length ? a.sort((p, q) => p - q)[a.length >> 1] : 0)) as Lab;
+      const m = v.map((a) => (a.length ? middle(a) : 0)) as Lab;
       cells.set(cell, m);
       return m;
     };
@@ -151,7 +154,7 @@ export function pasteShowerBody(input: {
       });
     pieces.push(piece);
   }
-  const gone = pieces.filter((piece) => {
+  const gone = pieces.some((piece) => {
     let judged = 0,
       lost = 0;
     for (const i of piece) {
@@ -166,10 +169,7 @@ export function pasteShowerBody(input: {
     }
     return judged >= S.min && lost > S.lost * judged;
   });
-  if (!gone.length) return none;
-  const paste = new Uint8Array(w * h);
-  if (mode === 'body3' || mode === 'body4') paste.set(whole);
-  else for (const piece of mode === 'body1' ? gone : pieces) for (const i of piece) paste[i] = 1;
+  if (!gone) return none;
   const write = (i: number, d: ArrayLike<number>, s: Lab) => {
     const p = lab(d, i);
     const [r, g, b] = labToRgb(Math.max(0, Math.min(100, p[0] + s[0])), p[1] + s[1], p[2] + s[2]);
@@ -179,13 +179,12 @@ export function pasteShowerBody(input: {
   };
   let pasted = 0,
     erased = 0;
-  for (let i = 0; i < paste.length; i++)
-    if (paste[i]) {
+  for (let i = 0; i < whole.length; i++)
+    if (whole[i]) {
       // The shower keeps its own colour, moved in lightness as the wall around it is.
       write(i, render.data, [shift(i)[0] - renderShift(i)[0], 0, 0]);
       pasted++;
     }
-  if (mode !== 'body3' && mode !== 'body4') return { pasted, erased };
   const R = S.reach;
   const zone = new Uint8Array(w * h);
   // The wall's offset for a pixel of the design: from the pixels around as light as it (the design's grout is
@@ -201,7 +200,7 @@ export function pasteShowerBody(input: {
       for (let c = 0; c < 3; c++) v[c].push(p[c] - d[c]);
     });
     if (v[0].length < S.alikeSamples) return undefined;
-    return v.map((a) => a.sort((p, q) => p - q)[a.length >> 1]) as Lab;
+    return v.map(middle) as Lab;
   };
   const offsets = new Map<number, Lab>();
   // body4: the design's lines, and the pixels beside them.
@@ -213,8 +212,7 @@ export function pasteShowerBody(input: {
         const far = Math.max(Math.abs((j % w) - (i % w)), Math.abs(((j / w) | 0) - ((i / w) | 0)));
         if (far >= 7) v.push(lab(design.data, j)[0]);
       });
-      const mid = v.sort((p, q) => p - q)[v.length >> 1];
-      lineAt[i] = Math.abs(lab(design.data, i)[0] - mid) > S.line ? 1 : -1;
+      lineAt[i] = Math.abs(lab(design.data, i)[0] - middle(v)) > S.line ? 1 : -1;
     }
     return lineAt[i] === 1;
   };
