@@ -123,7 +123,8 @@ export type HoseMode =
   | 'paste3'
   | 'paste3-o1'
   | 'paste3-o2'
-  | 'paste3-o3';
+  | 'paste3-o3'
+  | 'paste5';
 
 /** Written before the results (docs/hose-3d-20261208.md 8.1). */
 export const HOSE_FINISH = {
@@ -568,7 +569,9 @@ export function finishHoses(input: {
   // step 177 (34.1, backlog 47): `paste3-o1` is `paste3` with what the hose step wrote on another fixture (a
   // basin beside the shower, `otherFixtures`) put back; `-o2` also 1 px around it. `-o3` (34.2) is `-o1` where a step
   // across an edge of the 3D input counts as longer (a hose touching the basin stays the shower's).
-  const others = mode === 'paste3-o1' || mode === 'paste3-o3' ? 0 : mode === 'paste3-o2' ? 1 : undefined;
+  // `paste5` is `-o3`.
+  const byEdge = mode === 'paste3-o3' || mode === 'paste5';
+  const others = mode === 'paste3-o1' || byEdge ? 0 : mode === 'paste3-o2' ? 1 : undefined;
   const paste3 =
     mode === 'paste3' || others !== undefined
       ? 'w3'
@@ -2112,7 +2115,7 @@ export function finishHoses(input: {
       h,
       showers.map(rect),
       fixtures.filter((f) => f.kind !== 'shower').map(rect),
-      mode === 'paste3-o3'
+      byEdge
         ? (from, to) => {
             const a = under(from),
               b = under(to);

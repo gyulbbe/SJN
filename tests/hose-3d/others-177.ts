@@ -94,6 +94,9 @@ const DIFFER = 6;
 
 type Count = { px: number; paste: number; ai: number; join: number; rest: number; over: number };
 type Hose = { core: number; shown: number; dots: number; rim: number };
+/** Rim and dot px a mode has and the app has not: `same` with the pixel itself as in the app (only what is
+ * around it changed), `moved` with the pixel changed. */
+type Fresh = { rimSame: number; rimMoved: number; dotSame: number; dotMoved: number; at: string[] };
 const rows: {
   id: string;
   wall: string;
@@ -104,6 +107,7 @@ const rows: {
   overlap: number;
   count: Record<string, Count>;
   hose: Record<string, Hose>;
+  fresh: Record<string, Fresh>;
   /** Changed against the app: on / off the other fixtures (`shower`: of `off`, the shower in front; `edge`: of
    * the rest, within 1 px of another fixture), outside the boxes. */
   against: Record<string, { on: number; off: number; shower: number; edge: number; outside: number }>;
@@ -210,6 +214,7 @@ for (const [label, tree, off, appDir] of TREES) {
       overlap: 0,
       count: {},
       hose: {},
+      fresh: {},
       against: {},
     };
     for (let i = 0; i < n; i++) if (inBox[i] && other[i] === 1) row.overlap++;
@@ -223,8 +228,20 @@ for (const [label, tree, off, appDir] of TREES) {
         Ldes[i] = L(design, u);
       }
     }
+    const appRim = new Set<number>(),
+      appDot = new Set<number>();
     for (const [name, run] of runs) {
       const img = run.image.data;
+      const fresh: Fresh = { rimSame: 0, rimMoved: 0, dotSame: 0, dotMoved: 0, at: [] };
+      const note = (kind: 'rim' | 'dot', i: number) => {
+        const seen = kind === 'rim' ? appRim : appDot;
+        if (name === 'app') seen.add(i);
+        else if (!seen.has(i)) {
+          const moved = apart(img, i, app.image.data, i) > 0;
+          fresh[`${kind}${moved ? 'Moved' : 'Same'}`]++;
+          fresh.at.push(`${kind} ${i % w},${(i / w) | 0} ${moved ? 'moved' : 'same'}`);
+        }
+      };
       const pasted = new Set(run.pastedAt ?? []);
       const c: Count = { px: 0, paste: 0, ai: 0, join: 0, rest: 0, over: 0 };
       for (let i = 0; i < n; i++) {
@@ -338,16 +355,23 @@ for (const [label, tree, off, appDir] of TREES) {
               around(k, 3, (q) => local[q] === 1) &&
               Math.abs(Li[k] - ringI(k)) > HOSE_FINISH.drawn &&
               !around(k, 1, lineAt)
-            )
+            ) {
               m.rim++;
+              note('rim', at(k));
+            }
           }
           const rule = wallRule(bw, bh);
           const wall = rule
             .wallOf(P, strong, line)
             .map((v, k) => (v && inner[k] && !nearOther[at(k)] ? 1 : 0));
-          m.dots += rule.dotsOf(Li, wall).dot.reduce((a, v) => a + (v ? 1 : 0), 0);
+          rule.dotsOf(Li, wall).dot.forEach((v, k) => {
+            if (!v) return;
+            m.dots++;
+            note('dot', at(k));
+          });
         }
       row.hose[name] = m;
+      row.fresh[name] = fresh;
     }
     rows.push(row);
 

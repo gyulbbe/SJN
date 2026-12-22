@@ -1103,9 +1103,9 @@ describe('finishHoses', () => {
       }),
       fixtures: [photo, basin],
     };
-    const compare = (input: typeof beside) => {
+    const compare = (input: typeof beside, mode: 'paste3-o1' | 'paste5') => {
       const app = finishHoses({ ...input, mode: 'paste3' }).image.data;
-      const o1 = finishHoses({ ...input, mode: 'paste3-o1' }).image.data;
+      const o1 = finishHoses({ ...input, mode }).image.data;
       let onApp = 0,
         onO1 = 0,
         off = 0,
@@ -1123,15 +1123,19 @@ describe('finishHoses', () => {
       return { onApp, onO1, off, hose };
     };
 
-    it('leaves the basin as it was before the hose step and the hose as paste3 has it', () => {
-      const { onApp, onO1, off, hose } = compare(beside);
-      expect(onApp).toBeGreaterThan(0);
-      expect(onO1).toBe(0);
-      expect(off).toBe(0);
-      expect(hose).toBeGreaterThan(0);
-    }, 60000);
+    it.each(['paste3-o1', 'paste5'] as const)(
+      '%s leaves the basin as it was before the hose step and the hose as paste3 has it',
+      (mode) => {
+        const { onApp, onO1, off, hose } = compare(beside, mode);
+        expect(onApp).toBeGreaterThan(0);
+        expect(onO1).toBe(0);
+        expect(off).toBe(0);
+        expect(hose).toBeGreaterThan(0);
+      },
+      60000,
+    );
 
-    it.each(['paste3-o1', 'paste3-o2', 'paste3-o3'] as const)(
+    it.each(['paste3-o1', 'paste3-o2', 'paste5'] as const)(
       '%s is paste3 with no other fixture and with one apart from the shower',
       (mode) => {
         const far = { ...basin, box: [0.8, 0.8, 0.9, 0.9] as FluxFixture['box'] };

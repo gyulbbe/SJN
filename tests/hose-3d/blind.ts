@@ -33,6 +33,9 @@ const extra = arg('extra')
 // --side (step 147): the ×4 hose crop centred where the two differ, plus a ×4 crop (64 × 64) of the
 // render shower's thick part (mixer box, head: thinPart's complement) as the side-effect place.
 const SIDE = process.argv.includes('--side');
+// --over (step 177): the last ×4 crop is instead centred on the changed px in another fixture's box (named
+// "겹친 설비 ×4"), and the hose crop stays on the shower's box.
+const OVER = process.argv.includes('--over');
 const NOW = pair(arg('now')),
   CAND = pair(arg('cand'));
 const files = arg('files')
@@ -73,6 +76,11 @@ for (const r of rows) {
       scene: { fixtures: { kind: string; box: number[] }[] };
     }
   ).scene.fixtures.find((f) => f.kind === 'shower')!.box;
+  const besides = (
+    JSON.parse(readFileSync(join(dir, 'grounding.json'), 'utf8')) as {
+      scene: { fixtures: { kind: string; box: number[] }[] };
+    }
+  ).scene.fixtures.filter((f) => f.kind !== 'shower');
   const nowFile = join(r.now.tree, r.now.dir, r.file),
     candFile = join(r.cand.tree, r.cand.dir, r.file);
   const meta = await sharp(nowFile).metadata();
@@ -102,11 +110,23 @@ for (const r of rows) {
       [nowFile, candFile].map((f) => sharp(f).ensureAlpha().raw().toBuffer({ resolveWithObject: true })),
     );
     const rowsDiff: number[] = [];
+    const over: [number, number][] = [];
     for (let y = by0; y <= by1; y++)
       for (let x = bx0; x <= bx1; x++) {
         const i = (y * W + x) * 4;
-        if (a.data[i] !== b.data[i] || a.data[i + 1] !== b.data[i + 1] || a.data[i + 2] !== b.data[i + 2])
+        if (a.data[i] !== b.data[i] || a.data[i + 1] !== b.data[i + 1] || a.data[i + 2] !== b.data[i + 2]) {
           rowsDiff.push(y);
+          if (
+            besides.some(
+              (o) =>
+                x >= o.box[0] * W + frame.dx - 1 &&
+                x <= o.box[2] * W + frame.dx + 1 &&
+                y >= o.box[1] * H + frame.dy - 1 &&
+                y <= o.box[3] * H + frame.dy + 1,
+            )
+          )
+            over.push([x, y]);
+        }
       }
     if (rowsDiff.length) {
       rowsDiff.sort((p, q) => p - q);
@@ -145,6 +165,10 @@ for (const r of rows) {
         n++;
       }
     if (n) side = { x: bx0 + sx / n, y: by0 + sy / n };
+    if (OVER && over.length) {
+      const mid = (v: number[]) => v.sort((p, q) => p - q)[v.length >> 1];
+      side = { x: mid(over.map((o) => o[0])), y: mid(over.map((o) => o[1])) };
+    }
   }
   const SW = 64;
   const sideCrop = (f: string | Buffer) => {
@@ -205,8 +229,8 @@ for (const r of rows) {
       tile(right[1], zw * ZOOM, zh * ZOOM, '오른쪽 ×4'),
       ...(SIDE
         ? [
-            tile(left[2], SW * ZOOM, SW * ZOOM, '왼쪽 수전·헤드 ×4'),
-            tile(right[2], SW * ZOOM, SW * ZOOM, '오른쪽 수전·헤드 ×4'),
+            tile(left[2], SW * ZOOM, SW * ZOOM, `왼쪽 ${OVER ? '겹친 설비' : '수전·헤드'} ×4`),
+            tile(right[2], SW * ZOOM, SW * ZOOM, `오른쪽 ${OVER ? '겹친 설비' : '수전·헤드'} ×4`),
           ]
         : []),
     ],
