@@ -504,3 +504,32 @@ export const DRAFTS_177B: Draft[] = [
   { variant: 'handheld-wall', wall: 'stone', face: 'back', beside: 'basin', u: 0.67 },
   { variant: 'hand-spray', wall: 'grey', face: 'back', beside: 'basin', u: 0.58 },
 ];
+
+/** Step 181 (backlog 51, docs/shower-body-20261223.md): seed 181181, the four standard showers on the six walls,
+ * front 12, left 6, right 6. */
+export const DRAFTS_181: Draft[] = [
+  { variant: 'handheld-rail', wall: 'beige', face: 'back', beside: 'toilet' },
+  { variant: 'overhead-set', wall: 'beige', face: 'left', beside: 'toilet' },
+  { variant: 'hand-spray', wall: 'beige', face: 'back', beside: 'toilet' },
+  { variant: 'handheld-wall', wall: 'beige', face: 'right', beside: 'toilet' },
+  { variant: 'handheld-rail', wall: 'stone', face: 'left', beside: 'basin' },
+  { variant: 'overhead-set', wall: 'stone', face: 'back', beside: 'basin' },
+  { variant: 'hand-spray', wall: 'stone', face: 'right', beside: 'basin' },
+  { variant: 'handheld-wall', wall: 'stone', face: 'back', beside: 'basin' },
+  { variant: 'handheld-rail', wall: 'grey', face: 'back', beside: 'basin' },
+  { variant: 'overhead-set', wall: 'grey', face: 'right', beside: 'basin' },
+  { variant: 'hand-spray', wall: 'grey', face: 'back', beside: 'basin' },
+  { variant: 'handheld-wall', wall: 'grey', face: 'left', beside: 'basin' },
+  { variant: 'handheld-rail', wall: 'white', face: 'right', beside: 'toilet' },
+  { variant: 'overhead-set', wall: 'white', face: 'back', beside: 'toilet' },
+  { variant: 'hand-spray', wall: 'white', face: 'left', beside: 'toilet' },
+  { variant: 'handheld-wall', wall: 'white', face: 'back', beside: 'toilet' },
+  { variant: 'handheld-rail', wall: 'olive', face: 'back', beside: 'toilet' },
+  { variant: 'overhead-set', wall: 'olive', face: 'left', beside: 'toilet' },
+  { variant: 'hand-spray', wall: 'olive', face: 'back', beside: 'toilet' },
+  { variant: 'handheld-wall', wall: 'olive', face: 'right', beside: 'toilet' },
+  { variant: 'handheld-rail', wall: 'black', face: 'left', beside: 'basin' },
+  { variant: 'overhead-set', wall: 'black', face: 'back', beside: 'basin' },
+  { variant: 'hand-spray', wall: 'black', face: 'right', beside: 'basin' },
+  { variant: 'handheld-wall', wall: 'black', face: 'back', beside: 'basin' },
+];
