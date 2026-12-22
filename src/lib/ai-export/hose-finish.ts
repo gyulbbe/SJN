@@ -69,6 +69,7 @@ import {
 } from './color';
 import type { FluxInputLayout } from './contract';
 import type { FluxFixture } from './scene-contract';
+import { pasteShowerBody, type BodyMode } from './shower-body';
 
 export type HoseMode =
   | 'off'
@@ -124,7 +125,8 @@ export type HoseMode =
   | 'paste3-o1'
   | 'paste3-o2'
   | 'paste3-o3'
-  | 'paste5';
+  | 'paste5'
+  | BodyMode;
 
 /** Written before the results (docs/hose-3d-20261208.md 8.1). */
 export const HOSE_FINISH = {
@@ -422,6 +424,8 @@ export type HoseFinish = {
   revivedAt?: number[];
   /** step 166 (`paste-*` only): pixels the paste fix changed. */
   pasteFixed?: number;
+  /** step 181 (`body*` only): pixels of a standard shower pasted from the render, and turned to wall. */
+  body?: { pasted: number; erased: number };
 };
 
 /** Left, top, right, bottom (px, inclusive). */
@@ -482,6 +486,26 @@ export function otherFixtures(
   return kind.map((v) => (v === 2 ? 1 : 0));
 }
 
+/** `data` (a w × h picture) moved by the model's shift, alpha 0 where nothing lands. */
+function movedBy(
+  data: Uint8ClampedArray,
+  { dx, dy }: { dx: number; dy: number },
+  width: number,
+  height: number,
+): Pixels {
+  const to = new Uint8ClampedArray(width * height * 4);
+  for (let y = Math.max(0, dy); y < Math.min(height, height + dy); y++)
+    for (let x = Math.max(0, dx); x < Math.min(width, width + dx); x++) {
+      const u = ((y - dy) * width + x - dx) * 4,
+        i = (y * width + x) * 4;
+      to[i] = data[u];
+      to[i + 1] = data[u + 1];
+      to[i + 2] = data[u + 2];
+      to[i + 3] = 255;
+    }
+  return { width, height, data: to };
+}
+
 export function finishHoses(input: {
   /** The model's picture (backdrop restored). */
   raw: Pixels;
@@ -499,7 +523,11 @@ export function finishHoses(input: {
   /** step 166: also list the pasted pixels (`pastedAt`); the picture is the same. */
   trace?: boolean;
 }): HoseFinish {
-  const { raw, shown, fixtures, frame, mode } = input;
+  const { raw, shown, fixtures, frame } = input;
+  // step 181 (docs/shower-body-20261223.md 2절): `bodyN` is `paste5`, then a standard shower's lost thick parts.
+  const bodyMode =
+    input.mode === 'body1' || input.mode === 'body2' || input.mode === 'body3' ? input.mode : undefined;
+  const mode = bodyMode ? 'paste5' : input.mode;
   const { width: w, height: h } = shown;
   const n = w * h;
   const out = new Uint8ClampedArray(shown.data);
@@ -2128,6 +2156,37 @@ export function finishHoses(input: {
           }
         : undefined,
     );
+    if (bodyMode)
+      for (const shower of showers) {
+        if (isPhotoShower(shower)) continue;
+        const [x0, y0, x1, y1] = rect(shower);
+        const body = new Uint8Array(n),
+          whole = new Uint8Array(n);
+        for (let y = Math.max(0, y0 - 1); y <= Math.min(h - 1, y1 + 1); y++)
+          for (let x = Math.max(0, x0 - 1); x <= Math.min(w - 1, x1 + 1); x++) {
+            const i = y * w + x;
+            if (other[i] || !onPart(i)) continue;
+            whole[i] = 1;
+            if (isFixture(i)) body[i] = 1;
+          }
+        const done = pasteShowerBody({
+          mode: bodyMode,
+          out,
+          width: w,
+          height: h,
+          render: movedBy(render, frame, w, h),
+          design: movedBy(design, frame, w, h),
+          body,
+          thick: thickPart(body, w, h),
+          whole,
+          drawn,
+          isWall,
+        });
+        result.body = {
+          pasted: (result.body?.pasted ?? 0) + done.pasted,
+          erased: (result.body?.erased ?? 0) + done.erased,
+        };
+      }
     for (let i = 0; i < n; i++) {
       if (!other[i] && (!others || drawn[i] || !near(i % w, (i / w) | 0, others, (q) => other[q] === 1)))
         continue;
