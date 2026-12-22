@@ -5,7 +5,7 @@
 //     other fixture's box the same, and with no shower too; every picture 0 px changed outside the showers'
 //     boxes grown 8 px (on the answer's grid, moved by the frame);
 //   - --again: the pick twice more on 177177, the same each time; --old: `hose: 'paste3'` = the default on
-//     177177, and `carried: 'detached'` + 'paste5' = `carried: 'detached'` where nothing overlaps.
+//     177177.
 //   Same = the same file or the same decoded pixels.
 //   node tests/hose-3d/check-177.mjs [--run] [--again] [--old] [--mode paste5] [--trees 155,…]
 //   Several runs with other --trees may go at once (each tree has its own files).
