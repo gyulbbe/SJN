@@ -392,6 +392,53 @@ describe('P1: a ceramic the model drew as metal goes back as the render', () => 
     expect(px(e12, 246, 180)).toEqual([128, 132, 145]);
   }, 30_000);
 
+  it("pastes a basin the model's shift moved down to its last row with boxes 'b1' (step 179)", () => {
+    const DY = 8;
+    // The model's picture: its own basin (200, bluish) 8 px lower, on the wall 150.
+    const shown = image((x, y) => (inBasin(x, y - DY) ? 200 : 150));
+    const base = { capture, mask, layout, metal: new Set([0]), dx: 0, reshaped: new Set([0]) };
+    const at = (p: Pixels, x: number, y: number) => p.data[(y * W + x) * 4];
+    const moved = { ...base, shown, fixtures: [basin], dy: DY };
+    const app = pasteRenderFixtures(moved),
+      b1 = pasteRenderFixtures({ ...moved, boxes: 'b1' });
+    // Without it the rows below the unmoved box (y 260-267) keep the model's basin, but for the edge band.
+    expect(at(app, 220, 250)).toBe(240);
+    expect(at(app, 220, 266)).toBe(200);
+    for (let y = 100 + DY; y < 260 + DY; y++) expect(at(b1, 220, y)).toBe(240);
+    // The wall under the basin, and every pixel the unmoved box holds, as before.
+    expect(at(b1, 220, 260 + DY + 6)).toBe(150);
+    for (let y = 0; y < 256; y++) for (let x = 0; x < W; x += 3) expect(at(b1, x, y)).toBe(at(app, x, y));
+    // No shift: byte for byte the same.
+    const still = { ...base, shown: image((x, y) => (inBasin(x, y) ? 200 : 150)), fixtures: [basin], dy: 0 };
+    expect(pasteRenderFixtures({ ...still, boxes: 'b1' }).data).toEqual(pasteRenderFixtures(still).data);
+  }, 30_000);
+
+  it("leaves a pixel another fixture's box holds to that fixture with boxes 'b1'", () => {
+    const DY = 8;
+    // A toilet right under the basin (its box starts at the basin's last row): the basin's moved rows lie in
+    // the toilet's box, so they stay the toilet's.
+    const inToilet = (x: number, y: number) => x >= 190 && x < 250 && y >= 260 && y < 300;
+    const both = maskOf(W, H, (x, y) => (inBasin(x, y) || inToilet(x, y) ? FIXTURE_REGION : 1));
+    const toilet = fact('toilet', [190 / W, 260 / H, 250 / W, 300 / H]);
+    const shown = image((x, y) => (inBasin(x, y - DY) ? 200 : inToilet(x, y - DY) ? 90 : 150));
+    const input = {
+      shown,
+      capture,
+      mask: both,
+      layout,
+      fixtures: [basin, toilet],
+      metal: new Set([0]),
+      dx: 0,
+      dy: DY,
+    };
+    const b1 = pasteRenderFixtures({ ...input, boxes: 'b1' });
+    for (let y = 260; y < 300 + DY; y++)
+      for (let x = 190; x < 250; x++) {
+        const i = (y * W + x) * 4;
+        expect(b1.data[i]).toBe(shown.data[i]);
+      }
+  }, 30_000);
+
   it("fills the dark points along a pasted basin's underside only (PASTE_SPECK, 2-d, step 134)", () => {
     expect(PASTE_SPECK).toEqual({ drop: 6, grow: 2, row: 3, least: 300 });
     const outline = maskOf(W, H, (x, y) => (inBasin(x, y) ? 255 : 1));

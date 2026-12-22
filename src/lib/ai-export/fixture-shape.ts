@@ -888,10 +888,20 @@ const lightness = (r: number, g: number, b: number) => {
   return y > 216 / 24389 ? 116 * Math.cbrt(y) - 16 : (24389 / 27) * y;
 };
 
+/** The fixtures with their boxes moved by (dx, dy), in shares of the picture's width and height. */
+export function moveBoxes(fixtures: readonly FluxFixture[], dx: number, dy: number): FluxFixture[] {
+  return fixtures.map((f) =>
+    f.box ? { ...f, box: [f.box[0] + dx, f.box[1] + dy, f.box[2] + dx, f.box[3] + dy] } : f,
+  );
+}
+
 /**
  * `shown`: the picture finished without the cut-outs of `metal`, the model's shift `dx`, `dy`; the
  * render's pixels of those ceramics go on at their place, lit by the model's light around them.
  * PASTE_E12 applies to the fixtures of `reshaped` only (C2's basins); `old`: not at all (before step 126).
+ * `boxes` 'b1' (step 179, docs/basin-band-20261223.md, a trial): a fixture pixel no box holds takes its owner
+ * from the boxes moved by the shift, as fixture-outline.ts `movedFixtures`. Without it the rows a moved basin
+ * has below its unmoved box have no owner and keep the model's basin (a grey band along the bottom).
  */
 export function pasteRenderFixtures(input: {
   shown: Pixels;
@@ -904,6 +914,7 @@ export function pasteRenderFixtures(input: {
   dy: number;
   reshaped?: ReadonlySet<number>;
   old?: boolean;
+  boxes?: 'b1';
 }): Pixels {
   const { shown, fixtures, metal, dx, dy } = input;
   const { width, height } = shown;
@@ -911,6 +922,10 @@ export function pasteRenderFixtures(input: {
   const size = { width, height };
   const render = shiftMask(projectMask(input.mask, input.layout, size), dx, dy);
   const own = fixtureMask(render, fixtures).mask.data;
+  if (input.boxes === 'b1' && (dx || dy)) {
+    const moved = fixtureMask(render, moveBoxes(fixtures, dx / width, dy / height)).mask.data;
+    for (let i = 0; i < n; i++) if (!own[i]) own[i] = moved[i];
+  }
   const chosen = fixtures
     .map((f, index) => ({ f, index }))
     .filter(({ f }) => f.box && CERAMIC_KINDS.includes(f.kind));

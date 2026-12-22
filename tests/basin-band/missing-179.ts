@@ -9,7 +9,7 @@
  *   band     a place pixel, no other fixture in front of it, whose colour in the finished picture less the
  *            render's (moved) is more than 3 (L*, a* or b*) off that difference's median over the place
  *   why      metal (metal or recoloured), reshaped, empty (EMPTY_CUT_BASIN)
- * With --modes b1,b2 (tuning.pasteBoxes), per mode against the app: missing, band, the pixels changed: outside
+ * With --modes b1 (tuning.pasteBoxes; `why` is then not told apart), per mode against the app: missing, band, the pixels changed: outside
  * every pasted place grown 4 px (`far`; `farHose` of them in a shower's box grown 8 px), on another fixture in
  * front (`covered`), and off the render's fixtures nearer to / farther from the render (moved) than the app
  * (`nearer`, `farther`, mean channel difference by more than 1).
@@ -186,15 +186,21 @@ for (const [label, tree] of TREES) {
       rows.push(row);
       continue;
     }
+    const at = (mode: string) => join(root, `refined-s179${mode}`, file);
     // Saved summaries tell which pictures of the hose trees are pasted (no refine for the others).
-    const summary = join(root, '..', `refine-${tree.split('/')[1]}-s178default.json`);
-    if (existsSync(summary)) {
-      const s = json<Record<string, { metal?: number[] }>>(summary);
-      if (!Object.entries(s).find(([k]) => k.endsWith(`/${id}`))?.[1].metal?.length) {
-        rows.push(row);
-        continue;
-      }
+    const appName = label === '179179' ? 's179main' : 's178default';
+    const saved = join(root, `refined-${appName}`, file);
+    const summary = join(root, '..', `refine-${tree.split('/')[1]}-${appName}.json`);
+    const facts = existsSync(summary)
+      ? Object.entries(json<Record<string, { metal?: number[]; reshaped?: number[] }>>(summary)).find(([k]) =>
+          k.endsWith(`/${id}`),
+        )?.[1]
+      : undefined;
+    if (existsSync(summary) && !facts?.metal?.length) {
+      rows.push(row);
+      continue;
     }
+    if (existsSync(summary)) for (const mode of MODES) if (!existsSync(at(mode))) throw new Error(at(mode));
     const crops = outlineCrops(fixtures, raw);
     if (crops.some((c) => !existsSync(join(root, 'cuts', `${id}-${c.fixture}.png`)))) continue;
     const cuts: Cut[] = [];
@@ -228,7 +234,16 @@ for (const [label, tree] of TREES) {
       const r = refineCurrentResult({ ...input, ...(tuning ? { tuning } : {}) });
       return { ...r, ms: Math.round(performance.now() - t) };
     };
-    const app = run();
+    // The hose trees: the browser's saved pictures (check-179.mjs --run), which this refine matched byte for
+    // byte (129/129 pasted pictures, 1.2절); --again re-runs them here. The others: the refine here.
+    const read = async (f: string, ms = 0) => ({
+      shown: await rgba(f),
+      metal: facts?.metal,
+      reshaped: facts?.reshaped,
+      ms,
+    });
+    const useSaved = !!facts && !process.argv.includes('--again');
+    const app = useSaved ? await read(saved) : run();
     if (!app.metal?.length || !app.shown) {
       rows.push(row);
       continue;
@@ -239,10 +254,11 @@ for (const [label, tree] of TREES) {
       ? app.reshaped?.length
         ? 'metal+reshaped'
         : 'metal'
-      : run({ emptyCutPaste: false }).metal?.length
+      : MODES.length
         ? 'reshaped'
-        : 'empty';
-    const saved = join(root, 'refined-s178default', file);
+        : run({ emptyCutPaste: false }).metal?.length
+          ? 'reshaped'
+          : 'empty';
     if (existsSync(saved))
       row.same = Buffer.from((await rgba(saved)).data.buffer).equals(Buffer.from(app.shown.data.buffer));
     // The place of every pasted fixture, moved; the labels are those of fixtureMask (ceramics with a box).
@@ -285,7 +301,8 @@ for (const [label, tree] of TREES) {
       }
     const lab = (d: ArrayLike<number>, i: number) => rgbToLab(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]);
     for (const mode of ['app', ...MODES]) {
-      const result = mode === 'app' ? app : run({ pasteBoxes: mode } as RefineTuning);
+      const result =
+        mode === 'app' ? app : useSaved ? await read(at(mode)) : run({ pasteBoxes: mode } as RefineTuning);
       const img = result.shown!.data;
       const own = fixtureMask(moved, fixtures).mask.data;
       if (mode !== 'app') {
@@ -297,7 +314,7 @@ for (const [label, tree] of TREES) {
               }
             : f;
         const shifted = fixtureMask(moved, fixtures.map(box)).mask.data;
-        for (let i = 0; i < n; i++) if (mode === 'b2' || !own[i]) own[i] = shifted[i];
+        for (let i = 0; i < n; i++) if (!own[i]) own[i] = shifted[i];
       }
       const m: Measure = {
         missing: 0,

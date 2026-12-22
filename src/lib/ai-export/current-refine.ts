@@ -55,6 +55,7 @@ import {
   metalCeramics,
   metalScores,
   outlineScores,
+  moveBoxes,
   pasteRenderFixtures,
   recolouredCeramics,
   TAP_RISE,
@@ -149,6 +150,11 @@ export const REFINE_LIGHT_KEEP = 0;
  * every field absent keeps the app's own values.
  */
 export type RefineTuning = {
+  /**
+   * 'b1' (step 179, backlog 50, a trial): the ceramics put back as the render's also cover the pixels the
+   * model's shift moved out of every fixture's box (fixture-shape.ts pasteRenderFixtures `boxes`). Absent: not.
+   */
+  pasteBoxes?: 'b1';
   /** A restored face's share of the model's light shape (REFINE_LIGHT_KEEP). */
   lightKeep?: number;
   /** A restored face's share of the model's own fine detail (joints.ts restoreJoints, 0). */
@@ -477,7 +483,8 @@ function pasteBack(
 ): Pixels {
   const { dx, dy } = again.review.framing;
   const { tuning, ...paste } = input;
-  const base = { ...paste, shown: again.shown!, metal, dx, dy, reshaped };
+  const boxes = tuning?.pasteBoxes;
+  const base = { ...paste, shown: again.shown!, metal, dx, dy, reshaped, ...(boxes ? { boxes } : {}) };
   const shown = pasteRenderFixtures({ ...base, ...(tuning?.paste === false ? { old: true } : {}) });
   if (tuning?.paste === false || tuning?.pasteSpeck === false || !again.outline) return shown;
   return fillPasteSpecks({
@@ -502,19 +509,7 @@ function refineSteps(input: RefineInput): CurrentRefine {
   // every box flips the owner where two boxes overlap (a toilet before a bath).
   const moved =
     (tuning.moveBoxes ?? true) && frame?.aligned && (frame.dx || frame.dy)
-      ? fixtures.map((f) =>
-          f.box
-            ? {
-                ...f,
-                box: [
-                  f.box[0] + frame.dx / size.width,
-                  f.box[1] + frame.dy / size.height,
-                  f.box[2] + frame.dx / size.width,
-                  f.box[3] + frame.dy / size.height,
-                ] as typeof f.box,
-              }
-            : f,
-        )
+      ? moveBoxes(fixtures, frame.dx / size.width, frame.dy / size.height)
       : undefined;
   const tapLimits = tuning.taps ?? { rise: TAP_RISE, thin: TAP_THIN };
   const taps =
