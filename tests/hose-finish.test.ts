@@ -1131,7 +1131,7 @@ describe('finishHoses', () => {
       expect(hose).toBeGreaterThan(0);
     }, 60000);
 
-    it.each(['paste3-o1', 'paste3-o2'] as const)(
+    it.each(['paste3-o1', 'paste3-o2', 'paste3-o3'] as const)(
       '%s is paste3 with no other fixture and with one apart from the shower',
       (mode) => {
         const far = { ...basin, box: [0.8, 0.8, 0.9, 0.9] as FluxFixture['box'] };
@@ -1165,6 +1165,21 @@ describe('finishHoses', () => {
       expect(got[16 * W + 14]).toBe(1);
       expect(got[10 * W + 10]).toBe(0);
       expect(got[12 * W + 14]).toBe(0);
+    });
+
+    it('with a longer step across an edge keeps a hose lying along a basin (o3)', () => {
+      const W = 40,
+        H = 20;
+      // The hose x 0–25, y 8–9 along the top of a basin x 10–35, y 10–17: nearer the basin's sure pixels.
+      const hose = (x: number, y: number) => x <= 25 && y >= 8 && y <= 9;
+      const set = grid(W, H, (x, y) => hose(x, y) || (x >= 10 && x <= 35 && y >= 10 && y <= 17));
+      const boxes = [[[0, 0, 25, 9]], [[10, 8, 35, 17]]] as const;
+      const at = 9 * W + 22;
+      expect(otherFixtures(set, W, H, ...boxes)[at]).toBe(1);
+      const is = (i: number) => hose(i % W, (i / W) | 0);
+      const got = otherFixtures(set, W, H, ...boxes, (a, b) => (is(a) === is(b) ? 0 : 100));
+      expect(got[at]).toBe(0);
+      expect(got[12 * W + 22]).toBe(1);
     });
   });
 });

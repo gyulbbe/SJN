@@ -490,3 +490,17 @@ export const DRAFTS_177: Draft[] = [
   { variant: 'handheld-rail', wall: 'beige', face: 'back', beside: 'toilet' },
   { variant: 'photo', wall: 'olive', face: 'right', beside: 'basin' },
 ];
+
+/** Step 177 (34.2): seed 177178, other places of the shower over the basin, unseen when `paste3-o3` was written. */
+export const DRAFTS_177B: Draft[] = [
+  { variant: 'photo', wall: 'grey', face: 'back', beside: 'basin', u: 0.58 },
+  { variant: 'photo', wall: 'beige', face: 'back', beside: 'basin', u: 0.63 },
+  { variant: 'photo', wall: 'beige', face: 'back', beside: 'basin', u: 0.67 },
+  { variant: 'photo', wall: 'grey', face: 'back', beside: 'basin', u: 0.72 },
+  { variant: 'photo', wall: 'olive', face: 'back', beside: 'basin', u: 0.67 },
+  { variant: 'photo', wall: 'stone', face: 'back', beside: 'basin', u: 0.63 },
+  { variant: 'handheld-rail', wall: 'grey', face: 'back', beside: 'basin', u: 0.63 },
+  { variant: 'overhead-set', wall: 'beige', face: 'back', beside: 'basin', u: 0.63 },
+  { variant: 'handheld-wall', wall: 'stone', face: 'back', beside: 'basin', u: 0.67 },
+  { variant: 'hand-spray', wall: 'grey', face: 'back', beside: 'basin', u: 0.58 },
+];

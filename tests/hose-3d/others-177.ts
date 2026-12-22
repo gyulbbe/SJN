@@ -13,7 +13,7 @@
  * With --modes a,b: the same for those modes, and per shower against 'paste3' (off the other fixtures grown
  * 1 px): the shown share of the thin part's core (20.1), wall dots (30.0), two-rim px (15.0), and the pixels
  * changed against 'paste3' on / off the other fixtures.
- *   npx tsx tests/hose-3d/others-177.ts [--trees 155,…] [--modes paste3-o1] [--pictures id,…] [--outdir <dir>]
+ *   npx tsx tests/hose-3d/others-177.ts [--trees 155,…] [--modes paste3-o1] [--pictures id,…] [--ids id,…] [--outdir <dir>]
  *     [--tag app]
  * Output: test-results/hose-3d-20261208/others-177-<tag>.json; pictures 3D input | hose off | app (| modes),
  *   1:1 and ×4
@@ -49,7 +49,8 @@ const list = (name: string) => arg(name, '').split(',').filter(Boolean);
 const TAG = arg('tag', 'app');
 const ONLY = list('trees'),
   MODES = list('modes') as Exclude<HoseMode, 'off'>[],
-  PICTURES = list('pictures');
+  PICTURES = list('pictures'),
+  IDS = list('ids');
 const OUTDIR = arg('outdir', 'docs/plans/pictures/hose-3d/22/causes');
 const TREES: [string, string, string, string][] = (
   [
@@ -73,6 +74,7 @@ const TREES: [string, string, string, string][] = (
 ).map(([label, tree]) => [label, `hose-3d-${tree}`, 'refined-s175off', 'refined-s174default']);
 TREES.push(['176176', 'hose-3d-20261224/app', 'refined-s176off', 'refined-s176app']);
 TREES.push(['177177', 'hose-3d-20261225/app', 'refined-s177off', 'refined-s177app']);
+TREES.push(['177178', 'hose-3d-20261226/app', 'refined-s177off', 'refined-s177app']);
 
 const rgba = async (f: string): Promise<Pixels> => {
   const { data, info } = await sharp(f).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
@@ -102,7 +104,9 @@ const rows: {
   overlap: number;
   count: Record<string, Count>;
   hose: Record<string, Hose>;
-  against: Record<string, { on: number; off: number; outside: number }>;
+  /** Changed against the app: on / off the other fixtures (`shower`: of `off`, the shower in front; `edge`: of
+   * the rest, within 1 px of another fixture), outside the boxes. */
+  against: Record<string, { on: number; off: number; shower: number; edge: number; outside: number }>;
 }[] = [];
 let same = 0,
   all = 0;
@@ -111,6 +115,7 @@ for (const [label, tree, off, appDir] of TREES) {
   if ((ONLY.length && !ONLY.includes(label)) || !existsSync(join(root, off))) continue;
   for (const file of readdirSync(join(root, off)).filter((f) => f.endsWith('.png'))) {
     const id = file.slice(0, -4);
+    if (IDS.length && !IDS.includes(id)) continue;
     const dir = join(root, 'scenes', id.replace(/-\d+$/, ''));
     const faces = join(root, `${appDir}-faces`, `${id}.json`);
     if (!existsSync(faces) || !existsSync(join(dir, 'capture-bare.png'))) continue;
@@ -236,12 +241,17 @@ for (const [label, tree, off, appDir] of TREES) {
       }
       row.count[name] = c;
       if (name !== 'app') {
-        const a = { on: 0, off: 0, outside: 0 };
+        const a = { on: 0, off: 0, shower: 0, edge: 0, outside: 0 };
         for (let i = 0; i < n; i++)
           if (apart(img, i, app.image.data, i)) {
             if (!inBox[i]) a.outside++;
             if (other[i] === 1) a.on++;
-            else a.off++;
+            else {
+              a.off++;
+              const u = under(i);
+              if (u >= 0 && apart(render, u, bare, u) > DIFFER) a.shower++;
+              else if (nearOther[i]) a.edge++;
+            }
           }
         row.against[name] = a;
       }
@@ -417,6 +427,8 @@ for (const name of ['app', ...MODES]) {
         : {
             on: sum((r) => r.against[name].on),
             off: sum((r) => r.against[name].off),
+            shower: sum((r) => r.against[name].shower),
+            edge: sum((r) => r.against[name].edge),
             outside: sum((r) => r.against[name].outside),
           }),
     }),

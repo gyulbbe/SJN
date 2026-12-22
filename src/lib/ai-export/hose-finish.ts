@@ -122,7 +122,8 @@ export type HoseMode =
   | 'paste3-w4'
   | 'paste3'
   | 'paste3-o1'
-  | 'paste3-o2';
+  | 'paste3-o2'
+  | 'paste3-o3';
 
 /** Written before the results (docs/hose-3d-20261208.md 8.1). */
 export const HOSE_FINISH = {
@@ -429,7 +430,8 @@ export type Rect = readonly [number, number, number, number];
  * step 177 (34.1): the pixels of `drawn` (where the 3D input shows a fixture) that are another fixture than a
  * shower. A pixel in another fixture's box and off every shower's box (each grown 1 px) is surely another
  * fixture, the reverse surely a shower; the pixels in both boxes go with the nearest sure one along their
- * 8-connected piece (a shower's at the same distance, and in a piece without a sure one).
+ * 8-connected piece (a shower's at the same distance, and in a piece without a sure one). A step counts 1, or
+ * 1 + `step(from, to)` (a whole number).
  */
 export function otherFixtures(
   drawn: Uint8Array,
@@ -437,6 +439,7 @@ export function otherFixtures(
   height: number,
   showers: readonly Rect[],
   others: readonly Rect[],
+  step?: (from: number, to: number) => number,
 ): Uint8Array {
   const kind = new Uint8Array(width * height); // 1 a shower, 2 another fixture
   const inside = (rects: readonly Rect[]) => {
@@ -455,19 +458,26 @@ export function otherFixtures(
     kind[i] = inShower[i] ? 1 : 2;
     (inShower[i] ? first : second).push(i);
   }
-  const queue = [...first, ...second];
-  for (let q = 0; q < queue.length; q++) {
-    const i = queue[q];
-    const x = i % width,
-      y = (i / width) | 0;
-    for (let ty = Math.max(0, y - 1); ty <= Math.min(height - 1, y + 1); ty++)
-      for (let tx = Math.max(0, x - 1); tx <= Math.min(width - 1, x + 1); tx++) {
-        const k = ty * width + tx;
-        if (kind[k] || !drawn[k] || !inShower[k] || !inOther[k]) continue;
-        kind[k] = kind[i];
-        queue.push(k);
-      }
-  }
+  // Dijkstra by whole-number cost: at[c] the pixels reached at cost c.
+  const cost = new Float64Array(width * height).fill(Infinity);
+  const at: number[][] = [[...first, ...second]];
+  for (const i of at[0]) cost[i] = 0;
+  for (let c = 0; c < at.length; c++)
+    for (const i of at[c] ?? []) {
+      if (cost[i] !== c) continue;
+      const x = i % width,
+        y = (i / width) | 0;
+      for (let ty = Math.max(0, y - 1); ty <= Math.min(height - 1, y + 1); ty++)
+        for (let tx = Math.max(0, x - 1); tx <= Math.min(width - 1, x + 1); tx++) {
+          const k = ty * width + tx;
+          if (!drawn[k] || !inShower[k] || !inOther[k]) continue;
+          const reach = c + 1 + (step ? step(i, k) : 0);
+          if (reach >= cost[k]) continue;
+          cost[k] = reach;
+          kind[k] = kind[i];
+          (at[reach] ??= []).push(k);
+        }
+    }
   return kind.map((v) => (v === 2 ? 1 : 0));
 }
 
@@ -556,8 +566,9 @@ export function finishHoses(input: {
   // 326 → 15, blotches 0; blind sheet 19 9/0/1). w1, w2, w4 and t1, t2, r1 failed the number criteria (30.2, 29.2)
   // and stay for tests; `paste3-w3` is `paste3`.
   // step 177 (34.1, backlog 47): `paste3-o1` is `paste3` with what the hose step wrote on another fixture (a
-  // basin beside the shower, `otherFixtures`) put back; `-o2` also 1 px around it.
-  const others = mode === 'paste3-o1' ? 0 : mode === 'paste3-o2' ? 1 : undefined;
+  // basin beside the shower, `otherFixtures`) put back; `-o2` also 1 px around it. `-o3` (34.2) is `-o1` where a step
+  // across an edge of the 3D input counts as longer (a hose touching the basin stays the shower's).
+  const others = mode === 'paste3-o1' || mode === 'paste3-o3' ? 0 : mode === 'paste3-o2' ? 1 : undefined;
   const paste3 =
     mode === 'paste3' || others !== undefined
       ? 'w3'
@@ -2101,6 +2112,17 @@ export function finishHoses(input: {
       h,
       showers.map(rect),
       fixtures.filter((f) => f.kind !== 'shower').map(rect),
+      mode === 'paste3-o3'
+        ? (from, to) => {
+            const a = under(from),
+              b = under(to);
+            let far = 0;
+            if (a >= 0 && b >= 0)
+              for (let c = 0; c < 3; c++)
+                far = Math.max(far, Math.abs(render[a * 4 + c] - render[b * 4 + c]));
+            return far;
+          }
+        : undefined,
     );
     for (let i = 0; i < n; i++) {
       if (!other[i] && (!others || drawn[i] || !near(i % w, (i / w) | 0, others, (q) => other[q] === 1)))

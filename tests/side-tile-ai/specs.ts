@@ -22,6 +22,7 @@ import {
   DRAFTS_173,
   DRAFTS_176,
   DRAFTS_177,
+  DRAFTS_177B,
   hoseSpecs,
 } from '../hose-3d/specs';
 
@@ -249,7 +250,7 @@ export function charcoalSpecs(materialIds: readonly string[]): SceneSpec[] {
     },
   ];
 }
-/** The scene set the trial tools draw: SIDE_TILE_SPECS=hose (step 146, tests/hose-3d/specs.ts), hose2 (step 150), hose3 (step 152), hose4 (step 155), hose5 (step 156), hose6 (step 158), hose7 (step 159), hose8 (step 160), hose9 (step 162), hose11 (step 166), hose12 (step 168), hose13 (step 170), hose14 (step 171), hose15 (step 173), hose16 (step 176), hose17 (step 177), big (item 6), photo (item 9), held (item 10), basin (item 7, tests/basin-photo/specs.ts), else the side-tile scenes. */
+/** The scene set the trial tools draw: SIDE_TILE_SPECS=hose (step 146, tests/hose-3d/specs.ts), hose2 (step 150), hose3 (step 152), hose4 (step 155), hose5 (step 156), hose6 (step 158), hose7 (step 159), hose8 (step 160), hose9 (step 162), hose11 (step 166), hose12 (step 168), hose13 (step 170), hose14 (step 171), hose15 (step 173), hose16 (step 176), hose17, hose18 (step 177), big (item 6), photo (item 9), held (item 10), basin (item 7, tests/basin-photo/specs.ts), else the side-tile scenes. */
 export const sceneSpecs = (materialIds: readonly string[]) =>
   process.env.SIDE_TILE_SPECS === 'hose'
     ? hoseSpecs(materialIds)
@@ -283,14 +284,16 @@ export const sceneSpecs = (materialIds: readonly string[]) =>
                                 ? hoseSpecs(materialIds, DRAFTS_176)
                                 : process.env.SIDE_TILE_SPECS === 'hose17'
                                   ? hoseSpecs(materialIds, DRAFTS_177)
-                                  : process.env.SIDE_TILE_SPECS === 'charcoal'
-                                    ? charcoalSpecs(materialIds)
-                                    : process.env.SIDE_TILE_SPECS === 'big'
-                                      ? bigFixtureSpecs(materialIds)
-                                      : process.env.SIDE_TILE_SPECS === 'photo'
-                                        ? photoColourSpecs(materialIds)
-                                        : process.env.SIDE_TILE_SPECS === 'held'
-                                          ? heldOutSpecs(materialIds)
-                                          : process.env.SIDE_TILE_SPECS === 'basin'
-                                            ? basinPhotoSpecs(materialIds)
-                                            : trialSpecs(materialIds);
+                                  : process.env.SIDE_TILE_SPECS === 'hose18'
+                                    ? hoseSpecs(materialIds, DRAFTS_177B)
+                                    : process.env.SIDE_TILE_SPECS === 'charcoal'
+                                      ? charcoalSpecs(materialIds)
+                                      : process.env.SIDE_TILE_SPECS === 'big'
+                                        ? bigFixtureSpecs(materialIds)
+                                        : process.env.SIDE_TILE_SPECS === 'photo'
+                                          ? photoColourSpecs(materialIds)
+                                          : process.env.SIDE_TILE_SPECS === 'held'
+                                            ? heldOutSpecs(materialIds)
+                                            : process.env.SIDE_TILE_SPECS === 'basin'
+                                              ? basinPhotoSpecs(materialIds)
+                                              : trialSpecs(materialIds);
