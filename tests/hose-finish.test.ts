@@ -12,6 +12,7 @@ import {
   HOSE_FINISH,
   isPhotoShower,
   longGaps,
+  otherFixtures,
   thickPart,
   thinPart,
 } from '../src/lib/ai-export/hose-finish';
@@ -1063,5 +1064,107 @@ describe('finishHoses', () => {
       },
       60000,
     );
+  });
+
+  // step 177 (34.1): paste3-o1 puts back what the hose step wrote on another fixture beside the shower.
+  describe('step 177 (34.1): another fixture in the shower box', () => {
+    const photo = { ...shower, facing: 'front' as const };
+    const inBasin = (x: number, y: number) => x >= 121 && x < 160 && y >= 100 && y < 120;
+    const basin: FluxFixture = {
+      ...shower,
+      kind: 'basin',
+      forms: ['wall-hung'],
+      finish: 'glossy',
+      color: '#f2f1ec',
+      box: [
+        (121 * layout.scale + layout.x) / layout.width,
+        (100 * layout.scale + layout.y) / layout.height,
+        (160 * layout.scale + layout.x) / layout.width,
+        (120 * layout.scale + layout.y) / layout.height,
+      ],
+    };
+    const scene = (x: number, y: number) => (inHose(x, y) ? 120 : inBasin(x, y) ? 250 : 230);
+    // The model drew a grey patch on the basin's rim, which the refine took away.
+    const patch = (x: number, y: number) => x >= 123 && x < 125 && y >= 104 && y < 108;
+    const beside = {
+      ...base,
+      capture: paint(CW, CH, scene),
+      mask: {
+        ...mask,
+        data: grid(CW, CH, (x, y) => inHose(x, y) || inBasin(x, y)).map((v) => (v ? FIXTURE_REGION : 1)),
+      },
+      shown: paint(RW, RH, (u, v) => {
+        const { x, y } = toCapture(u, v);
+        return inBasin(x, y) ? 250 : 228;
+      }),
+      raw: paint(RW, RH, (u, v) => {
+        const { x, y } = toCapture(u, v);
+        return inHose(x, y) ? 110 : patch(x, y) ? 180 : inBasin(x, y) ? 250 : 228;
+      }),
+      fixtures: [photo, basin],
+    };
+    const compare = (input: typeof beside) => {
+      const app = finishHoses({ ...input, mode: 'paste3' }).image.data;
+      const o1 = finishHoses({ ...input, mode: 'paste3-o1' }).image.data;
+      let onApp = 0,
+        onO1 = 0,
+        off = 0,
+        hose = 0;
+      for (let v = 0; v < RH; v++)
+        for (let u = 0; u < RW; u++) {
+          const { x, y } = toCapture(u, v);
+          const i = (v * RW + u) * 4;
+          if (x >= 122 && x < 159 && y >= 101 && y < 119) {
+            if (app[i] !== input.shown.data[i]) onApp++;
+            if (o1[i] !== input.shown.data[i]) onO1++;
+          } else if (!(x >= 120 && x < 161 && y >= 99 && y < 121) && app[i] !== o1[i]) off++;
+          if (inHose(x, y) && o1[i] !== input.shown.data[i]) hose++;
+        }
+      return { onApp, onO1, off, hose };
+    };
+
+    it('leaves the basin as it was before the hose step and the hose as paste3 has it', () => {
+      const { onApp, onO1, off, hose } = compare(beside);
+      expect(onApp).toBeGreaterThan(0);
+      expect(onO1).toBe(0);
+      expect(off).toBe(0);
+      expect(hose).toBeGreaterThan(0);
+    }, 60000);
+
+    it.each(['paste3-o1', 'paste3-o2'] as const)(
+      '%s is paste3 with no other fixture and with one apart from the shower',
+      (mode) => {
+        const far = { ...basin, box: [0.8, 0.8, 0.9, 0.9] as FluxFixture['box'] };
+        for (const input of [
+          { ...base, raw: drawn, fixtures: [photo] },
+          { ...base, raw: drawn, fixtures: [shower] },
+          { ...base, raw: drawn, fixtures: [photo, far] },
+        ])
+          expect(finishHoses({ ...input, mode }).image.data).toEqual(
+            finishHoses({ ...input, mode: 'paste3' }).image.data,
+          );
+      },
+      60000,
+    );
+
+    it('splits a hose running down onto a basin by the nearest sure pixel; a piece in both boxes stays', () => {
+      const W = 30,
+        H = 30;
+      // The hose x 10–11, y 0–14; the basin x 8–27, y 15–24; a dot in both boxes, touching neither.
+      const set = grid(
+        W,
+        H,
+        (x, y) =>
+          (x >= 10 && x <= 11 && y <= 14) ||
+          (x >= 8 && x <= 27 && y >= 15 && y <= 24) ||
+          (x === 14 && y === 12),
+      );
+      const got = otherFixtures(set, W, H, [[8, 0, 14, 17]], [[8, 10, 27, 24]]);
+      expect(got[2 * W + 10]).toBe(0);
+      expect(got[20 * W + 20]).toBe(1);
+      expect(got[16 * W + 14]).toBe(1);
+      expect(got[10 * W + 10]).toBe(0);
+      expect(got[12 * W + 14]).toBe(0);
+    });
   });
 });

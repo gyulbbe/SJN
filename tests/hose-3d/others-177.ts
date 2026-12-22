@@ -5,6 +5,7 @@
  *   other    a pixel whose render pixel is a fixture (mask) and, with the shower taken out of the scene
  *            (capture-bare.png), still differs from the room behind by more than 6 in a channel, and where the
  *            capture itself is as without the shower (6 or less): another fixture is in front
+ *            (and in another fixture's box grown 8 px)
  *   over     the same but the capture differs from capture-bare: the shower is drawn over another fixture
  *   changed  the hose step's picture differs from the picture before it by more than 6 in a channel
  *   rule     of a changed `other` pixel, the first that holds: paste (in `pastedAt`), ai (the model's own value:
@@ -157,8 +158,21 @@ for (const [label, tree, off, appDir] of TREES) {
     };
     // 1 other, 2 the shower over another fixture
     const other = new Uint8Array(n);
+    // 34.0, corrected after the first count: only in another fixture's box grown 8 px (a shower's own hose
+    // whose pixels are as without it had counted: standard showers, 33 px).
+    const besides = scene.fixtures
+      .filter((f) => f.kind !== 'shower')
+      .map((f) => [
+        f.box[0] * w + frame.dx - 8,
+        f.box[1] * h + frame.dy - 8,
+        f.box[2] * w + frame.dx + 8,
+        f.box[3] * h + frame.dy + 8,
+      ]);
     for (let i = 0; i < n; i++) {
       const u = under(i);
+      const px = i % w,
+        py = (i / w) | 0;
+      if (!besides.some(([l, t, r, b]) => px >= l && py >= t && px <= r && py <= b)) continue;
       if (u < 0 || fixtureMask[i] !== FIXTURE_REGION || apart(bare, u, design, u) <= DIFFER) continue;
       other[i] = apart(render, u, bare, u) <= DIFFER ? 1 : 2;
     }

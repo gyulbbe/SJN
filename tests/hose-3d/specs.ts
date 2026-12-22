@@ -469,3 +469,24 @@ export const DRAFTS_176: Draft[] = [
   { variant: 'handheld-wall', wall: 'white', face: 'right', beside: 'toilet' },
   { variant: 'photo', wall: 'olive', face: 'back', beside: 'toilet' },
 ];
+
+/** Step 177 (backlog 47, docs/hose-3d-20261208.md 34절): seed 177177, front-wall showers whose box lies on the
+ * basin's or toilet's (photo 7, standard 5, u 0.55–0.7) and 4 apart from the other fixture (bytes). */
+export const DRAFTS_177: Draft[] = [
+  { variant: 'photo', wall: 'grey', face: 'back', beside: 'basin', u: 0.55 },
+  { variant: 'photo', wall: 'white', face: 'back', beside: 'basin', u: 0.55 },
+  { variant: 'photo', wall: 'beige', face: 'back', beside: 'basin', u: 0.6 },
+  { variant: 'photo', wall: 'olive', face: 'back', beside: 'basin', u: 0.6 },
+  { variant: 'photo', wall: 'white', face: 'back', beside: 'basin', u: 0.65 },
+  { variant: 'photo', wall: 'grey', face: 'back', beside: 'basin', u: 0.65 },
+  { variant: 'photo', wall: 'beige', face: 'back', beside: 'basin', u: 0.7 },
+  { variant: 'handheld-rail', wall: 'white', face: 'back', beside: 'basin', u: 0.6 },
+  { variant: 'handheld-wall', wall: 'beige', face: 'back', beside: 'basin', u: 0.6 },
+  { variant: 'overhead-set', wall: 'grey', face: 'back', beside: 'basin', u: 0.6 },
+  { variant: 'hand-spray', wall: 'olive', face: 'back', beside: 'basin', u: 0.65 },
+  { variant: 'handheld-rail', wall: 'grey', face: 'back', beside: 'toilet', u: 0.65 },
+  { variant: 'photo', wall: 'white', face: 'back', beside: 'basin' },
+  { variant: 'photo', wall: 'grey', face: 'left', beside: 'toilet' },
+  { variant: 'handheld-rail', wall: 'beige', face: 'back', beside: 'toilet' },
+  { variant: 'photo', wall: 'olive', face: 'right', beside: 'basin' },
+];

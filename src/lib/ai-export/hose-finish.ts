@@ -120,7 +120,9 @@ export type HoseMode =
   | 'paste3-w2'
   | 'paste3-w3'
   | 'paste3-w4'
-  | 'paste3';
+  | 'paste3'
+  | 'paste3-o1'
+  | 'paste3-o2';
 
 /** Written before the results (docs/hose-3d-20261208.md 8.1). */
 export const HOSE_FINISH = {
@@ -420,6 +422,55 @@ export type HoseFinish = {
   pasteFixed?: number;
 };
 
+/** Left, top, right, bottom (px, inclusive). */
+export type Rect = readonly [number, number, number, number];
+
+/**
+ * step 177 (34.1): the pixels of `drawn` (where the 3D input shows a fixture) that are another fixture than a
+ * shower. A pixel in another fixture's box and off every shower's box (each grown 1 px) is surely another
+ * fixture, the reverse surely a shower; the pixels in both boxes go with the nearest sure one along their
+ * 8-connected piece (a shower's at the same distance, and in a piece without a sure one).
+ */
+export function otherFixtures(
+  drawn: Uint8Array,
+  width: number,
+  height: number,
+  showers: readonly Rect[],
+  others: readonly Rect[],
+): Uint8Array {
+  const kind = new Uint8Array(width * height); // 1 a shower, 2 another fixture
+  const inside = (rects: readonly Rect[]) => {
+    const set = new Uint8Array(width * height);
+    for (const [l, t, r, b] of rects)
+      for (let y = Math.max(0, t - 1); y <= Math.min(height - 1, b + 1); y++)
+        for (let x = Math.max(0, l - 1); x <= Math.min(width - 1, r + 1); x++) set[y * width + x] = 1;
+    return set;
+  };
+  const inShower = inside(showers),
+    inOther = inside(others);
+  const first: number[] = [],
+    second: number[] = [];
+  for (let i = 0; i < kind.length; i++) {
+    if (!drawn[i] || inShower[i] === inOther[i]) continue;
+    kind[i] = inShower[i] ? 1 : 2;
+    (inShower[i] ? first : second).push(i);
+  }
+  const queue = [...first, ...second];
+  for (let q = 0; q < queue.length; q++) {
+    const i = queue[q];
+    const x = i % width,
+      y = (i / width) | 0;
+    for (let ty = Math.max(0, y - 1); ty <= Math.min(height - 1, y + 1); ty++)
+      for (let tx = Math.max(0, x - 1); tx <= Math.min(width - 1, x + 1); tx++) {
+        const k = ty * width + tx;
+        if (kind[k] || !drawn[k] || !inShower[k] || !inOther[k]) continue;
+        kind[k] = kind[i];
+        queue.push(k);
+      }
+  }
+  return kind.map((v) => (v === 2 ? 1 : 0));
+}
+
 export function finishHoses(input: {
   /** The model's picture (backdrop restored). */
   raw: Pixels;
@@ -504,8 +555,11 @@ export function finishHoses(input: {
   // `paste3` (the app since step 172) is `paste2` with w3, the one that passed the tuning set (30.2: wall dots
   // 326 → 15, blotches 0; blind sheet 19 9/0/1). w1, w2, w4 and t1, t2, r1 failed the number criteria (30.2, 29.2)
   // and stay for tests; `paste3-w3` is `paste3`.
+  // step 177 (34.1, backlog 47): `paste3-o1` is `paste3` with what the hose step wrote on another fixture (a
+  // basin beside the shower, `otherFixtures`) put back; `-o2` also 1 px around it.
+  const others = mode === 'paste3-o1' ? 0 : mode === 'paste3-o2' ? 1 : undefined;
   const paste3 =
-    mode === 'paste3'
+    mode === 'paste3' || others !== undefined
       ? 'w3'
       : mode.startsWith('paste3-')
         ? (mode.slice(7) as 't1' | 't2' | 'r1' | 'w1' | 'w2' | 'w3' | 'w4')
@@ -2025,6 +2079,34 @@ export function finishHoses(input: {
       Lshown[i] = L;
     }
     result.revived -= back.length;
+  }
+  if (others !== undefined) {
+    const rect = (f: FluxFixture): Rect => [
+      Math.floor(f.box[0] * w + frame.dx),
+      Math.floor(f.box[1] * h + frame.dy),
+      Math.ceil(f.box[2] * w + frame.dx),
+      Math.ceil(f.box[3] * h + frame.dy),
+    ];
+    const drawn = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      const u = under(i);
+      if (isFixture(i)) drawn[i] = 1;
+      else if (u >= 0)
+        for (let c = 0; c < 3; c++)
+          if (Math.abs(render[u * 4 + c] - design[u * 4 + c]) > HOSE_FINISH.differ) drawn[i] = 1;
+    }
+    const other = otherFixtures(
+      drawn,
+      w,
+      h,
+      showers.map(rect),
+      fixtures.filter((f) => f.kind !== 'shower').map(rect),
+    );
+    for (let i = 0; i < n; i++) {
+      if (!other[i] && (!others || drawn[i] || !near(i % w, (i / w) | 0, others, (q) => other[q] === 1)))
+        continue;
+      for (let c = 0; c < 3; c++) out[i * 4 + c] = shown.data[i * 4 + c];
+    }
   }
   return result;
 }
