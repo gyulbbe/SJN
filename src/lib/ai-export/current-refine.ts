@@ -160,6 +160,13 @@ export type RefineTuning = {
   pasteBoxes?: false | 'b1';
   /** A restored face's share of the model's light shape (REFINE_LIGHT_KEEP). */
   lightKeep?: number;
+  /**
+   * Step 183 trials (docs/grout-colour-20261223.md, joints.ts FaceColour), absent: off (the app). `groutColour`:
+   * the design's fine colour on a restored face (backlog 54); `lightTint`: the design's broad colour in place of
+   * the model's (backlog 55).
+   */
+  groutColour?: 'g1' | 'g2';
+  lightTint?: 't1' | 't2';
   /** A restored face's share of the model's own fine detail (joints.ts restoreJoints, 0). */
   aiDetail?: number;
   /**
@@ -587,6 +594,9 @@ function refineSteps(input: RefineInput): CurrentRefine {
           ...(tuning.lightCap !== undefined ? { lightCap: tuning.lightCap } : {}),
           ...(tuning.detailMax !== undefined ? { detailMax: tuning.detailMax } : {}),
           ...(input.soft ? { reference: input.soft } : {}),
+          ...(tuning.groutColour || tuning.lightTint
+            ? { colour: { groutColour: tuning.groutColour, lightTint: tuning.lightTint } }
+            : {}),
         })
       : undefined;
   const reviewWith = (outline: FixtureOutline | undefined, joints: ReturnType<typeof jointsWith>) =>
