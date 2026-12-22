@@ -93,7 +93,16 @@ const apart = (a: Data, i: number, b: Data, j: number) =>
 const DIFFER = 6;
 
 type Count = { px: number; paste: number; ai: number; join: number; rest: number; over: number };
-type Hose = { core: number; shown: number; dots: number; rim: number };
+/** `blotch` (20.1, 38), of the px off the other fixtures changed against the app: the contrast to its 7–15 px ring
+ * is more than 6 off the 3D input's; `appBlotch`: the app's own value is, at the same px. */
+type Hose = {
+  core: number;
+  shown: number;
+  dots: number;
+  rim: number;
+  blotch: number;
+  appBlotch: number;
+};
 /** Rim and dot px a mode has and the app has not: `same` with the pixel itself as in the app (only what is
  * around it changed), `moved` with the pixel changed. */
 type Fresh = { rimSame: number; rimMoved: number; dotSame: number; dotMoved: number; at: string[] };
@@ -273,7 +282,7 @@ for (const [label, tree, off, appDir] of TREES) {
         row.against[name] = a;
       }
       // The hose's own numbers, off the other fixtures grown 1 px.
-      const m: Hose = { core: 0, shown: 0, dots: 0, rim: 0 };
+      const m: Hose = { core: 0, shown: 0, dots: 0, rim: 0, blotch: 0, appBlotch: 0 };
       if (MODES.length)
         for (const [bx0, by0, bx1, by1] of boxes) {
           const M = 20;
@@ -339,6 +348,18 @@ for (const [label, tree, off, appDir] of TREES) {
               return false;
             });
             if (v.length && Math.abs(Ld[k] - median(v)) > HOSE_FINISH.line) line[k] = 1;
+          }
+          if (name !== 'app') {
+            const La = new Float32Array(N);
+            for (let k = 0; k < N; k++) La[k] = L(app.image.data, at(k));
+            const ringA = ringOf(La);
+            for (let k = 0; k < N; k++) {
+              const i = at(k);
+              if (!inner[k] || other[i] === 1 || !apart(img, i, app.image.data, i)) continue;
+              const want = Lr[k] - ringR(k);
+              if (Math.abs(Li[k] - ringI(k) - want) > 6) m.blotch++;
+              if (Math.abs(La[k] - ringA(k) - want) > 6) m.appBlotch++;
+            }
           }
           const thin = thinPart(local, bw, bh);
           const lineAt = (k: number) => !Number.isNaN(Ld[k]) && Math.abs(Ld[k] - ringD(k)) > HOSE_FINISH.line;
@@ -446,6 +467,8 @@ for (const name of ['app', ...MODES]) {
       shown: sum((r) => r.hose[name].shown),
       dots: sum((r) => r.hose[name].dots),
       rim: sum((r) => r.hose[name].rim),
+      blotch: sum((r) => r.hose[name].blotch),
+      appBlotch: sum((r) => r.hose[name].appBlotch),
       ...(name === 'app'
         ? {}
         : {

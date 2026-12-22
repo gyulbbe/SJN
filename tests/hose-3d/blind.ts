@@ -33,7 +33,7 @@ const extra = arg('extra')
 // --side (step 147): the ×4 hose crop centred where the two differ, plus a ×4 crop (64 × 64) of the
 // render shower's thick part (mixer box, head: thinPart's complement) as the side-effect place.
 const SIDE = process.argv.includes('--side');
-// --over (step 177): the last ×4 crop is instead centred on the changed px in another fixture's box (named
+// --over (step 177): the last ×4 crop is instead where the most px changed in another fixture's box (named
 // "겹친 설비 ×4"), and the hose crop stays on the shower's box.
 const OVER = process.argv.includes('--over');
 const NOW = pair(arg('now')),
@@ -166,8 +166,15 @@ for (const r of rows) {
       }
     if (n) side = { x: bx0 + sx / n, y: by0 + sy / n };
     if (OVER && over.length) {
-      const mid = (v: number[]) => v.sort((p, q) => p - q)[v.length >> 1];
-      side = { x: mid(over.map((o) => o[0])), y: mid(over.map((o) => o[1])) };
+      // The 64 × 64 window (centred on a changed px) that holds the most changed px.
+      let best = -1;
+      for (const [px, py] of over) {
+        const held = over.filter(([x, y]) => Math.abs(x - px) < 30 && Math.abs(y - py) < 30).length;
+        if (held > best) {
+          best = held;
+          side = { x: px, y: py };
+        }
+      }
     }
   }
   const SW = 64;
