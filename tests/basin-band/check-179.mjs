@@ -1,10 +1,10 @@
 // Step 179 (docs/basin-band-20261223.md), no AI call: tuning.pasteBoxes in the browser (tests/side-tile-ai/
-// refine.ts) on check-178's trees and 179179 (19 trees), the saved answers.
-//   --run b1       refined-s179b1; --run default: refined-s179default; --run b, c: the default on 177178 again,
-//                  and b1 again (179179), for the runs that must be the same
+// refine.ts) on check-178's trees and 179179 (20 trees), the saved answers.
+//   --run b1       refined-s179b1; --run default: refined-s179default; --run again: both twice more on 179179
+//                  (the same each time); --run time: both in turn, five rounds (alone)
 //   (no --run)     compares: the default = main 03923c3's pictures (refined-s178default; 179179: refined-s179main);
 //                  b1 = the same but on the pictures with a paste and a shift
-//   node tests/basin-band/check-179.mjs [--run b1|default|again] [--trees 155,…]
+//   node tests/basin-band/check-179.mjs [--run b1|default|again|time] [--trees 155,…]
 //   Several --run with other --trees may go at once.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -48,6 +48,25 @@ if (run === 'again') {
         if (await eq(R(tree, `refined-s179${name}`, f), R(tree, `refined-s179${name}-${again}`, f))) same++;
       console.log(`179179 ${name} again ${again}: ${same}/${files.length}`);
     }
+}
+if (run === 'time') {
+  const cases = [
+    ['hose-3d-20261227/app', 'basin-grey-back-u30,basin-stone-back-u70-shower60'],
+    ['hose-3d-20261226/app', 'photo-grey-back-basin-u72'],
+  ];
+  const ms = {};
+  for (let round = 1; round <= 5; round++)
+    for (const [tree, scenes] of cases)
+      for (const mode of round % 2 ? ['now', 'b1'] : ['b1', 'now']) {
+        const suffix = `s179t-${mode}-${round}`;
+        refine(tree, suffix, mode === 'b1' ? B1 : undefined, scenes);
+        const file = join(dirname(R(tree)), `refine-app-${suffix}.json`);
+        for (const [id, v] of Object.entries(JSON.parse(readFileSync(file, 'utf8'))))
+          (ms[id] ??= { now: [], b1: [] })[mode].push(v.refineMs);
+      }
+  const med = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
+  for (const [id, m] of Object.entries(ms))
+    console.log('time', id, JSON.stringify({ ...m, more: med(m.b1) - med(m.now) }));
 }
 if (!run) {
   const total = { default: [0, 0], stay: [0, 0], changed: 0 };
