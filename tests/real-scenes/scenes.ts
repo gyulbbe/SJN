@@ -141,6 +141,22 @@ let natural = 0;
 let models = 0;
 let features = 0;
 
+/**
+ * The app starts a wall product in the middle of its wall, over whatever stands on the floor there: what
+ * shares the wall in front is put side by side, as a person drags it (typed as 면 가로 위치).
+ */
+function sideBySide(products: Placed[], feature?: RealScene['feature']): Placed[] {
+  // A product the app put behind the ledge is moved out in front of it (docs 4절).
+  if (feature === 'ledge') return products.map((p) => ({ ...p, v: 21 }));
+  if (!products.some((p) => p.face === 'back')) return products;
+  const front = products.filter((p) => !p.face || p.face === 'back');
+  const wallLeft = (p: Placed) =>
+    (p.product === 'shower' || p.product === 'll802' || p.product === 'wallBasin') && !p.face;
+  const row = front.filter((p) => !wallLeft(p));
+  const at = row.length === 3 ? [22, 52, 84] : row.some((p) => p.product === 'bath') ? [34, 82] : [28, 72];
+  return products.map((p) => (row.includes(p) ? { ...p, u: at[row.indexOf(p)] } : p));
+}
+
 export const SCENES: RealScene[] = GROUPS.map((group, i) => {
   const wall = WALLS[i],
     toilet: Placed = { product: TOILETS[i] },
@@ -183,7 +199,7 @@ export const SCENES: RealScene[] = GROUPS.map((group, i) => {
     floorTile: FLOOR[wall][Math.floor(next() * 3)],
     room: group === 'bath' || products.some((p) => p.product === 'bath') ? { w: 3, d: 2.4 } : room,
     view: VIEWS[i],
-    products,
+    products: sideBySide(products, feature),
     ...(feature ? { feature } : {}),
     ...(BANDS.has(i) ? { band: BAND_TILE[wall] } : {}),
     ...(SMC.has(i) ? { smc: true as const } : {}),
