@@ -413,3 +413,9 @@ Cloudflare klein 편집 가이드의 512px 미만 입력 이미지 조건에 맞
 - https://developers.cloudflare.com/ai-gateway/usage/providers/workersai/
 
 Workers AI binding의 `multipart: { body, contentType }`에 `input_image_0`, prompt, width, height, seed를 전달한다. `gateway` 옵션은 지정하지 않는다. 프롬프트에서 입력을 image 0으로 가리키고 hex 색을 쓰는 방식은 FLUX.2 klein 편집 가이드를 따랐다.
+
+## 화면에서 만들 수 있는 장면으로 점검하기 (step-187, 2026-12-23)
+
+- AI 내보내기를 시험하는 새 장면은 먼저 `tests/real-scenes/makeable.ts`의 `assertMakeable`을 통과해야 한다. AI 변환은 After만 그리고, After에 놓을 수 없는 것(표준 샤워 등)이 있으면 어느 설비 때문인지 말하고 멈춘다. 규칙 표: [real-scenes-20261223.md](real-scenes-20261223.md) 1절.
+- `tests/real-scenes/make.spec.ts`(`npx playwright test -c tests/real-scenes/playwright.config.ts`)는 편집 화면을 눌러 32개 방을 만들고, 앱이 보내는 AI 요청을 저장된 답으로 채워 앱의 다듬기까지 돌린다. 답은 `answer.ts local|cf`가 받는다.
+- `RefineTuning.boxesAt`는 시험용이다. 옮긴 마스크를 읽는 여덟 곳에 AI의 이동만큼 옮긴 설비 상자를 준다. 앱은 쓰지 않는다. 재 본 결과는 같은 문서 5절.

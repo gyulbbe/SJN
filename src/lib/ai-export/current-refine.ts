@@ -177,6 +177,11 @@ export type RefineTuning = {
    * (fixture-outline.ts `movedFixtures`); default on (2026-11-24), false: off.
    */
   moveBoxes?: boolean;
+  /**
+   * Trial only (backlog 49, 52, 53; docs/real-scenes-20261223.md 5절): these places take the fixtures' boxes
+   * moved by the model's shift, as the mask they read is. Absent: none, the app.
+   */
+  boxesAt?: readonly BoxPlace[];
   /** Pieces of these fixtures this near the model's wall colour are wall (fixture-outline.ts BATH_WALL_LIKE; false: off). */
   wallLike?: { kinds: readonly FluxFixture['kind'][]; near: number } | false;
   /** The least a ceramic's shading below and above its median is narrowed to (fixture-body.ts). */
@@ -343,6 +348,30 @@ export type RefineTuning = {
       };
 };
 
+/** The places that read the moved mask with the unmoved boxes. */
+export const BOX_PLACES = [
+  'metalScores',
+  'recolouredCeramics',
+  'restoreFixtureLightness',
+  'finishFixtureBodies',
+  'trimProtrusions',
+  'trimCarried',
+  'trimBasinTaps',
+  'outlineScores',
+] as const;
+export type BoxPlace = (typeof BOX_PLACES)[number];
+
+/** `boxesAt`: the fixtures a place gets, moved by (dx, dy) result pixels where the trial names it. */
+function fixturesFor(
+  input: RefineInput,
+  frame: { aligned: boolean; dx: number; dy: number } | undefined,
+): (place: BoxPlace) => readonly FluxFixture[] {
+  const places = input.tuning?.boxesAt;
+  if (!places?.length || !frame?.aligned || !(frame.dx || frame.dy)) return () => input.fixtures;
+  const moved = moveBoxes(input.fixtures, frame.dx / input.raw.width, frame.dy / input.raw.height);
+  return (place) => (places.includes(place) ? moved : input.fixtures);
+}
+
 type RefineInput = {
   /** The model's picture, its backdrop restored. */
   raw: Pixels;
@@ -433,11 +462,22 @@ function refineWithHoses(input: RefineInput): CurrentRefine {
 function refineResult(input: RefineInput): CurrentRefine {
   const first = refineSteps(input);
   if (!first.outline || !first.shown || !input.cuts) return first;
+  const at = fixturesFor(input, first.review.framing);
   const metal = metalCeramics(
-    metalScores({ ...input, shown: first.shown, colourMask: first.outline.colourMask }),
+    metalScores({
+      ...input,
+      fixtures: at('metalScores'),
+      shown: first.shown,
+      colourMask: first.outline.colourMask,
+    }),
   );
   // A white ceramic the model drew in another colour (black) goes back the same way.
-  for (const k of recolouredCeramics({ ...input, colourMask: first.outline.colourMask })) metal.add(k);
+  for (const k of recolouredCeramics({
+    ...input,
+    fixtures: at('recolouredCeramics'),
+    colourMask: first.outline.colourMask,
+  }))
+    metal.add(k);
   // A basin the model redrew as another shape goes back the same way (trial, S2).
   const reshaped = new Set<number>();
   const below =
@@ -447,9 +487,9 @@ function refineResult(input: RefineInput): CurrentRefine {
     const { width, height } = input.raw;
     const { dx, dy } = first.review.framing;
     const renderMask = shiftMask(projectMask(input.mask, input.layout, { width, height }), dx, dy);
-    const { cuts } = trimProtrusions({ cuts: input.cuts, renderMask, fixtures: input.fixtures });
+    const { cuts } = trimProtrusions({ cuts: input.cuts, renderMask, fixtures: at('trimProtrusions') });
     const used = new Set(first.outline.verdicts.filter((v) => v.used).map((v) => v.fixture));
-    for (const score of outlineScores({ cuts, renderMask, fixtures: input.fixtures }))
+    for (const score of outlineScores({ cuts, renderMask, fixtures: at('outlineScores') }))
       if (score.kind === 'basin' && score.shape < below && (used.has(score.fixture) || fallback))
         reshaped.add(score.fixture);
     for (const k of reshaped) metal.add(k);
@@ -530,14 +570,15 @@ function refineSteps(input: RefineInput): CurrentRefine {
     (tuning.moveBoxes ?? true) && frame?.aligned && (frame.dx || frame.dy)
       ? moveBoxes(fixtures, frame.dx / size.width, frame.dy / size.height)
       : undefined;
+  const at = fixturesFor(input, frame);
   const tapLimits = tuning.taps ?? { rise: TAP_RISE, thin: TAP_THIN };
   const taps =
     tapLimits && input.behind && input.cuts && renderMask
-      ? trimBasinTaps({ cuts: input.cuts, renderMask, fixtures, ...tapLimits })
+      ? trimBasinTaps({ cuts: input.cuts, renderMask, fixtures: at('trimBasinTaps'), ...tapLimits })
       : undefined;
   const trim =
     input.behind && input.cuts && renderMask
-      ? trimProtrusions({ cuts: taps?.cuts ?? input.cuts, renderMask, fixtures })
+      ? trimProtrusions({ cuts: taps?.cuts ?? input.cuts, renderMask, fixtures: at('trimProtrusions') })
       : undefined;
   if (trim && taps?.trimmed.length) trim.trimmed.unshift(...taps.trimmed);
   const carry =
@@ -558,7 +599,7 @@ function refineSteps(input: RefineInput): CurrentRefine {
       ? trimCarried({
           cuts: trim.cuts,
           renderMask,
-          fixtures,
+          fixtures: at('trimCarried'),
           ...carry,
           ...('extra' in carry && carry.extra === 'mask' && frame
             ? { model: raw, render: shiftPixels(projectCapture(capture, layout, size), frame.dx, frame.dy) }
@@ -633,7 +674,7 @@ function refineSteps(input: RefineInput): CurrentRefine {
         capture,
         mask,
         layout,
-        fixtures,
+        fixtures: at('restoreFixtureLightness'),
         result: corrected ?? raw,
         frame: review.framing,
         ...(outline ? { resultMask: outline.colourMask } : {}),
@@ -653,7 +694,7 @@ function refineSteps(input: RefineInput): CurrentRefine {
     capture,
     mask,
     layout,
-    fixtures,
+    fixtures: at('finishFixtureBodies'),
     resultMask: outline.colourMask,
     ...(tuning.bodyDark !== undefined ? { dark: tuning.bodyDark } : {}),
     ...(tuning.bodyBright !== undefined ? { bright: tuning.bodyBright } : {}),
