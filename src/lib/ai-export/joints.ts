@@ -78,16 +78,15 @@ export const GLARE_LIGHT_CAP = 0.02;
 export const GLARE_SOFT_ROUGHNESS = 0.6;
 
 /**
- * Step 183 (docs/grout-colour-20261223.md), trials: how a restored face takes the design's colour.
- *   groutColour  the design's fine colour, which one luminance ratio loses (a grout that differs from its tile in
- *                colour only ends as the wall's): 'g1' each channel by the design's own ratio; 'g2' the lightness as
- *                today, a* and b* the light's plus the design's own difference to its blur
- *   lightTint    the broad light's colour, where the model's reflections leave blotches: 't1' the design's broad
- *                a*, b* moved by one value a face (the model's mean, which the colour step takes out and reports);
- *                't2' the same with a quarter of the model's difference kept
+ * How a restored face takes the design's colour (docs/grout-colour-20261223.md; today's method has both on,
+ * current-refine.ts `tuning.groutColour`, `tuning.lightTint`; the empty-room composite neither).
+ *   groutColour 'g2'  the design's fine colour, which one luminance ratio loses (a grout that differs from its tile
+ *                     in colour only ends as the wall's): the lightness of that ratio, a* and b* the light's plus
+ *                     the design's own difference to its blur
+ *   lightTint 't1'    the broad light's colour, where the model's reflections leave blotches: the design's broad
+ *                     a*, b* moved by one value a face (the model's mean, which the colour step takes out and reports)
  */
-export type FaceColour = { groutColour?: 'g1' | 'g2'; lightTint?: 't1' | 't2' };
-const TINT_KEEP = { t1: 0, t2: 0.25 } as const;
+export type FaceColour = { groutColour?: 'g2'; lightTint?: 't1' };
 
 /** sRGB (0–255, fractions too) ↔ Lab by tables: a restored picture asks for millions. */
 const TABLE = 4096;
@@ -337,31 +336,46 @@ export function blurInside(
   width: number,
   height: number,
   radius: number,
+  /** The blurred `weight` of an earlier call with the same weight, size and radius (its `bottom`). */
+  known?: Float32Array,
 ) {
-  const pass = (source: Float32Array, horizontal: boolean) => {
+  const rows = (source: Float32Array) => {
     const out = new Float32Array(source.length);
-    const lines = horizontal ? height : width,
-      length = horizontal ? width : height,
-      step = horizontal ? 1 : width;
-    for (let line = 0; line < lines; line++) {
-      const start = horizontal ? line * width : line;
+    for (let y = 0; y < height; y++) {
+      const start = y * width;
       let sum = 0;
-      for (let i = 0; i < Math.min(length, radius + 1); i++) sum += source[start + i * step];
-      for (let i = 0; i < length; i++) {
-        out[start + i * step] = sum;
+      for (let i = 0; i < Math.min(width, radius + 1); i++) sum += source[start + i];
+      for (let i = 0; i < width; i++) {
+        out[start + i] = sum;
         const enter = i + radius + 1,
           leave = i - radius;
-        if (enter < length) sum += source[start + enter * step];
-        if (leave >= 0) sum -= source[start + leave * step];
+        if (enter < width) sum += source[start + enter];
+        if (leave >= 0) sum -= source[start + leave];
       }
     }
     return out;
   };
-  const twice = (source: Float32Array) => pass(pass(pass(pass(source, true), false), true), false);
+  // Every column's running sum at once, row by row: the memory is read in order.
+  const columns = (source: Float32Array) => {
+    const out = new Float32Array(source.length),
+      sums = new Float64Array(width);
+    for (let y = 0; y < Math.min(height, radius + 1); y++)
+      for (let x = 0; x < width; x++) sums[x] += source[y * width + x];
+    for (let y = 0; y < height; y++) {
+      const row = y * width,
+        enter = (y + radius + 1) * width,
+        leave = (y - radius) * width;
+      for (let x = 0; x < width; x++) out[row + x] = sums[x];
+      if (y + radius + 1 < height) for (let x = 0; x < width; x++) sums[x] += source[enter + x];
+      if (leave >= 0) for (let x = 0; x < width; x++) sums[x] -= source[leave + x];
+    }
+    return out;
+  };
+  const twice = (source: Float32Array) => columns(rows(columns(rows(source))));
   const weighted = new Float32Array(value.length);
   for (let i = 0; i < value.length; i++) weighted[i] = value[i] * weight[i];
   const top = twice(weighted),
-    bottom = twice(weight);
+    bottom = known ?? twice(weight);
   const full = (2 * radius + 1) ** 4;
   const mean = new Float32Array(value.length),
     cover = new Float32Array(value.length);
@@ -369,7 +383,7 @@ export function blurInside(
     mean[i] = bottom[i] > 0 ? top[i] / bottom[i] : value[i];
     cover[i] = bottom[i] / full;
   }
-  return { mean, cover };
+  return { mean, cover, bottom };
 }
 
 /** Cells (pixels) the object search works in. */
@@ -508,7 +522,7 @@ export function restoreJoints(
   lightCap = GLARE_LIGHT_CAP,
   /** How far the render's detail may lighten the light, at most (DETAIL_MAX). */
   detailMax: number = DETAIL_MAX,
-  /** Step 183: the design's fine colour and the light's colour (FaceColour; absent: as before). */
+  /** The design's fine colour and broad colour on the restored faces (FaceColour; absent: neither). */
   colour: FaceColour = {},
 ): Pixels {
   const { width, height } = result;
@@ -565,7 +579,7 @@ export function restoreJoints(
       for (let c = 0; c < 4; c++) data[i * 4 + c] = result.data[j * 4 + c];
     }
     const local: Pixels = { width: w, height: h, data };
-    const refLight = blurInside(refLum, weight, w, h, radius).mean;
+    const { mean: refLight, bottom: weightBlur } = blurInside(refLum, weight, w, h, radius);
     // The light comes from the face without the objects the model added.
     const objects = addedObjects(local, refLum, weight);
     const lit = new Float32Array(count);
@@ -596,11 +610,14 @@ export function restoreJoints(
       }
     }
     const inside = blurInside(rimWeight, ones, w, h, 2).mean;
+    let nearBlur: Float32Array | undefined, farBlur: Float32Array | undefined;
     const channels = [0, 1, 2].map((c) => {
       const plane = new Float32Array(count);
       for (let i = 0; i < count; i++) plane[i] = data[i * 4 + c];
-      const near = blurInside(plane, lit, w, h, radius),
-        far = blurInside(plane, lit, w, h, radius * 4);
+      const near = blurInside(plane, lit, w, h, radius, nearBlur),
+        far = blurInside(plane, lit, w, h, radius * 4, farBlur);
+      nearBlur = near.bottom;
+      farBlur = far.bottom;
       // Inside a large object the near window is empty: the wider one fills it.
       const light = new Float32Array(count);
       for (let i = 0; i < count; i++) {
@@ -628,8 +645,15 @@ export function restoreJoints(
       const lit = new Float32Array(count);
       for (let i = 0; i < count; i++)
         lit[i] = 0.2126 * channels[0][i] + 0.7152 * channels[1][i] + 0.0722 * channels[2][i];
-      const smooth = blurInside(lit, weight, w, h, radius * 2).mean;
-      const wide = blurInside(openInside(smooth, weight, w, h, radius * 6), weight, w, h, radius * 2).mean;
+      const { mean: smooth, bottom } = blurInside(lit, weight, w, h, radius * 2);
+      const wide = blurInside(
+        openInside(smooth, weight, w, h, radius * 6),
+        weight,
+        w,
+        h,
+        radius * 2,
+        bottom,
+      ).mean;
       for (let i = 0; i < count; i++) {
         if (!weight[i] || smooth[i] <= wide[i] * (1 + lightCap)) continue;
         const factor = (wide[i] * (1 + lightCap)) / smooth[i];
@@ -642,6 +666,7 @@ export function restoreJoints(
       h,
       radius,
       weight,
+      weightBlur,
       channels,
       reference: reference.data,
       refAt: (i) => refAt(at(i)),
@@ -653,7 +678,7 @@ export function restoreJoints(
       const alpha = Math.max(0, Math.min(1, (inside[i] - 0.5) * 2));
       const j = at(i);
       if (paint) {
-        const painted = paint(i, detail, detailMax);
+        const painted = paint(i, detail);
         for (let c = 0; c < 3; c++)
           out[j * 4 + c] = Math.round(data[i * 4 + c] * (1 - alpha) + painted[c] * alpha);
         continue;
@@ -677,40 +702,30 @@ function faceColour(
     h: number;
     radius: number;
     weight: Float32Array;
+    /** `weight` blurred at `radius` (blurInside `bottom`). */
+    weightBlur: Float32Array;
     channels: Float32Array[];
     reference: ArrayLike<number>;
     refAt: (i: number) => number;
   },
-): ((i: number, detail: number, detailMax: number) => Float64Array) | undefined {
+): ((i: number, detail: number) => Float64Array) | undefined {
   if (!groutColour && !lightTint) return undefined;
-  const { count, w, h, radius, weight, channels, reference, refAt } = face;
+  const { count, w, h, radius, weight, weightBlur, channels, reference, refAt } = face;
   const parts = new Float64Array(3),
     rgb = new Float64Array(3);
-  // The design's a*, b* and their blur (g2, t1, t2), its channels' blur (g1).
-  let fine: Float32Array[] = [],
-    broad: Float32Array[] = [];
-  if (groutColour === 'g2' || lightTint) {
-    fine = [new Float32Array(count), new Float32Array(count)];
-    for (let i = 0; i < count; i++) {
-      if (!weight[i]) continue;
-      const o = refAt(i);
-      labParts(reference[o], reference[o + 1], reference[o + 2], parts);
-      fine[0][i] = 500 * (parts[0] - parts[1]);
-      fine[1][i] = 200 * (parts[1] - parts[2]);
-    }
-    broad = fine.map((plane) => blurInside(plane, weight, w, h, radius).mean);
+  // The design's a*, b* and their blur.
+  const fine = [new Float32Array(count), new Float32Array(count)];
+  for (let i = 0; i < count; i++) {
+    if (!weight[i]) continue;
+    const o = refAt(i);
+    labParts(reference[o], reference[o + 1], reference[o + 2], parts);
+    fine[0][i] = 500 * (parts[0] - parts[1]);
+    fine[1][i] = 200 * (parts[1] - parts[2]);
   }
-  const each =
-    groutColour === 'g1'
-      ? [0, 1, 2].map((c) => {
-          const plane = new Float32Array(count);
-          for (let i = 0; i < count; i++) if (weight[i]) plane[i] = reference[refAt(i) + c];
-          return { plane, light: blurInside(plane, weight, w, h, radius).mean };
-        })
-      : undefined;
+  const broad = fine.map((plane) => blurInside(plane, weight, w, h, radius, weightBlur).mean);
   // The light's a*, b* (with lightTint: the design's broad ones, moved by the face's mean difference).
   const tint = [new Float32Array(count), new Float32Array(count)];
-  const level = lightTint ? new Float32Array(count) : undefined;
+  const level = new Float32Array(count);
   const mean = [0, 0];
   let n = 0;
   for (let i = 0; i < count; i++) {
@@ -718,7 +733,6 @@ function faceColour(
     labParts(channels[0][i], channels[1][i], channels[2][i], parts);
     tint[0][i] = 500 * (parts[0] - parts[1]);
     tint[1][i] = 200 * (parts[1] - parts[2]);
-    if (!level) continue;
     level[i] = parts[1];
     mean[0] += tint[0][i] - broad[0][i];
     mean[1] += tint[1][i] - broad[1][i];
@@ -727,15 +741,12 @@ function faceColour(
   if (lightTint)
     for (const c of [0, 1]) {
       const offset = mean[c] / Math.max(1, n);
-      for (let i = 0; i < count; i++)
-        if (weight[i]) {
-          const even = broad[c][i] + offset;
-          tint[c][i] = even + (tint[c][i] - even) * TINT_KEEP[lightTint];
-        }
+      for (let i = 0; i < count; i++) if (weight[i]) tint[c][i] = broad[c][i] + offset;
     }
-  return (i, detail, detailMax) => {
-    if (groutColour === 'g2') {
-      // The lightness of today's pixel; its colour the light's and the design's own fine difference.
+  return (i, detail) => {
+    if (groutColour) {
+      // The lightness of the light by the design's ratio; its colour the light's and the design's own
+      // fine difference.
       const Y =
         0.2126729 * linear(channels[0][i] * detail) +
         0.7151522 * linear(channels[1][i] * detail) +
@@ -743,12 +754,8 @@ function faceColour(
       fromLab(labRoot(Y), tint[0][i] + fine[0][i] - broad[0][i], tint[1][i] + fine[1][i] - broad[1][i], rgb);
       return rgb;
     }
-    if (level) fromLab(level[i], tint[0][i], tint[1][i], rgb);
-    else for (let c = 0; c < 3; c++) rgb[c] = channels[c][i];
-    for (let c = 0; c < 3; c++)
-      rgb[c] *= each
-        ? Math.max(DETAIL_RANGE[0], Math.min(detailMax, each[c].plane[i] / Math.max(1, each[c].light[i])))
-        : detail;
+    fromLab(level[i], tint[0][i], tint[1][i], rgb);
+    for (let c = 0; c < 3; c++) rgb[c] *= detail;
     return rgb;
   };
 }
@@ -794,7 +801,7 @@ export function restoreResultJoints(input: {
   lightCap?: number;
   /** How far the render's detail may lighten the light, at most (DETAIL_MAX). */
   detailMax?: number;
-  /** Step 183 trials (FaceColour; absent: as before). */
+  /** The design's fine colour and broad colour on the restored faces (FaceColour; absent: neither). */
   colour?: FaceColour;
   /**
    * The render the faces' light and detail come from instead of `behind` (or `capture`), at the

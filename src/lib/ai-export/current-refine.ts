@@ -161,12 +161,15 @@ export type RefineTuning = {
   /** A restored face's share of the model's light shape (REFINE_LIGHT_KEEP). */
   lightKeep?: number;
   /**
-   * Step 183 trials (docs/grout-colour-20261223.md, joints.ts FaceColour), absent: off (the app). `groutColour`:
-   * the design's fine colour on a restored face (backlog 54); `lightTint`: the design's broad colour in place of
-   * the model's (backlog 55).
+   * Absent: 'g2' and 't1', the app since step 184 (backlog 54, 55; docs/grout-colour-20261223.md, joints.ts
+   * FaceColour). `groutColour`: the design's fine colour on a restored face; before, a grout that differs from
+   * its tile in colour only ended as the wall's (faces that lost over half of it 750 → 4 of 794 in 432 pictures;
+   * blind sheet 25 13/0/3). `lightTint`: the design's broad colour in place of the model's, whose reflections
+   * left bluish blotches (faces with one 449 → 10 of 1,728; blind sheet 26 11/0/1). Left: faint ones on ten
+   * beige walls. Both false: the app of 9d69167.
    */
-  groutColour?: 'g1' | 'g2';
-  lightTint?: 't1' | 't2';
+  groutColour?: 'g2' | false;
+  lightTint?: 't1' | false;
   /** A restored face's share of the model's own fine detail (joints.ts restoreJoints, 0). */
   aiDetail?: number;
   /**
@@ -594,9 +597,10 @@ function refineSteps(input: RefineInput): CurrentRefine {
           ...(tuning.lightCap !== undefined ? { lightCap: tuning.lightCap } : {}),
           ...(tuning.detailMax !== undefined ? { detailMax: tuning.detailMax } : {}),
           ...(input.soft ? { reference: input.soft } : {}),
-          ...(tuning.groutColour || tuning.lightTint
-            ? { colour: { groutColour: tuning.groutColour, lightTint: tuning.lightTint } }
-            : {}),
+          colour: {
+            ...(tuning.groutColour !== false ? { groutColour: tuning.groutColour ?? 'g2' } : {}),
+            ...(tuning.lightTint !== false ? { lightTint: tuning.lightTint ?? 't1' } : {}),
+          },
         })
       : undefined;
   const reviewWith = (outline: FixtureOutline | undefined, joints: ReturnType<typeof jointsWith>) =>

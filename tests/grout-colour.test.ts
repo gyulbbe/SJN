@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { FIXTURE_REGION, rgbToLab, type Pixels, type RegionMask } from '../src/lib/ai-export/color';
-import { restoreJoints, type FaceColour } from '../src/lib/ai-export/joints';
+import { fluxInputLayout } from '../src/lib/ai-export/contract';
+import { REFINE_LIGHT_KEEP, refineCurrentResult } from '../src/lib/ai-export/current-refine';
+import { restoreJoints, restoreResultJoints, type FaceColour } from '../src/lib/ai-export/joints';
 
 /**
  * The design's fine colour and the light's colour on a restored face (joints.ts FaceColour,
@@ -69,13 +71,14 @@ const LINE: [number, number] = [48, 36],
   BODY: [number, number] = [36, 36];
 
 describe('the design colour on a restored face', () => {
-  it('today loses a grout that differs from its tile in colour only; both trials bring it back', () => {
+  it("without it a grout that differs from its tile in colour only is lost; 'g2' brings it back", () => {
     const reference = design(GROUT);
     const wanted = apart(reference, LINE, BODY);
     expect(wanted).toBeGreaterThan(15);
     expect(apart(restore(reference, answer()), LINE, BODY)).toBeLessThan(0.1 * wanted);
-    for (const groutColour of ['g1', 'g2'] as const)
-      expect(apart(restore(reference, answer(), { groutColour }), LINE, BODY)).toBeGreaterThan(0.8 * wanted);
+    expect(apart(restore(reference, answer(), { groutColour: 'g2' }), LINE, BODY)).toBeGreaterThan(
+      0.8 * wanted,
+    );
   });
 
   it('leaves the lightness as today', () => {
@@ -108,7 +111,6 @@ describe('the design colour on a restored face', () => {
     const today = apart(restore(reference, answer(true)), spot, BODY);
     expect(today).toBeGreaterThan(5);
     expect(apart(restore(reference, answer(true), { lightTint: 't1' }), spot, BODY)).toBeLessThan(1);
-    expect(apart(restore(reference, answer(true), { lightTint: 't2' }), spot, BODY)).toBeLessThan(today / 2);
     // The fine colour alone leaves it: it is the light's.
     expect(apart(restore(reference, answer(true), { groutColour: 'g2' }), spot, BODY)).toBeGreaterThan(
       today / 2,
@@ -124,4 +126,47 @@ describe('the design colour on a restored face', () => {
         expect([...now.data.slice(i * 4, i * 4 + 4)]).toEqual([...result.data.slice(i * 4, i * 4 + 4)]);
     expect(restore(reference, result, {}).data).toEqual(restore(reference, result).data);
   });
+});
+
+describe("today's method (step 184)", () => {
+  it('has both on by default; both false is the restore of 9d69167 (no FaceColour)', () => {
+    const layout = fluxInputLayout(W, H);
+    const plain: RegionMask = { ...mask, data: mask.data.map((_, i) => (i / W < 110 ? 1 : 2)) };
+    const capture = picture((x, y) => (y >= 110 ? FLOOR : isLine(x, y) ? GROUT : TILE));
+    // Widened joints a step darker, so they are lines in lightness too (the joint score reads that).
+    const joints = picture((x, y) => (y >= 110 ? FLOOR : isLine(x, y) ? [120, 125, 135] : TILE));
+    const raw: Pixels = {
+      width: layout.width * 2,
+      height: layout.height * 2,
+      data: new Uint8ClampedArray(layout.width * layout.height * 16),
+    };
+    const drawn = answer(true);
+    for (let v = 0; v < raw.height; v++)
+      for (let u = 0; u < raw.width; u++) {
+        const x = Math.max(0, Math.min(W - 1, Math.floor(((u + 0.5) / 2 - layout.x) / layout.scale))),
+          y = Math.max(0, Math.min(H - 1, Math.floor(((v + 0.5) / 2 - layout.y) / layout.scale)));
+        const from = inFixture(x, y)
+          ? [...TILE, 255]
+          : drawn.data.slice((y * W + x) * 4, (y * W + x) * 4 + 4);
+        raw.data.set(from, (v * raw.width + u) * 4);
+      }
+    const input = { raw, capture, joints, mask: plain, layout, fixtures: [] };
+    const app = refineCurrentResult(input),
+      set = refineCurrentResult({ ...input, tuning: { groutColour: 'g2', lightTint: 't1' } }),
+      off = refineCurrentResult({ ...input, tuning: { groutColour: false, lightTint: false } });
+    expect(app.joints?.restored.length).toBeGreaterThan(0);
+    expect(app.shown!.data).toEqual(set.shown!.data);
+    const { dx, dy } = off.review.framing;
+    const before = restoreResultJoints({
+      capture,
+      joints,
+      mask: plain,
+      layout,
+      result: raw,
+      frame: { dx, dy },
+      lightKeep: REFINE_LIGHT_KEEP,
+    });
+    expect(off.joints!.image!.data).toEqual(before.image!.data);
+    expect(off.shown!.data).not.toEqual(app.shown!.data);
+  }, 20000);
 });
