@@ -58,6 +58,17 @@ export type RealScene = {
   feature?: 'niche' | 'shelf' | 'ledge';
   /** 띠로 추가 on the back wall, with this tile. */
   band?: TileKey;
+  /** 부분 타일 추가 on this wall, then its numbers typed (mm, seen from inside the room), with this tile (step 188). */
+  region?: {
+    face: 'back' | 'left' | 'right';
+    left: number;
+    bottom: number;
+    width: number;
+    height: number;
+    tile: TileKey;
+  };
+  /** Walls with their own tile, picked one wall at a time after the rest (step 188). */
+  faceTiles?: Partial<Record<'back' | 'left' | 'right', TileKey>>;
   smc?: true;
 };
 

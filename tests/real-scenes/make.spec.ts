@@ -20,10 +20,14 @@ import { getActiveDesign } from '../../src/lib/designs';
 import { editorAction, savedProject } from '../helpers/editor-actions';
 import { assertMakeable, designProblems } from './makeable';
 import { product, register, tile } from './products';
-import { SCENES, type Placed, type RealScene } from './scenes';
+import { BAND_SCENES } from '../band-wall/scenes';
+import { SCENES as REAL_SCENES, type Placed, type RealScene } from './scenes';
 
 const ANSWERS = process.env.REAL_SCENES_ANSWERS ?? 'local';
-const ROOT = 'test-results/real-scenes';
+// REAL_SCENES_SET=band-wall (step 188): the rooms of tests/band-wall/scenes.ts, in their own folder.
+const bandWall = process.env.REAL_SCENES_SET === 'band-wall';
+const SCENES = bandWall ? BAND_SCENES : REAL_SCENES;
+const ROOT = bandWall ? 'test-results/band-wall/made' : 'test-results/real-scenes';
 const only = process.env.REAL_SCENES_ONLY?.split(',');
 const FACE = { back: '정면 벽', left: '왼쪽 벽', right: '오른쪽 벽' } as const;
 const AZIMUTH = { front: 0, right: 90, back: 180, left: -90 } as const;
@@ -200,7 +204,13 @@ for (const scene of SCENES.filter((s) => !only || only.some((o) => s.id.startsWi
     const names: Record<string, string> = {};
     for (const key of new Set(scene.products.map((p) => p.product)))
       names[key] = await register(app, await product(key));
-    for (const key of new Set([scene.wallTile, scene.floorTile, ...(scene.band ? [scene.band] : [])]))
+    for (const key of new Set([
+      scene.wallTile,
+      scene.floorTile,
+      ...(scene.band ? [scene.band] : []),
+      ...(scene.region ? [scene.region.tile] : []),
+      ...Object.values(scene.faceTiles ?? {}),
+    ]))
       names['tile:' + key] = await register(app, tile(key));
 
     const layout = scene.group === 'layout';
@@ -252,6 +262,45 @@ for (const scene of SCENES.filter((s) => !only || only.some((o) => s.id.startsWi
       await expect(where.locator('option:checked')).toContainText('부분 타일');
       const before = (await savedProject(page)).editRevision;
       await card(page, names['tile:' + scene.band])
+        .first()
+        .click();
+      await savedProject(page, before);
+      await where.selectOption('all');
+    }
+    for (const [face, key] of Object.entries(scene.faceTiles ?? {})) {
+      await tab(page, '벽 타일');
+      const where = page.getByLabel('타일 적용 위치', { exact: true });
+      await where.selectOption({ label: FACE[face as keyof typeof FACE] });
+      const before = (await savedProject(page)).editRevision;
+      await card(page, names['tile:' + key])
+        .first()
+        .click();
+      await savedProject(page, before);
+      await where.selectOption('all');
+    }
+    if (scene.region) {
+      const { face, tile: key, left, bottom, width, height } = scene.region;
+      await tab(page, '벽 타일');
+      const where = page.getByLabel('타일 적용 위치', { exact: true });
+      await where.selectOption({ label: FACE[face] });
+      await page.getByTestId('region-add').click();
+      await expect(where.locator('option:checked')).toContainText('부분 타일');
+      // Into the lower left corner first, so any size fits.
+      for (const [label, value] of [
+        ['왼쪽 끝에서', 0],
+        ['바닥에서', 0],
+        ['폭', width],
+        ['높이', height],
+        ['왼쪽 끝에서', left],
+        ['바닥에서', bottom],
+      ] as const) {
+        const field = page.getByTestId('region-fields').getByLabel(`${label} 숫자 입력`, { exact: true });
+        await field.fill(String(value));
+        await field.press('Enter');
+        await expect(field).toHaveValue(String(value));
+      }
+      const before = (await savedProject(page)).editRevision;
+      await card(page, names['tile:' + key])
         .first()
         .click();
       await savedProject(page, before);

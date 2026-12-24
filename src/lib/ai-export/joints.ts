@@ -27,6 +27,7 @@ import {
   FIXTURE_REGION,
   projectCapture,
   projectMask,
+  rgbToLab,
   shiftMask,
   type Pixels,
   type RegionMask,
@@ -87,6 +88,86 @@ export const GLARE_SOFT_ROUGHNESS = 0.6;
  *                     a*, b* moved by one value a face (the model's mean, which the colour step takes out and reports)
  */
 export type FaceColour = { groutColour?: 'g2'; lightTint?: 't1' };
+
+/**
+ * Trial (backlog 62, docs/band-wall-20261224.md): a face the model painted with another tile (a light wall
+ * drawn black). Its light is no light of the design's tile: the design's detail times it vanished on a black
+ * wall, and the colour step then lifted the plain rest to one flat panel.
+ *   'R1'  a face with at least FAR_SHARE of its cells far off (FAR_CELL) is the design's render, small faces
+ *         too (under MIN_SHARE they are not restored at all)
+ *   'R2'  R1, and on the faces `keys` names (a wall with a region, walls of different tiles) with at least
+ *         NEAR_SHARE of cells off by NEAR_CELL, those places give no light: they take the rest of the face's
+ */
+export type FarFaces = { mode: 'R1' | 'R2'; keys?: readonly string[] };
+/** No face of 498 saved answers without such a wall has over 0.32 of its cells this far (|ΔL*|, Δa*b*). */
+export const FAR_CELL = { L: 40, ab: 25 };
+export const FAR_SHARE = 0.4;
+export const NEAR_CELL = { L: 30, ab: 20 };
+export const NEAR_SHARE = 0.08;
+const FAR_PX = 16;
+/** Which faces are the render's whole, and which pixels of the others give no light. */
+export function farFaces(
+  reference: Pixels,
+  result: Pixels,
+  mask: RegionMask,
+  shift: { dx: number; dy: number },
+  far: FarFaces,
+): { whole: Set<number>; places?: Uint8Array } {
+  const { width, height } = result;
+  const gw = Math.ceil(width / FAR_PX),
+    gh = Math.ceil(height / FAR_PX);
+  const whole = new Set<number>();
+  let places: Uint8Array | undefined;
+  mask.regions.forEach((region, index) => {
+    const label = index + 1;
+    const sums = new Float64Array(gw * gh * 7);
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < width; x++) {
+        if (mask.data[y * width + x] !== label) continue;
+        const rx = x - shift.dx,
+          ry = y - shift.dy;
+        if (rx < 0 || ry < 0 || rx >= width || ry >= height) continue;
+        const o = (y * width + x) * 4,
+          r = (ry * width + rx) * 4;
+        const a = rgbToLab(result.data[o], result.data[o + 1], result.data[o + 2]),
+          b = rgbToLab(reference.data[r], reference.data[r + 1], reference.data[r + 2]);
+        const c = (Math.floor(y / FAR_PX) * gw + Math.floor(x / FAR_PX)) * 7;
+        for (let k = 0; k < 3; k++) {
+          sums[c + k] += a[k];
+          sums[c + 3 + k] += b[k];
+        }
+        sums[c + 6]++;
+      }
+    const cells: { at: number; L: number; ab: number }[] = [];
+    for (let c = 0; c < gw * gh; c++) {
+      const n = sums[c * 7 + 6];
+      if (n < (FAR_PX * FAR_PX) / 4) continue;
+      const d = [0, 1, 2].map((k) => (sums[c * 7 + k] - sums[c * 7 + 3 + k]) / n);
+      cells.push({ at: c, L: Math.abs(d[0]), ab: Math.hypot(d[1], d[2]) });
+    }
+    if (cells.length < 2) return;
+    const over = (bound: typeof FAR_CELL) => cells.filter((c) => c.L > bound.L || c.ab > bound.ab);
+    if (over(FAR_CELL).length >= cells.length * FAR_SHARE) return void whole.add(label);
+    if (far.mode !== 'R2' || !far.keys?.includes(region.key)) return;
+    const near = over(NEAR_CELL);
+    if (near.length < cells.length * NEAR_SHARE) return;
+    // A cell around each: the edge between the two tiles is in neither light.
+    const grid = new Uint8Array(gw * gh);
+    for (const { at } of near)
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const x = (at % gw) + dx,
+            y = Math.floor(at / gw) + dy;
+          if (x >= 0 && y >= 0 && x < gw && y < gh) grid[y * gw + x] = 1;
+        }
+    places ??= new Uint8Array(width * height);
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < width; x++)
+        if (mask.data[y * width + x] === label && grid[Math.floor(y / FAR_PX) * gw + Math.floor(x / FAR_PX)])
+          places[y * width + x] = 1;
+  });
+  return { whole, ...(places ? { places } : {}) };
+}
 
 /** sRGB (0–255, fractions too) ↔ Lab by tables: a restored picture asks for millions. */
 const TABLE = 4096;
@@ -524,6 +605,8 @@ export function restoreJoints(
   detailMax: number = DETAIL_MAX,
   /** The design's fine colour and broad colour on the restored faces (FaceColour; absent: neither). */
   colour: FaceColour = {},
+  /** Trial: the faces that are the reference's whole, and the places that give no light (farFaces). */
+  far?: { whole: ReadonlySet<number>; places?: Uint8Array },
 ): Pixels {
   const { width, height } = result;
   const out = new Uint8ClampedArray(result.data);
@@ -547,6 +630,14 @@ export function restoreJoints(
   const reach = 2 * radius * 4 + 2 * CELL;
   for (const label of labels) {
     if (label === FIXTURE_REGION || label < 1) continue;
+    if (far?.whole.has(label)) {
+      for (let j = 0; j < width * height; j++)
+        if (mask.data[j] === label) {
+          const r = refAt(j);
+          for (let c = 0; c < 3; c++) out[j * 4 + c] = reference.data[r + c];
+        }
+      continue;
+    }
     let minX = width,
       minY = height,
       maxX = -1,
@@ -584,6 +675,8 @@ export function restoreJoints(
     const objects = addedObjects(local, refLum, weight);
     const lit = new Float32Array(count);
     for (let i = 0; i < count; i++) lit[i] = weight[i] && !objects[i] ? 1 : 0;
+    const off = far?.places && new Uint8Array(count).map((_, i) => weight[i] && far.places![at(i)]);
+    if (off) for (let i = 0; i < count; i++) if (off[i]) lit[i] = 0;
     if (rims?.backdrop) {
       const outside = new Float32Array(count);
       for (let i = 0; i < count; i++) if (mask.data[at(i)] === 0) outside[i] = 1;
@@ -626,6 +719,15 @@ export function restoreJoints(
       }
       return light;
     });
+    if (off)
+      for (const channel of channels) {
+        // The rest of the face's level, on the design's light.
+        const ratios: number[] = [];
+        for (let i = 0; i < count; i += 7) if (lit[i]) ratios.push(channel[i] / Math.max(1, refLight[i]));
+        if (!ratios.length) continue;
+        const level = ratios.sort((x, y) => x - y)[ratios.length >> 1];
+        for (let i = 0; i < count; i++) if (off[i]) channel[i] = level * refLight[i];
+      }
     // The model's own fine detail, against its broad light before that light is changed.
     const own = aiDetail > 0 ? new Float32Array(count) : undefined;
     if (own)
@@ -803,6 +905,8 @@ export function restoreResultJoints(input: {
   detailMax?: number;
   /** The design's fine colour and broad colour on the restored faces (FaceColour; absent: neither). */
   colour?: FaceColour;
+  /** Trial: the faces the model painted with another tile (FarFaces; absent: not looked for). */
+  far?: FarFaces;
   /**
    * The render the faces' light and detail come from instead of `behind` (or `capture`), at the
    * capture's size: the room behind the fixtures drawn at GLARE_SOFT_ROUGHNESS.
@@ -815,14 +919,18 @@ export function restoreResultJoints(input: {
   const projected = projectMask(mask, layout, size);
   const scores = faceScores(projectCapture(joints, layout, size), result, projected, frame.dx, frame.dy);
   const restored = scores.filter((face) => face.score < below);
-  if (!restored.length) return { restored, scores };
+  const reference = projectCapture(input.reference ?? input.behind ?? capture, layout, size);
+  const resultMask = input.resultMask ?? shiftMask(projected, frame.dx, frame.dy);
+  const far = input.far && farFaces(reference, result, resultMask, frame, input.far);
+  if (!restored.length && !far?.whole.size) return { restored, scores };
   const labels = new Set(
     restored.map((face) => mask.regions.findIndex((region) => region.key === face.key) + 1),
   );
+  for (const label of far?.whole ?? []) labels.add(label);
   const image = restoreJoints(
-    projectCapture(input.reference ?? input.behind ?? capture, layout, size),
+    reference,
     input.onto ?? result,
-    input.resultMask ?? shiftMask(projected, frame.dx, frame.dy),
+    resultMask,
     labels,
     frame,
     input.lightKeep ?? RESTORE_LIGHT_KEEP,
@@ -831,6 +939,7 @@ export function restoreResultJoints(input: {
     input.lightCap ?? GLARE_LIGHT_CAP,
     input.detailMax ?? DETAIL_MAX,
     input.colour,
+    far,
   );
   return { restored, scores, image };
 }

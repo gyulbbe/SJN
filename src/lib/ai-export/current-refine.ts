@@ -70,7 +70,7 @@ import {
   type TrimmedPiece,
 } from './fixture-shape';
 import { finishHoses, type HoseMode } from './hose-finish';
-import { OUTLINE_RIMS, restoreResultJoints, type JointRestore } from './joints';
+import { OUTLINE_RIMS, restoreResultJoints, type FarFaces, type JointRestore } from './joints';
 import type { FluxFixture } from './scene-contract';
 
 /**
@@ -182,6 +182,8 @@ export type RefineTuning = {
    * moved by the model's shift, as the mask they read is. Absent: none, the app.
    */
   boxesAt?: readonly BoxPlace[];
+  /** Trial only (backlog 62, docs/band-wall-20261224.md): faces the model painted with another tile (joints.ts FarFaces). Absent: the app. */
+  farFaces?: FarFaces;
   /** Pieces of these fixtures this near the model's wall colour are wall (fixture-outline.ts BATH_WALL_LIKE; false: off). */
   wallLike?: { kinds: readonly FluxFixture['kind'][]; near: number } | false;
   /** The least a ceramic's shading below and above its median is narrowed to (fixture-body.ts). */
@@ -638,6 +640,7 @@ function refineSteps(input: RefineInput): CurrentRefine {
           ...(tuning.lightCap !== undefined ? { lightCap: tuning.lightCap } : {}),
           ...(tuning.detailMax !== undefined ? { detailMax: tuning.detailMax } : {}),
           ...(input.soft ? { reference: input.soft } : {}),
+          ...(tuning.farFaces ? { far: tuning.farFaces } : {}),
           colour: {
             ...(tuning.groutColour !== false ? { groutColour: tuning.groutColour ?? 'g2' } : {}),
             ...(tuning.lightTint !== false ? { lightTint: tuning.lightTint ?? 't1' } : {}),
