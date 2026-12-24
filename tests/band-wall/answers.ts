@@ -9,7 +9,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { FLUX_MODEL } from '../../src/lib/ai-export/contract';
-import { buildFluxPrompt, FLUX_PROMPT_MAX_CHARS, regionShapeWords } from '../../src/lib/ai-export/prompt';
+import { buildFluxPrompt, regionShapeWords } from '../../src/lib/ai-export/prompt';
 import type { FluxScene } from '../../src/lib/ai-export/scene-contract';
 import { sendFlux } from '../direction-photo-methods/flux-send';
 

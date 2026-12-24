@@ -6,7 +6,7 @@
  *   --list: [[tree, id], …] instead of one tree, compared with the app's own picture and not saved unless changed
  * Output: <tree>/final-<mode>/<id>.png
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { restoreBackdrop } from '../../src/lib/ai-export/backdrop';
@@ -59,6 +59,14 @@ for (const [root, id] of answers) {
       mask.outside &&
       restoreBackdrop({ result: answer, capture, mask, layout, shift: frame })) ||
     answer;
+  if (!list) {
+    // For measure.py: how far the model moved the picture.
+    mkdirSync(join(root, 'frames'), { recursive: true });
+    writeFileSync(
+      join(root, 'frames', `${id}.json`),
+      JSON.stringify(frame.aligned ? [frame.dx, frame.dy] : [0, 0]),
+    );
+  }
   const cuts: Cut[] = [];
   for (const crop of outlineCrops(fixtures, raw)) {
     const file = join(root, 'cuts', `${id}-${crop.fixture}.png`);

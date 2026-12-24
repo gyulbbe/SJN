@@ -37,8 +37,8 @@ def cells(v, m):
     return s[ok] / n[ok][:, None]
 
 def shift_of(tree, f):
-    p = f'{ROOT}{tree}/refine-frames.json'
-    return json.load(open(p)).get(f, [0, 0]) if os.path.exists(p) else [0, 0]
+    p = f'{ROOT}{tree}/frames/{f[:-4]}.json'
+    return json.load(open(p)) if os.path.exists(p) else [0, 0]
 
 def one(tree, folder, f):
     s = f[:-11] if f[-11] == '-' else f.rsplit('-', 1)[0]

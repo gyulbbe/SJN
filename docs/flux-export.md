@@ -419,3 +419,8 @@ Workers AI binding의 `multipart: { body, contentType }`에 `input_image_0`, pro
 - AI 내보내기를 시험하는 새 장면은 먼저 `tests/real-scenes/makeable.ts`의 `assertMakeable`을 통과해야 한다. AI 변환은 After만 그리고, After에 놓을 수 없는 것(표준 샤워 등)이 있으면 어느 설비 때문인지 말하고 멈춘다. 규칙 표: [real-scenes-20261223.md](real-scenes-20261223.md) 1절.
 - `tests/real-scenes/make.spec.ts`(`npx playwright test -c tests/real-scenes/playwright.config.ts`)는 편집 화면을 눌러 32개 방을 만들고, 앱이 보내는 AI 요청을 저장된 답으로 채워 앱의 다듬기까지 돌린다. 답은 `answer.ts local|cf`가 받는다.
 - `RefineTuning.boxesAt`는 시험용이다. 옮긴 마스크를 읽는 여덟 곳에 AI의 이동만큼 옮긴 설비 상자를 준다. 앱은 쓰지 않는다. 재 본 결과는 같은 문서 5절.
+
+## 부분 타일(띠)이 있는 방의 벽 (step-188, 2026-12-24)
+
+- 지금 앱은 띠가 있거나 벽마다 타일이 다른 방에서 AI가 벽을 다른 타일로 칠하는 일이 잦다. 까닭은 띠 문장과, 옆 시점에서도 방 기준으로 부르는 벽 이름이다.
+- 시험용 스위치 두 개가 있고 앱은 쓰지 않는다. 문장은 `buildFluxPrompt(scene, { regionText: 'P0'–'P3', azimuth, shapes })`, 다듬기는 `RefineTuning.farFaces`(`R1`·`R2`)다. P3 + R2가 가장 나았지만 새 방 기준은 통과하지 못했다. 숫자와 남은 흠: [band-wall-20261224.md](band-wall-20261224.md).
