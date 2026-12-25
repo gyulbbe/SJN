@@ -218,4 +218,46 @@ const MOVED: RealScene[] = MOVED_VIEWS.map((view, i) => {
     ...(shape ? { region: { ...region(shape, view, room, i), tile: REGION_TILE[wallTile]! } } : {}),
   };
 });
-export const BAND_SCENES = [...MIXED, ...NEW, ...MOVED];
+/**
+ * Step 190 (docs/band-wall-20261224.md 10절), seed 190190: six rooms like the ones whose toilet was drawn beside
+ * its place (13 and n10: hsc606, n06: castello), for the blind sheet 28b. No region. Each toilet's wall tile,
+ * room, place and basin are not those of an earlier room; two have a floor basin behind the toilet.
+ */
+export const AGAIN_SEED = 190190;
+state = AGAIN_SEED;
+const AGAIN_TOILETS: ProductKey[] = ['hsc606', 'hsc606', 'hsc606', 'hsc606', 'castello', 'castello'];
+const AGAIN_WALLS = [
+  ...shuffled<TileKey>(['olive', 'grey', 'stone', 'wood']),
+  ...shuffled<TileKey>(['white', 'grey']),
+];
+const AGAIN_ROOMS = shuffled([
+  { w: 1.9, d: 2.2 },
+  { w: 2.2, d: 2.3 },
+  { w: 2.3, d: 1.9 },
+  { w: 2.5, d: 2.2 },
+  { w: 2.6, d: 2.5 },
+  { w: 2.8, d: 2.3 },
+]);
+const AGAIN_PLACES = shuffled([62, 65, 68, 76, 79, 82]);
+const AGAIN_FLOORS = shuffled<TileKey>(['grey', 'grey', 'stone', 'stone', 'beigeStone', 'beigeStone']);
+const AGAIN_BEHIND = new Set(shuffled([0, 1, 2, 3]).slice(0, 2));
+const AGAIN_LEFT = Math.floor(next() * 6);
+const AGAIN: RealScene[] = AGAIN_TOILETS.map((toilet, i) => {
+  const wallTile = AGAIN_WALLS[i],
+    behind = AGAIN_BEHIND.has(i),
+    view: View = i === AGAIN_LEFT ? 'left' : 'right';
+  const basin: Placed = behind
+    ? { product: 'z01l', u: 33 }
+    : { product: i % 2 ? 'wallBasin' : 'll802', face: 'back', u: 24 };
+  return {
+    id: `q${String(i + 1).padStart(2, '0')}-${behind ? 'behind' : 'toilet'}-${toilet}-${wallTile}-${view}`,
+    group: 'pair',
+    wall: wallTile === 'stone' || wallTile === 'wood' ? 'natural' : (wallTile as WallTile),
+    wallTile,
+    floorTile: AGAIN_FLOORS[i],
+    room: AGAIN_ROOMS[i],
+    view,
+    products: [{ product: toilet, u: AGAIN_PLACES[i] }, basin],
+  };
+});
+export const BAND_SCENES = [...MIXED, ...NEW, ...MOVED, ...AGAIN];
