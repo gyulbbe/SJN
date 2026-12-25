@@ -387,8 +387,9 @@ function modelToRender<T extends Scene>(
       const w = near[i] ? 1 : weight[i];
       if (!w || (kept[i] && alpha[i] < 128)) continue;
       const face = faces[i] && faces[i] !== FIXTURE_REGION;
-      // The backdrop is already the render's, but for what the fixture covered.
-      if (!face && !near[i]) continue;
+      // The backdrop is already the render's, but for what the fixture covered itself: the room's last row or
+      // column counts as backdrop too, and beside the fixture it keeps the model's line.
+      if (!face && !alpha[i]) continue;
       const o = face ? offsetOf(faces[i]) : [0, 0, 0];
       for (let c = 0; c < 3; c++) data[i * 4 + c] = w * (emptyAt(i, c) + o[c]) + (1 - w) * data[i * 4 + c];
     }

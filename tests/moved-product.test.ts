@@ -171,6 +171,27 @@ describe('placeMoved', () => {
     expect(put.cuts[0].alpha[184 * W + 94]).toBe(0);
     expect(at(put.raw, 94, 184)).toEqual([90, 90, 90]);
   });
+  it('keeps the model’s line at the room’s edge, a backdrop pixel by the mask, beside the fixture', () => {
+    // The room ends under the toilet the model drew: its foot is on row 219, the row below is backdrop.
+    const open = (m: RegionMask): RegionMask => ({
+      ...m,
+      data: m.data.map((v, i) => (i >= 220 * W ? 0 : v)),
+    });
+    const raw = structuredClone(input.raw);
+    for (let x = 0; x < W; x++) raw.data.set([200, 200, 200], (220 * W + x) * 4);
+    const { input: put } = placeMoved(
+      {
+        ...input,
+        raw,
+        mask: open(render.mask),
+        behind: { ...render.behind, mask: open(render.behind.mask) },
+      },
+      frame,
+      { mode: 'M1' },
+    );
+    expect(at(put.raw, 150, 220)).toEqual([200, 200, 200]);
+    expect(at(put.raw, 125, 200)).toEqual([90, 90, 90]);
+  });
 });
 
 it('a fixture put back leaves no piece of the render’s outside its cut-out', () => {
