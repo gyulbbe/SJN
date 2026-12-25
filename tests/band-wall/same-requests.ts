@@ -20,9 +20,8 @@ for (const d of roots) {
     mixed++;
     continue;
   }
-  for (const regionText of ['P1', 'P3'] as const)
-    for (const azimuth of [0, 90, -90, 180])
-      if (buildFluxPrompt(g.scene, { regionText, azimuth }) === buildFluxPrompt(g.scene)) same++;
-      else other++;
+  for (const azimuth of [0, 90, -90, 180] as const)
+    if (buildFluxPrompt({ ...g.scene, azimuth }) === buildFluxPrompt(g.scene)) same++;
+    else other++;
 }
 console.log({ scenes: roots.length, same, other, mixed });

@@ -36,7 +36,7 @@ for (const start of ids.split(',')) {
   try {
     const { image } = await fluxCall(
       {
-        round: 'step-189',
+        round: 'step-190',
         method: 'current',
         scene: `band-${id}`,
         seed,

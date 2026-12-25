@@ -1,6 +1,6 @@
 /**
  * Step 189 (docs/band-wall-20261224.md 8절): the request with the camera's side and the region's shape
- * (SEND_REGION_VIEW on, request-on.json of band-wall/capture.ts) through the app's own server code
+ * (request-on.json of band-wall/capture.ts; the app's request since step 190) through the app's own server code
  * (runFluxExport), its AI binding the trial's temporary Worker with the ledger. REAL CALLS, so it runs only when
  * named: BAND_PATH=<tree>:<id start>:<seed>[,…] [BAND_PATH_OUT=…]; BAND_PATH_DRY=1 compares the sentences only.
  */

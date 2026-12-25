@@ -1,6 +1,7 @@
 /**
- * Step 188: the model's answers for each sentence candidate (prompt.ts FluxPromptTuning.regionText), on local
- * FLUX only unless --cf. Trees test-results/band-wall/<app|P0…P3>/{scenes,raw,prompts}. A prompt that is the
+ * Step 188: the model's answers for each sentence, on local FLUX only. Trees test-results/band-wall/<app|P3>/
+ * {scenes,raw}: 'app' the one before step 190 (a request without the camera's side), 'P3' the app's since (P0–P2
+ * were not chosen and left the code; their answers stay). A prompt that is the
  * same as another candidate's takes its answer (the request would be the same to the byte).
  *
  * Usage: node tests/run-browser-test.mjs tests/band-wall/answers.ts [--dry] [--only id,…]
@@ -9,11 +10,11 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { FLUX_MODEL } from '../../src/lib/ai-export/contract';
-import { buildFluxPrompt, regionShapeWords } from '../../src/lib/ai-export/prompt';
+import { buildFluxPrompt, regionShape } from '../../src/lib/ai-export/prompt';
 import type { FluxScene } from '../../src/lib/ai-export/scene-contract';
 import { sendFlux } from '../direction-photo-methods/flux-send';
 
-export const PLANS = ['app', 'P0', 'P1', 'P2', 'P3'] as const;
+export const PLANS = ['app', 'P3'] as const;
 const DEV_SEEDS = [187187, 188001, 188002],
   NEW_SEEDS = [188188],
   MOVED_SEEDS = [189189];
@@ -24,28 +25,34 @@ const only = at > 0 ? process.argv[at + 1].split(',') : undefined;
 
 type Grounding = {
   scene: FluxScene;
-  azimuth: number;
+  azimuth: NonNullable<FluxScene['azimuth']>;
   faces: Record<
     string,
     { face: string; region?: { leftMm: number; topMm: number; widthMm: number; heightMm: number } }
   >;
 };
-/** Each region's words, by its surface's index. A made room has one region at most. */
+/** A made room has one region at most; a saved request may be without the side and the shape. */
 export function promptOf(g: Grounding, wide: { back: number; side: number }, plan: (typeof PLANS)[number]) {
-  if (plan === 'app') return buildFluxPrompt(g.scene);
+  const { azimuth: _azimuth, ...scene } = g.scene;
+  const surfaces = scene.surfaces.map(({ shape: _shape, ...surface }) => surface);
+  if (plan === 'app') return buildFluxPrompt({ ...scene, surfaces });
   const region = Object.values(g.faces).find((f) => f.region);
-  const shapes = g.scene.surfaces.map((surface) => {
-    if (!surface.box || !region?.region) return undefined;
-    const w = region.face === 'back' ? wide.back : wide.side,
-      r = region.region;
-    return regionShapeWords({
-      left: r.leftMm / w,
-      right: (r.leftMm + r.widthMm) / w,
-      top: r.topMm / 2400,
-      bottom: (r.topMm + r.heightMm) / 2400,
-    });
+  return buildFluxPrompt({
+    ...scene,
+    azimuth: g.azimuth,
+    surfaces: surfaces.map((surface) => {
+      if (!surface.box || !region?.region) return surface;
+      const w = region.face === 'back' ? wide.back : wide.side,
+        r = region.region;
+      const shape = regionShape({
+        left: r.leftMm / w,
+        right: (r.leftMm + r.widthMm) / w,
+        top: r.topMm / 2400,
+        bottom: (r.topMm + r.heightMm) / 2400,
+      });
+      return { ...surface, shape };
+    }),
   });
-  return buildFluxPrompt(g.scene, { regionText: plan, azimuth: g.azimuth, shapes });
 }
 
 const source = join(ROOT, 'P-app', 'scenes');

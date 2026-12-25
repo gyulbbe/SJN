@@ -194,7 +194,7 @@ function surfaceSentence(
   compact = false,
   soft = true,
   region?: RegionWords,
-  /** Trial: its wall has a region, said just before. */
+  /** Its wall has a region, said just before. */
   outside = false,
 ): string {
   const faces = surface.faces.map((face) => FACE_WORDS[face]).join(' and ');
@@ -227,12 +227,12 @@ function tileWords(surface: FluxSurface, soft: boolean): string {
   return `${colorWords(surface.color)} ${soft ? finishWord(surface.finish) : surface.finish} tiles, ${surface.tileMm.map((value) => Math.round(value)).join(' × ')} mm, ${surface.pattern === 'brick' ? 'staggered' : 'grid'} layout${grout}`;
 }
 
-/** Trial (FluxPromptTuning.regionText): what a region's sentence also says. */
+/** What the sentence of a region also says, in a request with the camera's side (arrangeWalls). */
 type RegionWords = { shape?: string };
 /**
- * The trial's sentence of a region, said before its wall's: its colour is held to its rectangle, and the last
- * thing said is the wall's own tile and colour (docs/band-wall-20261224.md: today's ends on the region's colour
- * right after naming the rest of the wall, and the model painted the whole wall with it).
+ * Such a request's sentence of a region, said before its wall's: its colour is held to its rectangle, and the last
+ * thing said is the wall's own tile and colour (docs/band-wall-20261224.md: the older one ends on the region's
+ * colour right after naming the rest of the wall, and the model painted the whole wall with it).
  */
 function regionSentence(
   surface: FluxSurface,
@@ -249,7 +249,7 @@ function regionSentence(
 }
 
 /**
- * Trial: where a wall of the room appears in the picture, by the camera's side (0 the front, 90 the right,
+ * Where a wall of the room appears in the picture, by the camera's side (0 the front, 90 the right,
  * 180 the back, −90 the left): said with the same words, "back wall" the one facing the camera. The walls
  * between the camera and the room are cut away and get no name.
  */
@@ -276,28 +276,39 @@ const SHAPE_WORDS: Record<FluxRegionShape, string> = {
   patch: 'the one small rectangle on the wall',
 };
 type RegionPlace = { left: number; top: number; right: number; bottom: number };
-/** Trial: a region's shape on its wall, from its place on the face (0–1, top = 0). */
+/** A region's shape on its wall, from its place on the face (0–1, top = 0). */
 export function regionShape(at: RegionPlace): FluxRegionShape {
   const wide = at.right - at.left,
     high = at.bottom - at.top;
   if (wide > 0.9 && high < 0.6) return at.bottom > 0.95 ? 'low' : at.top < 0.05 ? 'top' : 'middle';
   return high > 0.9 && wide < 0.6 ? 'vertical' : 'patch';
 }
-export const regionShapeWords = (at: RegionPlace): string => SHAPE_WORDS[regionShape(at)];
-/** Whether a design has a region, or walls of different tiles: the rooms the trial's sentences change. */
+/** Whether a design has a region, or walls of different tiles: the rooms arrangeWalls says otherwise. */
 export function hasMixedWalls(scene: FluxScene): boolean {
   return (
     scene.surfaces.some((surface) => surface.box) ||
     scene.surfaces.filter((surface) => surface.faces.some((face) => face !== 'floor')).length > 1
   );
 }
-/** The scene with its walls named by where the picture shows them (pictureWall). */
-function namedAsSeen(scene: FluxScene, azimuth: number): { scene: FluxScene; kept: number[] } {
-  const kept: number[] = [];
-  const surfaces = scene.surfaces.flatMap((surface, index) => {
+/**
+ * The surfaces of a room with a region or walls of different tiles as a request that says the camera's side has
+ * them said (docs/band-wall-20261224.md P3, the app since step 190): the walls named by where the picture shows
+ * them (pictureWall), each region before the wall it is on, held to its place and shape, so the wall's own tile
+ * and colour come last. `words`: the regions'; `holders`: the walls that have one. Every other room, and a
+ * request without the side (a page opened before step 190), is said as before, to the letter.
+ */
+function arrangeWalls(scene: FluxScene): {
+  scene: FluxScene;
+  words: Map<FluxSurface, RegionWords>;
+  holders: Set<FluxSurface>;
+} {
+  const words = new Map<FluxSurface, RegionWords>(),
+    holders = new Set<FluxSurface>();
+  const { azimuth } = scene;
+  if (azimuth === undefined || !hasMixedWalls(scene)) return { scene, words, holders };
+  const surfaces = scene.surfaces.flatMap((surface) => {
     const faces = surface.faces.flatMap((face) => pictureWall(face, azimuth) ?? []);
     if (!faces.length) return [];
-    kept.push(index);
     return [
       { ...surface, faces: (['floor', 'left', 'back', 'right'] as const).filter((f) => faces.includes(f)) },
     ];
@@ -306,7 +317,24 @@ function namedAsSeen(scene: FluxScene, azimuth: number): { scene: FluxScene; kep
     ...fixture,
     face: pictureWall(fixture.face, azimuth) ?? fixture.face,
   }));
-  return { scene: { ...scene, surfaces, fixtures }, kept };
+  for (const surface of surfaces)
+    if (surface.box) words.set(surface, surface.shape ? { shape: SHAPE_WORDS[surface.shape] } : {});
+  for (const surface of surfaces)
+    if (!surface.box && [...words.keys()].some((region) => surface.faces.includes(region.faces[0])))
+      holders.add(surface);
+  return {
+    scene: {
+      ...scene,
+      surfaces: [
+        ...surfaces.filter((surface) => !surface.box && !holders.has(surface)),
+        ...words.keys(),
+        ...holders,
+      ],
+      fixtures,
+    },
+    words,
+    holders,
+  };
 }
 
 /** A view that shows the ceiling: said plainly, as it is, so the model has nothing to invent there. */
@@ -401,17 +429,6 @@ export type FluxPromptTuning = {
    * prompt is as before, to the letter.
    */
   detailFirst?: boolean;
-  /**
-   * Trial (backlog 62, docs/band-wall-20261224.md): the sentences of a room with a region or walls of different
-   * tiles (hasMixedWalls); every other room's prompt is as without it, to the letter.
-   *   P0  no sentence for a region
-   *   P1  a region said before its wall and held to its rectangle, so the wall's own tile and colour come last
-   *   P2  P1, and the walls named by where the picture shows them (`azimuth`)
-   *   P3  P2, and the region's shape in words (`shapes`, by surface index)
-   */
-  regionText?: 'P0' | 'P1' | 'P2' | 'P3';
-  azimuth?: number;
-  shapes?: readonly (string | undefined)[];
 };
 
 /** A photo basin standing on the floor: scene.ts says it "floor-standing" (a standard model "pedestal"). */
@@ -422,50 +439,10 @@ export function hasFloorPhotoBasin(scene: FluxScene): boolean {
   );
 }
 
-/** A request that says where the camera looks from asks for P3; one without it gets today's sentences. */
-function sentTuning(scene: FluxScene | undefined): FluxPromptTuning {
-  if (scene?.azimuth === undefined) return {};
-  return {
-    regionText: 'P3',
-    azimuth: scene.azimuth,
-    shapes: scene.surfaces.map((surface) => surface.shape && SHAPE_WORDS[surface.shape]),
-  };
-}
-
-export function buildFluxPrompt(described: FluxScene | undefined, given: FluxPromptTuning = {}): string {
-  const tuning = { ...sentTuning(described), ...given };
+export function buildFluxPrompt(described: FluxScene | undefined, tuning: FluxPromptTuning = {}): string {
   if (described?.mode) return buildEmptyRoomPrompt(described, described.mode);
-  let scene = described;
-  const words = new Map<FluxSurface, RegionWords>(),
-    holders = new Set<FluxSurface>();
-  if (scene && tuning.regionText && hasMixedWalls(scene)) {
-    const plan = tuning.regionText;
-    if (plan === 'P0') scene = { ...scene, surfaces: scene.surfaces.filter((surface) => !surface.box) };
-    else {
-      const seen =
-        plan === 'P1'
-          ? { scene, kept: scene.surfaces.map((_, i) => i) }
-          : namedAsSeen(scene, tuning.azimuth ?? 0);
-      seen.scene.surfaces.forEach((surface, i) => {
-        if (!surface.box) return;
-        const shape = plan === 'P3' ? tuning.shapes?.[seen.kept[i]] : undefined;
-        words.set(surface, shape ? { shape } : {});
-      });
-      // The regions first, then the walls they are on.
-      const on = (surface: FluxSurface) =>
-        !surface.box && [...words.keys()].some((region) => surface.faces.includes(region.faces[0]));
-      const { surfaces } = seen.scene;
-      for (const surface of surfaces) if (on(surface)) holders.add(surface);
-      scene = {
-        ...seen.scene,
-        surfaces: [
-          ...surfaces.filter((surface) => !surface.box && !holders.has(surface)),
-          ...words.keys(),
-          ...holders,
-        ],
-      };
-    }
-  }
+  const arranged = described && arrangeWalls(described);
+  const scene = arranged?.scene;
   const cutaway = scene?.view === 'cutaway' ? FLUX_CUTAWAY_SENTENCE : '';
   if (!scene || (!scene.fixtures.length && !scene.surfaces.length && !scene.ceiling))
     return [FLUX_PROMPT, cutaway].filter(Boolean).join(' ');
@@ -481,7 +458,7 @@ export function buildFluxPrompt(described: FluxScene | undefined, given: FluxPro
       FLUX_PROMPT,
       cutaway,
       ...scene.surfaces.map((surface) =>
-        surfaceSentence(surface, compact, true, words.get(surface), holders.has(surface)),
+        surfaceSentence(surface, compact, true, arranged?.words.get(surface), arranged?.holders.has(surface)),
       ),
       scene.ceiling ? ceilingSentence(scene.ceiling) : '',
       ...scene.fixtures.slice(0, listed).map((fixture, i) => fixtureSentence(fixture, i + 1, i < detailed)),

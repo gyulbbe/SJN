@@ -122,16 +122,7 @@ export type FluxSceneTuning = {
    * 2026-12-03); "pedestal" as before (a basin on an angled stand came back a round pedestal).
    */
   photoFloorBasin?: Extract<FluxFixtureForm, 'floor-standing' | 'pedestal'>;
-  /** Instead of SEND_REGION_VIEW. */
-  regionView?: boolean;
 };
-/**
- * Whether a room with a region or walls of different tiles also says the camera's side and the region's shape
- * (prompt.ts P3, docs/band-wall-20261224.md 8절). Off: the request is byte for byte as before; every other
- * room's always is.
- */
-export const SEND_REGION_VIEW = false;
-
 /** Enum-only description of one placed fixture; undefined when it is not a known fixture kind. */
 export function describeFixture(
   fixture: FixtureInstance,
@@ -560,7 +551,6 @@ export async function buildFluxGrounding(input: {
   }
   // A region is said on its own after the faces, with where it is in image 0, largest first; one
   // with its face's own tile says nothing new and is left out.
-  const regionView = input.tuning?.regionView ?? SEND_REGION_VIEW;
   const regions: { surface: FluxSurface; area: number }[] = [];
   for (const surface of scene.surfaces) {
     const captured = surface.region && surface.roomFace ? input.surfaceBoxes?.[surface.id] : undefined;
@@ -577,16 +567,12 @@ export async function buildFluxGrounding(input: {
         faces: [surface.roomFace!],
         ...entry,
         box,
-        ...(regionView
-          ? {
-              shape: regionShape({
-                left: surface.region!.leftMm / size.width,
-                top: surface.region!.topMm / size.height,
-                right: (surface.region!.leftMm + surface.region!.widthMm) / size.width,
-                bottom: (surface.region!.topMm + surface.region!.heightMm) / size.height,
-              }),
-            }
-          : {}),
+        shape: regionShape({
+          left: surface.region!.leftMm / size.width,
+          top: surface.region!.topMm / size.height,
+          right: (surface.region!.leftMm + surface.region!.widthMm) / size.width,
+          bottom: (surface.region!.topMm + surface.region!.heightMm) / size.height,
+        }),
       },
       area: (box[2] - box[0]) * (box[3] - box[1]),
     });
@@ -613,6 +599,30 @@ export async function buildFluxGrounding(input: {
     ...(input.cutaway ? { view: 'cutaway' as const } : {}),
   };
   const side = FLUX_AZIMUTHS.find((a) => a === (input.azimuth ?? 0));
-  if (regionView && side !== undefined && hasMixedWalls(described)) described.azimuth = side;
+  // What the sentences of a room with a region or walls of different tiles need (prompt.ts arrangeWalls).
+  if (side !== undefined && hasMixedWalls(described)) described.azimuth = side;
   return { scene: described, placed };
+}
+
+/**
+ * The scene an empty-room export sends: no fixtures (a described fixture gets drawn), and neither the camera's
+ * side nor a region's shape, which its prompt does not read.
+ */
+export function emptyRoomScene(scene: FluxScene, mode: NonNullable<FluxScene['mode']>): FluxScene {
+  const sent = { ...scene, surfaces: scene.surfaces.map((surface) => ({ ...surface })), fixtures: [], mode };
+  delete sent.azimuth;
+  for (const surface of sent.surfaces) delete surface.shape;
+  return sent;
+}
+
+/**
+ * The region keys (RegionMask) of a room's walls when it has a region or walls of different tiles, none
+ * otherwise: where the finishing steps look for places the model painted with another tile (current-refine.ts
+ * `mixedWalls`).
+ */
+export function mixedWallKeys(design: Scene, described: FluxScene | undefined): string[] {
+  if (!described || !hasMixedWalls(described)) return [];
+  return design.surfaces
+    .filter((surface) => (surface.roomFace ?? surface.kind) !== 'floor')
+    .map((surface) => `surface:${surface.id}`);
 }

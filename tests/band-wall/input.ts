@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import sharp from 'sharp';
 import { restoreBackdrop } from '../../src/lib/ai-export/backdrop';
 import { framing, projectCapture, type Pixels, type RegionMask } from '../../src/lib/ai-export/color';
-import { hasMixedWalls } from '../../src/lib/ai-export/prompt';
+import { mixedWallKeys } from '../../src/lib/ai-export/scene';
+import type { Scene } from '../../src/lib/types';
 import { outlineCrops, type Cut } from '../../src/lib/ai-export/fixture-outline';
 
 export const rgba = async (file: string): Promise<Pixels> => {
@@ -72,9 +73,13 @@ export async function savedInput(root: string, id: string) {
     ...(soft ? { soft } : {}),
   };
   const faces = (grounding.faces ?? {}) as Record<string, { face: string }>;
-  // As the app would: only a room with a region or walls of different tiles.
-  const keys = hasMixedWalls(grounding.scene)
-    ? Object.keys(faces).filter((key) => faces[key].face !== 'floor')
-    : [];
-  return { input, frame, keys };
+  // As the app gives it (scene.ts mixedWallKeys), from the faces capture.ts wrote down.
+  const design = {
+    surfaces: Object.entries(faces).map(([key, { face }]) => ({
+      id: key.replace('surface:', ''),
+      roomFace: face,
+    })),
+  } as unknown as Scene;
+  const keys = mixedWallKeys(design, grounding.scene);
+  return { input: { ...input, mixedWalls: keys }, frame, keys };
 }

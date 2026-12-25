@@ -1,5 +1,5 @@
 """Step 189 5절 (docs/band-wall-20261224.md 7.5): the blind sheet 28, today's app against P3 + R2 + M1s.
-Usage: python tests/band-wall/sheet.py [out]   [--first]   (seed 189028 orders the rows and the sides; key.json keeps both)
+Usage: python tests/band-wall/sheet.py [out]   [--first | --again]   (seed 189028 orders the rows and the sides; key.json keeps both)
 Rows: 6 of the new 12 band rooms (the 4 whose two pictures differ most, the 2 least), 7 with a product put back,
 3 put back nearest the threshold. Each: the 3D, left and right whole (1:1), then the place they differ most, x3.
 """
@@ -71,9 +71,19 @@ NEAR = [
     tree('near', 'P3', '13-pair-black-right-187187'),
 ]
 
-rows = new12() + MOVED + NEAR
-rnd = random.Random(189028)
+SEED, NAME = 189028, '28: 지금 앱 대 P3+R2+M1s, -swap은 좌우 반대'
+if '--again' in sys.argv:
+    # 28b (step 190): the six rooms made after M1s was chosen, seed 190190; only those whose two pictures differ.
+    SEED, NAME = 190028, '28b: 지금 앱 대 새 기본(R2+M1s, 같은 AI 답), -swap은 좌우 반대'
+    rows = [tree('again', 'again', f[:-4]) for f in sorted(os.listdir(R + 'again/raw'))]
+    same = [r['id'] for r in rows if not diff(rgb(r['app']), rgb(r['fixed'])).any()]
+    rows = [r for r in rows if r['id'] not in same]
+    print('same to the byte:', len(same))
+else:
+    rows = new12() + MOVED + NEAR
+rnd = random.Random(SEED)
 rnd.shuffle(rows)
+assert not os.path.exists(OUT + '/ready.txt'), 'already judged or being judged'
 os.makedirs(OUT, exist_ok=True)
 font = ImageFont.truetype('C:/Windows/Fonts/malgun.ttf', 20)
 key = {}
@@ -99,5 +109,7 @@ for n, r in enumerate(rows, 1):
             g.text((px + 4, H + 38), f'{name} ×3', fill='black', font=font)
             S.paste(im.crop((x, y, x + B, y + B)).resize((Z * B, Z * B), Image.LANCZOS), (px, H + 72))
         S.save(f"{OUT}/row{'-swap' if swap else ''}-{n:02}.png")
-json.dump(dict(sheet='28: 지금 앱 대 P3+R2+M1s, -swap은 좌우 반대', seed=189028, rows=key), open(OUT + '/key.json', 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
-print(json.dumps(key, ensure_ascii=False, indent=0))
+json.dump(dict(sheet=NAME, seed=SEED, rows=key), open(OUT + '/key.json', 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+print(len(key), 'rows')
+# The last file: the supervisor looks only once it is there, and nothing here is written over after it.
+open(OUT + '/ready.txt', 'w').write('ready\n')

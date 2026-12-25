@@ -1,13 +1,11 @@
 /**
- * Trial (step 189, backlog 63, docs/band-wall-20261224.md 7절; off in the app): a toilet or basin the model
- * drew in nearly the design's shape but 20–46 px beside its place. Its cut-out then overlaps the render's
- * outline too little to be used (fixture-outline.ts MIN_IOU), so the render's outline cut the model's fixture
- * straight and kept a piece of the model's wall behind it. Before any finishing step:
- *
- * - M1: the model's fixture (and its cut-out) goes back to the design's place, and what it leaves is filled
- *   with the render without its fixtures, moved to the model's own colour of that face;
- * - M1s: M1, its size fitted too (one ratio, about the middle of its foot);
- * - M2: the model's picture stays, and the render's fixture (picture, regions and box) goes to the model's place.
+ * A toilet or basin the model drew in nearly the design's shape but 20–46 px beside its place (backlog 63,
+ * docs/band-wall-20261224.md 7절, M1s; the app since step 190). Its cut-out then overlaps the render's outline
+ * too little to be used (fixture-outline.ts MIN_IOU), so the render's outline cut the model's fixture straight
+ * and kept a piece of the model's wall behind it. Before any finishing step the model's fixture (and its
+ * cut-out) goes back to the design's place, its size fitted too (one ratio, about the middle of its foot), and
+ * what it leaves is filled with the render without its fixtures, in the model's own colour of that face. Any
+ * other picture is the same object, so every step after it reads what it did.
  */
 import {
   FIXTURE_REGION,
@@ -21,8 +19,6 @@ import type { FluxInputLayout } from './contract';
 import type { Cut } from './fixture-outline';
 import type { FluxFixture } from './scene-contract';
 
-export type MovedMode = 'M1' | 'M1s' | 'M2';
-export type MovedProducts = { mode: MovedMode; overlap?: number };
 /** Only these kinds; the scan of 559 saved answers found no moved bath. */
 export const MOVED_KINDS: readonly FluxFixture['kind'][] = ['toilet', 'basin'];
 /** Today's overlap under this (MIN_IOU), at least that once moved, and the areas' ratio within these. */
@@ -31,7 +27,7 @@ export const MOVED_OVERLAP = 0.8;
 export const MOVED_RATIO = [0.8, 1.3] as const;
 /** A neighbour whose box meets the fixture's goes along when the same move betters its own overlap by this. */
 const ALONG_GAIN = 0.05;
-/** The search's reach in result pixels, and M1s's sizes. */
+/** The search's reach in result pixels, and the sizes tried. */
 const REACH = { x: 60, y: 32 };
 const SIZES = [0.85, 0.875, 0.9, 0.925, 0.95, 0.975, 1, 1.025, 1.05, 1.075, 1.1, 1.125, 1.15];
 /** Result pixels at a cut-out's border that hold some of the model's own background. */
@@ -48,7 +44,7 @@ export type MovedGroup = {
   /** Result pixels from the design's place to where the model drew it. */
   dx: number;
   dy: number;
-  /** The design's size over the model's (M1s; 1 otherwise). */
+  /** The design's size over the model's. */
   size: number;
   /** The leading fixture's overlap now, moved, and moved and sized. */
   before: number;
@@ -191,8 +187,6 @@ export function findMoved(input: {
   renderMask: RegionMask;
   fixtures: readonly FluxFixture[];
   shift: Shift;
-  overlap?: number;
-  size?: boolean;
 }): { groups: MovedGroup[]; feet: { x: number; y: number }[] } {
   const all = pairs(input);
   const now = new Map(all.map((p) => [p.fixture, overlap(p, 0, 0)]));
@@ -203,8 +197,7 @@ export function findMoved(input: {
     .filter((p) => now.get(p.fixture)! < MOVED_BELOW)
     .map((p) => ({ p, best: bestMove(p), ratio: p.cutArea / p.renderArea }))
     .filter(
-      ({ best, ratio }) =>
-        best.iou >= (input.overlap ?? MOVED_OVERLAP) && ratio >= MOVED_RATIO[0] && ratio <= MOVED_RATIO[1],
+      ({ best, ratio }) => best.iou >= MOVED_OVERLAP && ratio >= MOVED_RATIO[0] && ratio <= MOVED_RATIO[1],
     )
     .sort((a, b) => b.p.renderArea - a.p.renderArea);
   for (const { p, best, ratio } of found) {
@@ -220,21 +213,20 @@ export function findMoved(input: {
     let size = 1,
       sized = best.iou;
     const at = foot(p);
-    if (input.size)
-      for (const s of SIZES) {
-        if (s === 1) continue;
-        const q = sizedPair(p, s, at.x - p.x, at.y - p.y);
-        for (let ey = -6; ey <= 6; ey += 2)
-          for (let ex = -16; ex <= 16; ex += 2) {
-            const iou = overlap(q, best.dx + ex, best.dy + ey, 2);
-            if (iou > sized + 0.002) {
-              sized = iou;
-              size = s;
-              dx = best.dx + ex;
-              dy = best.dy + ey;
-            }
+    for (const s of SIZES) {
+      if (s === 1) continue;
+      const q = sizedPair(p, s, at.x - p.x, at.y - p.y);
+      for (let ey = -6; ey <= 6; ey += 2)
+        for (let ex = -16; ex <= 16; ex += 2) {
+          const iou = overlap(q, best.dx + ex, best.dy + ey, 2);
+          if (iou > sized + 0.002) {
+            sized = iou;
+            size = s;
+            dx = best.dx + ex;
+            dy = best.dy + ey;
           }
-      }
+        }
+    }
     groups.push({ fixtures, dx, dy, size, before: now.get(p.fixture)!, after: best.iou, sized, ratio });
     feet.push(at);
   }
@@ -269,27 +261,17 @@ type Scene = {
 export function placeMoved<T extends Scene>(
   input: T,
   frame: { aligned: boolean; dx: number; dy: number },
-  moved: MovedProducts,
 ): { input: T; groups: MovedGroup[] } {
   const { cuts, behind, raw, layout } = input;
   if (!frame.aligned || !cuts?.length || !behind) return { input, groups: [] };
   const shift = { dx: frame.dx, dy: frame.dy };
   const size = { width: raw.width, height: raw.height };
   const renderMask = shiftMask(projectMask(input.mask, layout, size), shift.dx, shift.dy);
-  const { groups, feet } = findMoved({
-    cuts,
-    renderMask,
-    fixtures: input.fixtures,
-    shift,
-    ...(moved.overlap !== undefined ? { overlap: moved.overlap } : {}),
-    size: moved.mode === 'M1s',
-  });
+  const { groups, feet } = findMoved({ cuts, renderMask, fixtures: input.fixtures, shift });
   if (!groups.length) return { input, groups };
-  if (moved.mode === 'M2') return { input: renderToModel(input, groups, behind), groups };
   return { input: modelToRender(input, groups, feet, behind, renderMask, shift), groups };
 }
 
-/** M1, M1s. */
 function modelToRender<T extends Scene>(
   input: T,
   groups: readonly MovedGroup[],
@@ -506,76 +488,4 @@ function withoutRim(raw: Pixels, alpha: Uint8Array): Uint8ClampedArray {
       if (weight) for (let c = 0; c < 3; c++) out[i * 4 + c] = sum[c] / weight;
     }
   return out;
-}
-
-/** M2. */
-function renderToModel<T extends Scene>(
-  input: T,
-  groups: readonly MovedGroup[],
-  behind: NonNullable<Scene['behind']>,
-): T {
-  const { raw, layout } = input;
-  let { fixtures } = input;
-  const capture = { ...input.capture, data: new Uint8ClampedArray(input.capture.data) };
-  const mask = { ...input.mask, data: new Uint8Array(input.mask.data) };
-  const inCapture = {
-    x: layout.width / raw.width / layout.scale,
-    y: layout.height / raw.height / layout.scale,
-  };
-  for (const group of groups) {
-    // Boxes are shares of the model's input, the capture lies within it.
-    const boxes = group.fixtures.map((k) => fixtures[k].box!);
-    const held = (px: number, py: number, w: number, h: number) => {
-      const x = (layout.x + ((px + 0.5) / w) * layout.contentWidth) / layout.width,
-        y = (layout.y + ((py + 0.5) / h) * layout.contentHeight) / layout.height;
-      const e = 0.002;
-      return boxes.some((b) => x >= b[0] - e && x <= b[2] + e && y >= b[1] - e && y <= b[3] + e);
-    };
-    const go = (
-      w: number,
-      h: number,
-      n: number,
-      out: Uint8Array | Uint8ClampedArray,
-      from: ArrayLike<number>,
-      back: ArrayLike<number>,
-    ) => {
-      const kx = w / input.capture.width,
-        ky = h / input.capture.height;
-      const dx = Math.round(group.dx * inCapture.x * kx),
-        dy = Math.round(group.dy * inCapture.y * ky);
-      const { width: mw, height: mh } = input.mask;
-      const mine = (x: number, y: number) =>
-        held(x, y, w, h) &&
-        input.mask.data[
-          Math.min(mh - 1, Math.floor(((y + 0.5) * mh) / h)) * mw +
-            Math.min(mw - 1, Math.floor(((x + 0.5) * mw) / w))
-        ] === FIXTURE_REGION;
-      for (let y = 0; y < h; y++)
-        for (let x = 0; x < w; x++)
-          if (mine(x, y)) for (let c = 0; c < n; c++) out[(y * w + x) * n + c] = back[(y * w + x) * n + c];
-      for (let y = 0; y < h; y++)
-        for (let x = 0; x < w; x++) {
-          const tx = x + dx,
-            ty = y + dy;
-          if (tx < 0 || ty < 0 || tx >= w || ty >= h || !mine(x, y)) continue;
-          for (let c = 0; c < n; c++) out[(ty * w + tx) * n + c] = from[(y * w + x) * n + c];
-        }
-    };
-    go(capture.width, capture.height, 4, capture.data, input.capture.data, behind.image.data);
-    go(mask.width, mask.height, 1, mask.data, input.mask.data, behind.mask.data);
-    fixtures = fixtures.map((f, k) =>
-      f.box && group.fixtures.includes(k)
-        ? {
-            ...f,
-            box: [
-              f.box[0] + group.dx / raw.width,
-              f.box[1] + group.dy / raw.height,
-              f.box[2] + group.dx / raw.width,
-              f.box[3] + group.dy / raw.height,
-            ] as Box,
-          }
-        : f,
-    );
-  }
-  return { ...input, capture, mask, fixtures };
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fluxInputLayout } from '../src/lib/ai-export/contract';
-import { buildFluxGrounding, SEND_REGION_VIEW, type Box } from '../src/lib/ai-export/scene';
-import { buildFluxPrompt, regionShapeWords } from '../src/lib/ai-export/prompt';
+import { buildFluxGrounding, mixedWallKeys, type Box } from '../src/lib/ai-export/scene';
+import { buildFluxPrompt } from '../src/lib/ai-export/prompt';
 import { fluxSceneSchema, type FluxScene } from '../src/lib/ai-export/scene-contract';
 import { fluxResultNotices, readFluxCheck } from '../src/lib/ai-export/notices';
 import { DEFAULT_ROOM, createRoomSurfaces } from '../src/lib/room-geometry';
@@ -173,7 +173,7 @@ describe('regions in the AI conversion', () => {
   });
 });
 
-/** Step 189 (docs/band-wall-20261224.md 8절): the camera's side and a region's shape, off in the app. */
+/** docs/band-wall-20261224.md 8절: the camera's side and a region's shape (the app since step 190). */
 describe('the camera side and a region’s shape in the request', () => {
   const banded = () => {
     const value = scene();
@@ -188,7 +188,7 @@ describe('the camera side and a region’s shape in the request', () => {
     value.surfaces.push(band);
     return { value, boxes: { [band.id]: [0.2, 0.6, 0.8, 0.8] as Box } };
   };
-  const send = (value: Scene, boxes: Record<string, Box>, azimuth: number, regionView?: boolean) =>
+  const send = (value: Scene, boxes: Record<string, Box>, azimuth: number) =>
     buildFluxGrounding({
       snapshot: { scene: value, materials },
       reader: async () => undefined,
@@ -196,43 +196,40 @@ describe('the camera side and a region’s shape in the request', () => {
       layout: fluxInputLayout(1200, 800),
       surfaceBoxes: boxes,
       azimuth,
-      ...(regionView === undefined ? {} : { tuning: { regionView } }),
     });
-  it('is off: the request says neither, byte for byte', async () => {
-    expect(SEND_REGION_VIEW).toBe(false);
+  /** What a page opened before step 190 sends. */
+  const before = (scene: FluxScene): FluxScene => {
+    const { azimuth: _azimuth, ...rest } = scene;
+    return { ...rest, surfaces: scene.surfaces.map(({ shape: _shape, ...surface }) => surface) };
+  };
+  it('says them, and the server names the wall as the picture shows it', async () => {
     const { value, boxes } = banded();
-    const now = JSON.stringify((await send(value, boxes, 90)).scene);
-    expect(now).toBe(JSON.stringify((await send(value, boxes, 90, false)).scene));
-    expect(now).not.toMatch(/azimuth|shape/);
+    const now = (await send(value, boxes, 90)).scene;
+    expect(now.azimuth).toBe(90);
+    expect(now.surfaces.map((s) => s.shape)).toEqual(now.surfaces.map((s) => (s.box ? 'low' : undefined)));
+    expect(fluxSceneSchema.safeParse(now).success).toBe(true);
+    expect(buildFluxPrompt(now)).toContain('On the right wall, only the low horizontal band');
+    expect(buildFluxPrompt(before(now))).toContain('On the back wall, the rectangular area at x');
   });
-  it('on, says them and the server writes the trial’s P3; a room of one tile sends what it did', async () => {
+  it('says neither in a room of one wall tile', async () => {
+    const plain = (await send(scene(), {}, 90)).scene;
+    expect(JSON.stringify(plain)).not.toMatch(/azimuth|shape/);
+  });
+  it('looks for places painted with another tile on the walls of such a room only', async () => {
     const { value, boxes } = banded();
-    const off = (await send(value, boxes, 90)).scene;
-    const on = (await send(value, boxes, 90, true)).scene;
-    expect(on).toEqual({
-      ...off,
-      azimuth: 90,
-      surfaces: off.surfaces.map((s) => (s.box ? { ...s, shape: 'low' } : s)),
-    });
-    expect(fluxSceneSchema.safeParse(on).success).toBe(true);
-    expect(buildFluxPrompt(on)).toBe(
-      buildFluxPrompt(off, {
-        regionText: 'P3',
-        azimuth: 90,
-        shapes: off.surfaces.map((s) =>
-          s.box ? regionShapeWords({ left: 0, right: 1, top: 0.75, bottom: 1 }) : undefined,
-        ),
-      }),
+    const now = (await send(value, boxes, 90)).scene;
+    expect(mixedWallKeys(value, now)).toEqual(
+      value.surfaces.filter((s) => s.roomFace !== 'floor').map((s) => 'surface:' + s.id),
     );
-    expect(buildFluxPrompt(on)).not.toBe(buildFluxPrompt(off));
-    const plain = scene();
-    expect(JSON.stringify((await send(plain, {}, 90, true)).scene)).toBe(
-      JSON.stringify((await send(plain, {}, 90)).scene),
-    );
+    // The faces and the region on one of them.
+    expect(mixedWallKeys(value, now)).toHaveLength(4);
+    expect(mixedWallKeys(value, before(now))).toHaveLength(4);
+    expect(mixedWallKeys(scene(), (await send(scene(), {}, 90)).scene)).toEqual([]);
+    expect(mixedWallKeys(value, undefined)).toEqual([]);
   });
   it('refuses other sides and shapes, and takes either left out', async () => {
     const { value, boxes } = banded();
-    const on = (await send(value, boxes, -90, true)).scene;
+    const on = (await send(value, boxes, -90)).scene;
     const ok = (edit: object) => fluxSceneSchema.safeParse({ ...on, ...edit }).success;
     expect(ok({})).toBe(true);
     for (const azimuth of [45, 270, '90', null]) expect(ok({ azimuth })).toBe(false);
@@ -246,6 +243,6 @@ describe('the camera side and a region’s shape in the request', () => {
     expect(buildFluxPrompt(noShape)).toContain('only the rectangle at x');
     const { azimuth: _azimuth, ...noSide } = on;
     expect(fluxSceneSchema.safeParse(noSide).success).toBe(true);
-    expect(buildFluxPrompt(noSide)).toBe(buildFluxPrompt((await send(value, boxes, -90)).scene));
+    expect(buildFluxPrompt(noSide)).toBe(buildFluxPrompt(before(on)));
   });
 });

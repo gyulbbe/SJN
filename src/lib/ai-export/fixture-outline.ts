@@ -198,8 +198,7 @@ export function cutoutMask(input: {
    */
   attached?: AttachedRule;
   /**
-   * Trial (moved-product.ts; absent in the app): these fixtures were put back to their place and the wall
-   * around them filled, so what their used cut-outs leave of the render's fixture is wall.
+   * These fixtures were put back to their place and the wall around them filled (moved-product.ts), so what their used cut-outs leave of the render's fixture is wall.
    */
   placed?: ReadonlySet<number>;
 }): FixtureOutline {

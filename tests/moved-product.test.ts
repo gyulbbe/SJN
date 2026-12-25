@@ -4,7 +4,7 @@ import { cutoutMask, type Cut } from '../src/lib/ai-export/fixture-outline';
 import { findMoved, placeMoved } from '../src/lib/ai-export/moved-product';
 import type { FluxFixture } from '../src/lib/ai-export/scene-contract';
 
-/** Step 189's switch (docs/band-wall-20261224.md 7절): off in the app. */
+/** docs/band-wall-20261224.md 7절: a fixture drawn beside its place (step 189; the app since step 190). */
 const W = 400,
   H = 300;
 const layout = {
@@ -127,20 +127,18 @@ describe('placeMoved', () => {
       raw: picture(TOILET, [90, 90, 90], [250, 250, 250]),
       cuts: [cutOf(0, TOILET)],
     };
-    for (const mode of ['M1', 'M1s', 'M2'] as const) {
-      expect(placeMoved(inPlace, frame, { mode }).input).toBe(inPlace);
-      expect(placeMoved(input, { ...frame, aligned: false }, { mode }).input).toBe(input);
-    }
+    expect(placeMoved(inPlace, frame).input).toBe(inPlace);
+    expect(placeMoved(input, { ...frame, aligned: false }).input).toBe(input);
   });
-  it('puts the model’s fixture on its place and wall in the model’s colour where it was (M1)', () => {
-    const { input: put, groups } = placeMoved(input, frame, { mode: 'M1' });
+  it('puts the model’s fixture on its place and wall in the model’s colour where it was', () => {
+    const { input: put, groups } = placeMoved(input, frame);
     expect(groups[0]).toMatchObject({ dx: -30, dy: 0 });
     expect(at(put.raw, 225, 200)).toEqual([250, 250, 250]);
     expect(at(put.raw, 125, 200)).toEqual([90, 90, 90]);
     expect(put.cuts[0].alpha[200 * W + 225]).toBe(255);
     expect(put.cuts[0].alpha[200 * W + 125]).toBe(0);
   });
-  it('fits the size too (M1s)', () => {
+  it('fits the size too', () => {
     const large: Rect[] = [
       [170, 108, 203, 218],
       [115, 163, 203, 218],
@@ -148,25 +146,15 @@ describe('placeMoved', () => {
     const { groups } = placeMoved(
       { ...input, raw: picture(large, [90, 90, 90], [250, 250, 250]), cuts: [cutOf(0, large)] },
       frame,
-      { mode: 'M1s' },
     );
     expect(groups[0].size).toBeLessThan(0.95);
     expect(groups[0].sized).toBeGreaterThan(groups[0].after);
-  });
-  it('moves the render instead and leaves the model’s picture (M2)', () => {
-    const { input: put } = placeMoved(input, frame, { mode: 'M2' });
-    expect(put.raw).toBe(input.raw);
-    expect(at(put.capture, 195, 200)).toEqual([240, 240, 240]);
-    expect(at(put.capture, 225, 200)).toEqual([60, 60, 60]);
-    expect(put.mask.data[200 * W + 225]).toBe(1);
-    expect(put.fixtures[0].box[0]).toBeCloseTo(render.fixtures[0].box[0] - 30 / W, 6);
   });
   it('leaves a small loose piece of the cut-out behind', () => {
     const withValve = [...drawn, [60, 180, 68, 188] as Rect];
     const { input: put } = placeMoved(
       { ...input, raw: picture(withValve, [90, 90, 90], [250, 250, 250]), cuts: [cutOf(0, withValve)] },
       frame,
-      { mode: 'M1' },
     );
     expect(put.cuts[0].alpha[184 * W + 94]).toBe(0);
     expect(at(put.raw, 94, 184)).toEqual([90, 90, 90]);
@@ -187,7 +175,6 @@ describe('placeMoved', () => {
         behind: { ...render.behind, mask: open(render.behind.mask) },
       },
       frame,
-      { mode: 'M1' },
     );
     expect(at(put.raw, 150, 220)).toEqual([200, 200, 200]);
     expect(at(put.raw, 125, 200)).toEqual([90, 90, 90]);

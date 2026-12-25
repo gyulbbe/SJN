@@ -70,8 +70,8 @@ import {
   type TrimmedPiece,
 } from './fixture-shape';
 import { finishHoses, type HoseMode } from './hose-finish';
-import { OUTLINE_RIMS, restoreResultJoints, type FarFaces, type JointRestore } from './joints';
-import { placeMoved, type MovedGroup, type MovedProducts } from './moved-product';
+import { OUTLINE_RIMS, restoreResultJoints, type JointRestore } from './joints';
+import { placeMoved, type MovedGroup } from './moved-product';
 import type { FluxFixture } from './scene-contract';
 
 /**
@@ -114,7 +114,7 @@ export type CurrentRefine = {
   metal?: number[];
   /** Of those, the basins put back for the shape the model drew (S2). */
   reshaped?: number[];
-  /** tuning.movedProducts: the fixtures put right. */
+  /** The fixtures the model drew beside their place, put back (moved-product.ts). */
   moved?: MovedGroup[];
   /** With `tuning.hose` on: the pixels that took the model's hose (①) and the render's (②, in groups). */
   hoses?: {
@@ -185,10 +185,13 @@ export type RefineTuning = {
    * moved by the model's shift, as the mask they read is. Absent: none, the app.
    */
   boxesAt?: readonly BoxPlace[];
-  /** Trial only (backlog 62, docs/band-wall-20261224.md): faces the model painted with another tile (joints.ts FarFaces). Absent: the app. */
-  farFaces?: FarFaces;
-  /** Trial only (backlog 63, the same document 7절): a fixture the model drew beside its place (moved-product.ts). Absent: the app. */
-  movedProducts?: MovedProducts;
+  /**
+   * Faces the model painted with another tile (joints.ts FarFaces, R2 of docs/band-wall-20261224.md). Absent: on
+   * (the app since step 190); false: off. With `movedProducts: false` too: the app of 115b651, byte for byte.
+   */
+  farFaces?: false;
+  /** A fixture the model drew beside its place (moved-product.ts, M1s). Absent: on (step 190); false: off. */
+  movedProducts?: false;
   /** Pieces of these fixtures this near the model's wall colour are wall (fixture-outline.ts BATH_WALL_LIKE; false: off). */
   wallLike?: { kinds: readonly FluxFixture['kind'][]; near: number } | false;
   /** The least a ceramic's shading below and above its median is narrowed to (fixture-body.ts). */
@@ -396,9 +399,14 @@ type RefineInput = {
    */
   soft?: Pixels;
   cuts?: readonly Cut[];
-  /** The model's shift when it is already known (movedProducts: the one of the picture as it came). */
+  /**
+   * The walls' region keys in a room with a region or walls of different tiles (scene.ts mixedWallKeys): only there
+   * does a painted place of a wall give no light (joints.ts FarFaces). Absent: none.
+   */
+  mixedWalls?: readonly string[];
+  /** The model's shift when it is already known (moved-product.ts: the one of the picture as it came). */
   frame?: ReturnType<typeof framing>;
-  /** movedProducts M1, M1s: the fixtures put back to their place (fixture-outline.ts `placed`). */
+  /** The fixtures put back to their place (moved-product.ts; fixture-outline.ts `placed`). */
   placed?: ReadonlySet<number>;
   tuning?: RefineTuning;
 };
@@ -422,14 +430,15 @@ export const BASIN_RESHAPE = { below: 0.85, fallback: true } as const;
 export const EMPTY_CUT_BASIN = { ratio: 1.05 } as const;
 
 export function refineCurrentResult(input: RefineInput): CurrentRefine {
-  const trial = input.tuning?.movedProducts;
-  if (!trial || !input.cuts?.length || !input.behind) return refineCarried(input);
+  if (input.tuning?.movedProducts === false || !input.cuts?.length || !input.behind)
+    return refineCarried(input);
   const { raw, capture, layout } = input;
   const frame = framing(projectCapture(capture, layout, raw), raw);
-  const placed = placeMoved(input, frame, trial);
-  const back = new Set(trial.mode === 'M2' ? [] : placed.groups.flatMap((g) => g.fixtures));
-  const refined = refineCarried({ ...placed.input, frame, ...(back.size ? { placed: back } : {}) });
-  return placed.groups.length ? { ...refined, moved: placed.groups } : refined;
+  const { input: put, groups } = placeMoved(input, frame);
+  const placed = new Set(groups.flatMap((g) => g.fixtures));
+  return groups.length
+    ? { ...refineCarried({ ...put, frame, placed }), moved: groups }
+    : refineCarried({ ...input, frame });
 }
 
 function refineCarried(input: RefineInput): CurrentRefine {
@@ -662,7 +671,7 @@ function refineSteps(input: RefineInput): CurrentRefine {
           ...(tuning.lightCap !== undefined ? { lightCap: tuning.lightCap } : {}),
           ...(tuning.detailMax !== undefined ? { detailMax: tuning.detailMax } : {}),
           ...(input.soft ? { reference: input.soft } : {}),
-          ...(tuning.farFaces ? { far: tuning.farFaces } : {}),
+          ...(tuning.farFaces !== false ? { far: { keys: input.mixedWalls ?? [] } } : {}),
           colour: {
             ...(tuning.groutColour !== false ? { groutColour: tuning.groutColour ?? 'g2' } : {}),
             ...(tuning.lightTint !== false ? { lightTint: tuning.lightTint ?? 't1' } : {}),

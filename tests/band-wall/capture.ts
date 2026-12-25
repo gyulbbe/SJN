@@ -144,7 +144,8 @@ try {
           const joints = await widened.export(view, { format: 'png', mode: 'after', longEdge: edge });
           const bitmap = await createImageBitmap(blob);
           const layout = lib.fluxInputLayout(bitmap.width, bitmap.height);
-          const described = {
+          // As the app sends it (with the camera's side and the region's shape since step 190).
+          const { scene } = await lib.buildFluxGrounding({
             snapshot,
             reader,
             capture: bitmap,
@@ -154,12 +155,6 @@ try {
             ceiling: lib.visibleCeiling(regions) ? lib.VIEWER_CEILING_COLOR : undefined,
             cutaway: true,
             azimuth: view.orbit!.azimuth,
-          };
-          const { scene } = await lib.buildFluxGrounding(described);
-          // As the app would send it with SEND_REGION_VIEW on (step 189).
-          const { scene: sent } = await lib.buildFluxGrounding({
-            ...described,
-            tuning: { regionView: true },
           });
           const size = { width: bitmap.width, height: bitmap.height };
           bitmap.close();
@@ -177,7 +172,6 @@ try {
             layout,
             size,
             scene,
-            sent,
             mask: mask(regions),
             behindMask: mask(behind),
           };
@@ -216,7 +210,7 @@ try {
       design.surfaces.map((s) => ['surface:' + s.id, { face: s.roomFace, region: s.region }]),
     );
     writeFileSync(join(dir, 'grounding.json'), JSON.stringify({ scene: r.scene, azimuth, faces }, null, 1));
-    writeFileSync(join(dir, 'request-on.json'), JSON.stringify(r.sent));
+    writeFileSync(join(dir, 'request-on.json'), JSON.stringify(r.scene));
     writeFileSync(join(dir, 'layout.json'), JSON.stringify({ layout: r.layout, size: r.size }));
     // Against what the app sent.
     const [a, b] = await Promise.all(

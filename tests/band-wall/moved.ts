@@ -1,8 +1,8 @@
 /**
  * Step 189, no AI call: fixtures the model drew beside their place (moved-product.ts) on saved answers.
  *
- * Usage: node tests/run-browser-test.mjs tests/band-wall/moved.ts <list.json> <out> [--overlap 0.75] [--shard k/n]
- *          [--modes now,M1,M1s,M2]
+ * Usage: node tests/run-browser-test.mjs tests/band-wall/moved.ts <list.json> <out> [--shard k/n] [--modes now,M1s]
+ *   (step 190: M1, M2 and the threshold's trial left the code; `now` is without the move, both with R2)
  *   list: [[tree, id], …]. Every answer whose switch changes nothing is only counted, and compared to the byte
  *   with today's when --same is given.
  * Output: <out>/<tree, / as ~>/<id>/{raw,now,M1,…}.png and outline-*.png (the product's final outline),
@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import sharp from 'sharp';
 import { FIXTURE_REGION, framing, projectCapture } from '../../src/lib/ai-export/color';
 import { refineCurrentResult, type RefineTuning } from '../../src/lib/ai-export/current-refine';
-import { placeMoved, type MovedMode } from '../../src/lib/ai-export/moved-product';
+import { placeMoved } from '../../src/lib/ai-export/moved-product';
 import { savedInput, savePng } from './input';
 
 const [listFile, out] = process.argv.slice(3);
@@ -22,29 +22,28 @@ const arg = (name: string) => {
   return i > 0 ? process.argv[i + 1] : undefined;
 };
 const [k, n] = (arg('shard') ?? '0/1').split('/').map(Number);
-const overlap = arg('overlap') ? Number(arg('overlap')) : undefined;
-const modes = (arg('modes') ?? 'now,M1,M1s,M2').split(',') as ('now' | MovedMode)[];
+const modes = (arg('modes') ?? 'now,M1s').split(',') as Mode[];
+type Mode = 'now' | 'M1s';
 const same = process.argv.includes('--same');
 const list = (JSON.parse(readFileSync(listFile, 'utf8')) as [string, string][]).filter((_, i) => i % n === k);
 const rows: unknown[] = [];
 mkdirSync(out, { recursive: true });
 for (const [root, id] of list) {
-  const { input, frame, keys } = await savedInput(root, id);
+  const { input, frame } = await savedInput(root, id);
   const row: Record<string, unknown> = { root, id, frame };
   rows.push(row);
   const started = performance.now();
   // What the switch costs a picture: the framing it needs is not found again by the steps.
   const again = framing(projectCapture(input.capture, input.layout, input.raw), input.raw);
   const looked = performance.now();
-  const { groups } = placeMoved(input, again, { mode: 'M1', overlap });
+  const { groups } = placeMoved(input, again);
   row.framingMs = looked - started;
   row.findMs = performance.now() - looked;
   row.groups = groups;
-  const farFaces = { mode: 'R2' as const, keys };
-  const run = (mode: 'now' | MovedMode, far = true) => {
+  const run = (mode: Mode, far = true) => {
     const tuning: RefineTuning = {
-      ...(far ? { farFaces } : {}),
-      ...(mode === 'now' ? {} : { movedProducts: { mode, overlap } }),
+      ...(far ? {} : { farFaces: false }),
+      ...(mode === 'now' ? { movedProducts: false } : {}),
     };
     const at = performance.now();
     const refined = refineCurrentResult({ ...input, tuning });
@@ -53,9 +52,9 @@ for (const [root, id] of list) {
   if (!groups.length) {
     if (same) {
       const now = run('now', false),
-        next = run('M1', false);
+        next = run('M1s', false);
       row.same = Buffer.compare(Buffer.from(now.shown.data), Buffer.from(next.shown.data)) === 0;
-      row.ms = { now: now.ms, M1: next.ms };
+      row.ms = { now: now.ms, M1s: next.ms };
     }
     continue;
   }
@@ -78,7 +77,7 @@ for (const [root, id] of list) {
     // The model's own fixtures as this mode uses them: not a piece of its wall.
     const { width: w, height: h } = input.raw;
     const drawn = new Uint8Array(w * h);
-    const placed = mode === 'now' ? input : placeMoved(input, again, { mode, overlap }).input;
+    const placed = mode === 'now' ? input : placeMoved(input, again).input;
     for (const cut of placed.cuts)
       for (let y = 0; y < cut.height; y++)
         for (let x = 0; x < cut.width; x++)

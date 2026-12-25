@@ -24,6 +24,8 @@ import { FLUX_9B_WAIT, FLUX_CHECK_WAIT, FLUX_WAIT } from '@/lib/server-wait';
 import { ServerWaitProgress, useServerWait } from '@/components/server-wait-progress';
 import {
   buildFluxGrounding,
+  emptyRoomScene,
+  mixedWallKeys,
   visibleWalls,
   type FluxCaptureSource,
   type FluxGrounding,
@@ -253,6 +255,8 @@ export default function AiExport({
     walls?: FluxCheckWall[];
     /** Walls with a region, where another tile is intended (not a tile-layout warning). */
     regionWalls?: string[];
+    /** The walls' region keys of a room with a region or walls of different tiles (mixedWallKeys). */
+    mixedWalls?: string[];
     /** The composite export: the frame's layers and the fixtures' capture boxes. */
     composite?: { layers: RoomLayers; boxes: [number, number, number, number][] };
     /** The per-product export: the products to repaint and every close-up's silhouette on the frame. */
@@ -442,6 +446,7 @@ export default function AiExport({
             : undefined;
         state.current.image = input;
         state.current.grounding = grounding;
+        state.current.mixedWalls = mixedWallKeys(source.snapshot.scene, grounding?.scene);
         setPlaced(grounding?.placed ?? []);
         // The composite's reference is the full render: that is what the result should look like.
         const url = URL.createObjectURL(mode ? source.blob : input);
@@ -456,7 +461,7 @@ export default function AiExport({
       });
       const grounded = state.current.grounding?.scene;
       // An empty room is described without fixtures: a described fixture gets drawn.
-      const sentScene = mode && grounded ? { ...grounded, fixtures: [], mode } : mode ? undefined : grounded;
+      const sentScene = mode && grounded ? emptyRoomScene(grounded, mode) : mode ? undefined : grounded;
       let blob = await requestFluxImage(
         state.current.image,
         seed,
@@ -623,6 +628,7 @@ export default function AiExport({
             ...(color.joints ? { joints: color.joints } : {}),
             ...(color.behind && cuts ? { behind: color.behind, cuts } : {}),
             ...(color.behind?.soft ? { soft: color.behind.soft } : {}),
+            mixedWalls: state.current.mixedWalls,
           });
           if (!live.current) return;
           if (!review.framing.aligned) setColors({ status: 'reframed' });

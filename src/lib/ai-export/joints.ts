@@ -90,15 +90,15 @@ export const GLARE_SOFT_ROUGHNESS = 0.6;
 export type FaceColour = { groutColour?: 'g2'; lightTint?: 't1' };
 
 /**
- * Trial (backlog 62, docs/band-wall-20261224.md): a face the model painted with another tile (a light wall
- * drawn black). Its light is no light of the design's tile: the design's detail times it vanished on a black
- * wall, and the colour step then lifted the plain rest to one flat panel.
- *   'R1'  a face with at least FAR_SHARE of its cells far off (FAR_CELL) is the design's render, small faces
- *         too (under MIN_SHARE they are not restored at all)
- *   'R2'  R1, and on the faces `keys` names (a wall with a region, walls of different tiles) with at least
- *         NEAR_SHARE of cells off by NEAR_CELL, those places give no light: they take the rest of the face's
+ * A face the model painted with another tile (a light wall drawn black; backlog 62, docs/band-wall-20261224.md,
+ * R2; the app since step 190). Its light is no light of the design's tile: the design's detail times it vanished
+ * on a black wall, and the colour step then lifted the plain rest to one flat panel. A face with at least
+ * FAR_SHARE of its cells far off (FAR_CELL) is the design's render, small faces too (under MIN_SHARE they are not
+ * restored at all). On the faces `keys` names (the walls of a room with a region or walls of different tiles)
+ * with at least NEAR_SHARE of cells off by NEAR_CELL, those places give no light: they take the rest of the
+ * face's.
  */
-export type FarFaces = { mode: 'R1' | 'R2'; keys?: readonly string[] };
+export type FarFaces = { keys: readonly string[] };
 /** No face of 498 saved answers without such a wall has over 0.32 of its cells this far (|ΔL*|, Δa*b*). */
 export const FAR_CELL = { L: 40, ab: 25 };
 export const FAR_SHARE = 0.4;
@@ -148,7 +148,7 @@ export function farFaces(
     if (cells.length < 2) return;
     const over = (bound: typeof FAR_CELL) => cells.filter((c) => c.L > bound.L || c.ab > bound.ab);
     if (over(FAR_CELL).length >= cells.length * FAR_SHARE) return void whole.add(label);
-    if (far.mode !== 'R2' || !far.keys?.includes(region.key)) return;
+    if (!far.keys.includes(region.key)) return;
     const near = over(NEAR_CELL);
     if (near.length < cells.length * NEAR_SHARE) return;
     // A cell around each: the edge between the two tiles is in neither light.
@@ -605,7 +605,7 @@ export function restoreJoints(
   detailMax: number = DETAIL_MAX,
   /** The design's fine colour and broad colour on the restored faces (FaceColour; absent: neither). */
   colour: FaceColour = {},
-  /** Trial: the faces that are the reference's whole, and the places that give no light (farFaces). */
+  /** The faces that are the reference's whole, and the places that give no light (farFaces). */
   far?: { whole: ReadonlySet<number>; places?: Uint8Array },
 ): Pixels {
   const { width, height } = result;
