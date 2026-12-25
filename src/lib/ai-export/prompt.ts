@@ -4,6 +4,7 @@ import type {
   FluxFinish,
   FluxFixture,
   FluxFixtureKind,
+  FluxRegionShape,
   FluxScene,
   FluxSurface,
 } from './scene-contract';
@@ -267,19 +268,22 @@ export function pictureWall(
   )[face];
   return seen[turn];
 }
-/** Trial: a region's shape on its wall in words, from its place on the face (0–1, top = 0). */
-export function regionShapeWords(at: { left: number; top: number; right: number; bottom: number }): string {
+const SHAPE_WORDS: Record<FluxRegionShape, string> = {
+  low: 'the low horizontal band along the bottom of the wall',
+  top: 'the horizontal band along the top of the wall',
+  middle: 'the narrow horizontal band across the middle of the wall',
+  vertical: 'the narrow vertical band from the top to the bottom of the wall',
+  patch: 'the one small rectangle on the wall',
+};
+type RegionPlace = { left: number; top: number; right: number; bottom: number };
+/** Trial: a region's shape on its wall, from its place on the face (0–1, top = 0). */
+export function regionShape(at: RegionPlace): FluxRegionShape {
   const wide = at.right - at.left,
     high = at.bottom - at.top;
-  if (wide > 0.9 && high < 0.6)
-    return at.bottom > 0.95
-      ? 'the low horizontal band along the bottom of the wall'
-      : at.top < 0.05
-        ? 'the horizontal band along the top of the wall'
-        : 'the narrow horizontal band across the middle of the wall';
-  if (high > 0.9 && wide < 0.6) return 'the narrow vertical band from the top to the bottom of the wall';
-  return 'the one small rectangle on the wall';
+  if (wide > 0.9 && high < 0.6) return at.bottom > 0.95 ? 'low' : at.top < 0.05 ? 'top' : 'middle';
+  return high > 0.9 && wide < 0.6 ? 'vertical' : 'patch';
 }
+export const regionShapeWords = (at: RegionPlace): string => SHAPE_WORDS[regionShape(at)];
 /** Whether a design has a region, or walls of different tiles: the rooms the trial's sentences change. */
 export function hasMixedWalls(scene: FluxScene): boolean {
   return (
@@ -418,7 +422,18 @@ export function hasFloorPhotoBasin(scene: FluxScene): boolean {
   );
 }
 
-export function buildFluxPrompt(described: FluxScene | undefined, tuning: FluxPromptTuning = {}): string {
+/** A request that says where the camera looks from asks for P3; one without it gets today's sentences. */
+function sentTuning(scene: FluxScene | undefined): FluxPromptTuning {
+  if (scene?.azimuth === undefined) return {};
+  return {
+    regionText: 'P3',
+    azimuth: scene.azimuth,
+    shapes: scene.surfaces.map((surface) => surface.shape && SHAPE_WORDS[surface.shape]),
+  };
+}
+
+export function buildFluxPrompt(described: FluxScene | undefined, given: FluxPromptTuning = {}): string {
+  const tuning = { ...sentTuning(described), ...given };
   if (described?.mode) return buildEmptyRoomPrompt(described, described.mode);
   let scene = described;
   const words = new Map<FluxSurface, RegionWords>(),

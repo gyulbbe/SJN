@@ -15,7 +15,8 @@ import { sendFlux } from '../direction-photo-methods/flux-send';
 
 export const PLANS = ['app', 'P0', 'P1', 'P2', 'P3'] as const;
 const DEV_SEEDS = [187187, 188001, 188002],
-  NEW_SEEDS = [188188];
+  NEW_SEEDS = [188188],
+  MOVED_SEEDS = [189189];
 const ROOT = 'test-results/band-wall';
 const dry = process.argv.includes('--dry');
 const at = process.argv.indexOf('--only');
@@ -78,7 +79,7 @@ for (const id of readdirSync(source).sort()) {
       );
       continue;
     }
-    for (const seed of id.startsWith('n') ? NEW_SEEDS : DEV_SEEDS) {
+    for (const seed of id.startsWith('p') ? MOVED_SEEDS : id.startsWith('n') ? NEW_SEEDS : DEV_SEEDS) {
       const file = join(tree, 'raw', `${id}-${seed}.png`);
       if (existsSync(file)) continue;
       if (first) {

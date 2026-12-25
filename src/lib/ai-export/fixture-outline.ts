@@ -197,6 +197,11 @@ export function cutoutMask(input: {
    * every render fixture (a valve on the wall beside a tank) stays wall (attachedPieces).
    */
   attached?: AttachedRule;
+  /**
+   * Trial (moved-product.ts; absent in the app): these fixtures were put back to their place and the wall
+   * around them filled, so what their used cut-outs leave of the render's fixture is wall.
+   */
+  placed?: ReadonlySet<number>;
 }): FixtureOutline {
   const { renderMask, behindMask, fixtures, cuts } = input;
   const { width, height } = renderMask;
@@ -371,6 +376,8 @@ export function cutoutMask(input: {
     height,
     wallLike: input.wallLike,
   });
+  if (input.placed)
+    for (let i = 0; i < n; i++) if (candidate[i] && input.placed.has(ownIndex(own[i]))) piece[i] = PIECE_WALL;
   const kept = input.attached
     ? attachedPieces({
         planes,

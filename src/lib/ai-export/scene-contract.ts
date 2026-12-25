@@ -61,6 +61,14 @@ export type FluxFacing = (typeof FLUX_FACINGS)[number];
 
 export const fluxHex = z.string().regex(/^#[0-9a-f]{6}$/);
 export const fluxMm = z.number().finite().min(1).max(20000);
+/**
+ * The side the camera looks from, and a region's shape on its wall: what a room with a region or walls of
+ * different tiles needs for the sentences of docs/band-wall-20261224.md (P3). Both may be absent: a page opened
+ * before they existed sends neither, and gets today's sentences.
+ */
+export const FLUX_AZIMUTHS = [0, 90, 180, -90] as const;
+export const FLUX_REGION_SHAPES = ['low', 'top', 'middle', 'vertical', 'patch'] as const;
+export type FluxRegionShape = (typeof FLUX_REGION_SHAPES)[number];
 const unit = z.number().finite().min(0).max(1);
 /** [left, top, right, bottom] of image 0, 0–1. */
 const box = z
@@ -90,8 +98,11 @@ export const fluxSurfaceSchema = z
     finish: z.enum(FLUX_FINISHES),
     /** A rectangle of one face with its own tile (a region), as where it is in image 0. */
     box: box.optional(),
+    /** That rectangle's shape on its wall (FLUX_REGION_SHAPES). */
+    shape: z.enum(FLUX_REGION_SHAPES).optional(),
   })
-  .refine((surface) => !surface.box || surface.faces.length === 1, '부분 타일은 한 면에만 있어요.');
+  .refine((surface) => !surface.box || surface.faces.length === 1, '부분 타일은 한 면에만 있어요.')
+  .refine((surface) => !surface.shape || !!surface.box, '모양은 부분 타일에만 있어요.');
 /**
  * The ceiling an in-room view shows: its paint colour and the one flat light panel. Absent for the
  * front composite and older requests, which show no ceiling.
@@ -122,6 +133,8 @@ export const fluxSceneSchema = z
     ceiling: fluxCeilingSchema.optional(),
     mode: z.enum(FLUX_ROOM_MODES).optional(),
     view: z.enum(FLUX_VIEWS).optional(),
+    /** Where the camera looks from (0 the front, 90 the right, 180 the back, −90 the left). */
+    azimuth: z.literal(FLUX_AZIMUTHS).optional(),
   })
   .refine((scene) => !scene.mode || !scene.fixtures.length, '빈 방 요청에는 설비를 보내지 않아요.');
 

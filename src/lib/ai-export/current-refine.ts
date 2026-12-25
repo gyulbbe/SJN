@@ -71,6 +71,7 @@ import {
 } from './fixture-shape';
 import { finishHoses, type HoseMode } from './hose-finish';
 import { OUTLINE_RIMS, restoreResultJoints, type FarFaces, type JointRestore } from './joints';
+import { placeMoved, type MovedGroup, type MovedProducts } from './moved-product';
 import type { FluxFixture } from './scene-contract';
 
 /**
@@ -113,6 +114,8 @@ export type CurrentRefine = {
   metal?: number[];
   /** Of those, the basins put back for the shape the model drew (S2). */
   reshaped?: number[];
+  /** tuning.movedProducts: the fixtures put right. */
+  moved?: MovedGroup[];
   /** With `tuning.hose` on: the pixels that took the model's hose (①) and the render's (②, in groups). */
   hoses?: {
     revived: number;
@@ -184,6 +187,8 @@ export type RefineTuning = {
   boxesAt?: readonly BoxPlace[];
   /** Trial only (backlog 62, docs/band-wall-20261224.md): faces the model painted with another tile (joints.ts FarFaces). Absent: the app. */
   farFaces?: FarFaces;
+  /** Trial only (backlog 63, the same document 7절): a fixture the model drew beside its place (moved-product.ts). Absent: the app. */
+  movedProducts?: MovedProducts;
   /** Pieces of these fixtures this near the model's wall colour are wall (fixture-outline.ts BATH_WALL_LIKE; false: off). */
   wallLike?: { kinds: readonly FluxFixture['kind'][]; near: number } | false;
   /** The least a ceramic's shading below and above its median is narrowed to (fixture-body.ts). */
@@ -391,6 +396,10 @@ type RefineInput = {
    */
   soft?: Pixels;
   cuts?: readonly Cut[];
+  /** The model's shift when it is already known (movedProducts: the one of the picture as it came). */
+  frame?: ReturnType<typeof framing>;
+  /** movedProducts M1, M1s: the fixtures put back to their place (fixture-outline.ts `placed`). */
+  placed?: ReadonlySet<number>;
   tuning?: RefineTuning;
 };
 
@@ -413,6 +422,17 @@ export const BASIN_RESHAPE = { below: 0.85, fallback: true } as const;
 export const EMPTY_CUT_BASIN = { ratio: 1.05 } as const;
 
 export function refineCurrentResult(input: RefineInput): CurrentRefine {
+  const trial = input.tuning?.movedProducts;
+  if (!trial || !input.cuts?.length || !input.behind) return refineCarried(input);
+  const { raw, capture, layout } = input;
+  const frame = framing(projectCapture(capture, layout, raw), raw);
+  const placed = placeMoved(input, frame, trial);
+  const back = new Set(trial.mode === 'M2' ? [] : placed.groups.flatMap((g) => g.fixtures));
+  const refined = refineCarried({ ...placed.input, frame, ...(back.size ? { placed: back } : {}) });
+  return placed.groups.length ? { ...refined, moved: placed.groups } : refined;
+}
+
+function refineCarried(input: RefineInput): CurrentRefine {
   const refined = refineWithHoses(input);
   const carried = input.tuning?.carried ?? 'carried2';
   if ((carried !== 'carried2' && carried !== 'carried2-all') || !refined.carriedZone || !refined.shown)
@@ -560,7 +580,8 @@ function refineSteps(input: RefineInput): CurrentRefine {
   const tuning = input.tuning ?? {};
   const size = { width: raw.width, height: raw.height };
   const frame =
-    input.joints || input.behind ? framing(projectCapture(capture, layout, size), raw) : undefined;
+    input.frame ??
+    (input.joints || input.behind ? framing(projectCapture(capture, layout, size), raw) : undefined);
   const renderMask = frame?.aligned
     ? shiftMask(projectMask(mask, layout, size), frame.dx, frame.dy)
     : undefined;
@@ -623,6 +644,7 @@ function refineSteps(input: RefineInput): CurrentRefine {
           ...rescueOptions(tuning),
           ...(tuning.partial !== false ? { partial: tuning.partial ?? CUT_PARTIAL } : {}),
           ...(tuning.attached !== false ? { attached: ATTACHED } : {}),
+          ...(input.placed ? { placed: input.placed } : {}),
         })
       : undefined;
   const jointsWith = (outline: FixtureOutline | undefined) =>

@@ -21,8 +21,9 @@ import type { Pixels, RegionMask } from './color';
 import type { RoomLayers } from './composite';
 import type { ProductCrop } from './refine';
 import type { FluxInputLayout } from './contract';
-import { FLUX_KIND_PRIORITY } from './prompt';
+import { FLUX_KIND_PRIORITY, hasMixedWalls, regionShape } from './prompt';
 import {
+  FLUX_AZIMUTHS,
   FLUX_FIXTURE_KINDS,
   FLUX_MAX_FIXTURES,
   FLUX_MAX_SURFACES,
@@ -121,7 +122,15 @@ export type FluxSceneTuning = {
    * 2026-12-03); "pedestal" as before (a basin on an angled stand came back a round pedestal).
    */
   photoFloorBasin?: Extract<FluxFixtureForm, 'floor-standing' | 'pedestal'>;
+  /** Instead of SEND_REGION_VIEW. */
+  regionView?: boolean;
 };
+/**
+ * Whether a room with a region or walls of different tiles also says the camera's side and the region's shape
+ * (prompt.ts P3, docs/band-wall-20261224.md 8절). Off: the request is byte for byte as before; every other
+ * room's always is.
+ */
+export const SEND_REGION_VIEW = false;
 
 /** Enum-only description of one placed fixture; undefined when it is not a known fixture kind. */
 export function describeFixture(
@@ -551,6 +560,7 @@ export async function buildFluxGrounding(input: {
   }
   // A region is said on its own after the faces, with where it is in image 0, largest first; one
   // with its face's own tile says nothing new and is left out.
+  const regionView = input.tuning?.regionView ?? SEND_REGION_VIEW;
   const regions: { surface: FluxSurface; area: number }[] = [];
   for (const surface of scene.surfaces) {
     const captured = surface.region && surface.roomFace ? input.surfaceBoxes?.[surface.id] : undefined;
@@ -563,7 +573,21 @@ export async function buildFluxGrounding(input: {
     if (base && key(base) === key(entry)) continue;
     const box = toInputBox(captured, input.layout);
     regions.push({
-      surface: { faces: [surface.roomFace!], ...entry, box },
+      surface: {
+        faces: [surface.roomFace!],
+        ...entry,
+        box,
+        ...(regionView
+          ? {
+              shape: regionShape({
+                left: surface.region!.leftMm / size.width,
+                top: surface.region!.topMm / size.height,
+                right: (surface.region!.leftMm + surface.region!.widthMm) / size.width,
+                bottom: (surface.region!.topMm + surface.region!.heightMm) / size.height,
+              }),
+            }
+          : {}),
+      },
       area: (box[2] - box[0]) * (box[3] - box[1]),
     });
   }
@@ -581,14 +605,14 @@ export async function buildFluxGrounding(input: {
           }
         : { color: litColor(input.ceiling.toLowerCase(), snapshot.lighting), light: 'flat-panel' as const }
       : undefined;
-  return {
-    scene: {
-      version: 1,
-      fixtures,
-      surfaces,
-      ...(ceiling ? { ceiling } : {}),
-      ...(input.cutaway ? { view: 'cutaway' as const } : {}),
-    },
-    placed,
+  const described: FluxScene = {
+    version: 1,
+    fixtures,
+    surfaces,
+    ...(ceiling ? { ceiling } : {}),
+    ...(input.cutaway ? { view: 'cutaway' as const } : {}),
   };
+  const side = FLUX_AZIMUTHS.find((a) => a === (input.azimuth ?? 0));
+  if (regionView && side !== undefined && hasMixedWalls(described)) described.azimuth = side;
+  return { scene: described, placed };
 }

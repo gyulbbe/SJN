@@ -142,4 +142,80 @@ const MIXED: RealScene[] = [
     products: products('lc2100', 'z01l'),
   },
 ];
-export const BAND_SCENES = [...MIXED, ...NEW];
+/**
+ * Step 189 (docs/band-wall-20261224.md 7.3절), seed 189189: ten more rooms for fixtures the model draws beside
+ * their place, most seen from the side. Two have a toilet with a floor basin behind it, one only a basin; two
+ * have a region.
+ */
+export const MOVED_SEED = 189189;
+state = MOVED_SEED;
+const MOVED_VIEWS = shuffled<View>([...Array<View>(6).fill('right'), 'left', 'left', 'front', 'front']);
+const MOVED_WALLS = shuffled<TileKey>([
+  'black',
+  'black',
+  'black',
+  'white',
+  'white',
+  'grey',
+  'beige',
+  'beige',
+  'olive',
+  'stone',
+]);
+const MOVED_TOILETS = shuffled<ProductKey>([
+  'hsc606',
+  'lc500s',
+  'lc3100j',
+  'lc2100',
+  'lc3200',
+  'lc2200',
+  'castello',
+  'smart',
+  'lc500s',
+  'lc2100',
+]);
+const MOVED_ROOMS = shuffled(
+  [...Array(3)].flatMap(() => [
+    { w: 1.8, d: 2.4 },
+    { w: 2.1, d: 2.1 },
+    { w: 2.4, d: 2.4 },
+  ]),
+);
+const MOVED_FLOORS = shuffled<TileKey>([...Array(4)].flatMap(() => ['grey', 'stone', 'beigeStone'] as const));
+const WALL_BASINS = shuffled<ProductKey>([...Array(5)].flatMap(() => ['ll802', 'wallBasin'] as const));
+const sides = shuffled(MOVED_VIEWS.flatMap((v, i) => (v === 'front' ? [] : [i])));
+const BEHIND = new Set(sides.slice(0, 2)),
+  BASIN_ONLY = sides[2],
+  REGIONS = new Map<number, Shape>([
+    [sides[3], 'low'],
+    [sides[4], 'middle'],
+  ]);
+const REGION_TILE: Partial<Record<TileKey, TileKey>> = {
+  black: 'white',
+  olive: 'white',
+  white: 'black',
+  beige: 'black',
+  grey: 'wood',
+  stone: 'black',
+};
+const MOVED: RealScene[] = MOVED_VIEWS.map((view, i) => {
+  const wallTile = MOVED_WALLS[i],
+    room = MOVED_ROOMS[i % MOVED_ROOMS.length],
+    shape = REGIONS.get(i);
+  const kind = BEHIND.has(i) ? 'behind' : i === BASIN_ONLY ? 'basin' : 'toilet';
+  return {
+    id: `p${String(i + 1).padStart(2, '0')}-${kind}${shape ? `-${shape}` : ''}-${wallTile}-${view}`,
+    group: 'pair',
+    wall: wallTile === 'stone' ? 'natural' : (wallTile as WallTile),
+    wallTile,
+    floorTile: MOVED_FLOORS[i],
+    room,
+    view,
+    products:
+      kind === 'basin'
+        ? [{ product: WALL_BASINS[i], face: 'back', u: 50 }]
+        : products(MOVED_TOILETS[i], kind === 'behind' ? 'z01l' : WALL_BASINS[i]),
+    ...(shape ? { region: { ...region(shape, view, room, i), tile: REGION_TILE[wallTile]! } } : {}),
+  };
+});
+export const BAND_SCENES = [...MIXED, ...NEW, ...MOVED];
