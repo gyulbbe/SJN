@@ -5,10 +5,11 @@
  * picture the app sent (`same`: differing pixels, largest difference). `facts` also gets `azimuth`, which the
  * app's request does not carry, for the sentence candidates.
  *
- * Usage: node tests/run-browser-test.mjs tests/band-wall/capture.ts <made root> <out tree> [--only 09,13]
+ * Usage: node tests/run-browser-test.mjs tests/band-wall/capture.ts <made root> <out tree> [--only 09,13] [--src <dir>]
+ *   --src: the app code of another checkout (a git worktree), to draw the same rooms with it
  */
 import { mkdirSync, readFileSync, readdirSync, existsSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { chromium } from '@playwright/test';
 import { build } from 'esbuild';
 import sharp from 'sharp';
@@ -19,6 +20,8 @@ import { PRODUCTS, TILES, type ProductKey, type TileKey } from '../real-scenes/s
 const [made, out] = process.argv.slice(3);
 const at = process.argv.indexOf('--only');
 const only = at > 0 ? process.argv[at + 1].split(',') : undefined;
+const srcAt = process.argv.indexOf('--src');
+const src = srcAt > 0 ? resolve(process.argv[srcAt + 1]) : process.cwd();
 const AZIMUTH = { front: 0, right: 90, back: 180, left: -90 } as Record<string, number>;
 const ids = readdirSync(made).filter(
   (id) => existsSync(join(made, id, 'design.json')) && (!only || only.some((o) => id.startsWith(o))),
@@ -39,7 +42,7 @@ const bundle = await build({
       "export { VIEWER_CEILING_COLOR } from './src/lib/room-viewer/ceiling';",
       "export { GLARE_SOFT_ROUGHNESS, inputPxPerMm, widenedJointMm, widenJoints } from './src/lib/ai-export/joints';",
     ].join(''),
-    resolveDir: process.cwd(),
+    resolveDir: src,
   },
   bundle: true,
   write: false,
