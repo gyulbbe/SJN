@@ -142,6 +142,29 @@ export const CONTACT_CASES: ContactCase[] = [
   },
 ];
 
+/**
+ * Toilets of the real catalogue registered with their width and depth swapped: their side photo shows
+ * more than the registered depth, so the viewer pushes them into the room
+ * (docs/first-frame-20261226.md; bounds and anchors as registered there).
+ */
+const swapped = (name: string, widthMm: number, heightMm: number, depthMm: number): ContactCase => ({
+  name,
+  category: 'toilet',
+  widthMm,
+  heightMm,
+  depthMm,
+  photos: ['왼쪽', '오른쪽', '정면'].map((direction) => ({
+    direction,
+    bounds: { left: 0.05, top: 0.03, right: 0.95, bottom: 0.97 },
+    aspect: 1,
+    anchor: { x: 0.5, y: 0.97 },
+  })),
+});
+export const SWAPPED_CASES: ContactCase[] = [
+  swapped('HSC606 690×720×380', 690, 720, 380),
+  swapped('카스텔로 710×780×360', 710, 780, 360),
+];
+
 export function contactMaterial(c: ContactCase): MaterialVersion {
   return {
     id: 'm',
@@ -252,12 +275,8 @@ function contentBox(plane: Mesh, bounds: ProductBounds, solidBottom: number) {
   };
 }
 
-/** Builds the fixture as the viewer does and measures it from the four sides. */
-export async function measureContact(
-  scene: Scene,
-  material: MaterialVersion,
-  photos: ContactPhoto[],
-): Promise<{ sides: SideContact[]; notices: string[]; root: Object3D | undefined }> {
+/** The photos as the viewer's cache reads them, without a browser. */
+function photoCache(photos: ContactPhoto[]) {
   const cache = new ProductAssetCache(async () => undefined);
   vi.spyOn(cache, 'image').mockImplementation(async (id: string) => {
     const photo = photos[Number(id.split('-')[1])];
@@ -269,6 +288,52 @@ export async function measureContact(
       ...(photo.solidBottom !== undefined ? { solidBottom: photo.solidBottom } : {}),
     };
   });
+  return cache;
+}
+
+/**
+ * A new viewer turned through `quarters` one after another: after each, the corners of what shows of
+ * the photo, in room millimetres (the first of them is the viewer's first picture).
+ */
+export async function shownCorners(
+  scene: Scene,
+  material: MaterialVersion,
+  photos: ContactPhoto[],
+  quarters: number[],
+): Promise<Vector3[][]> {
+  const cache = photoCache(photos);
+  const result = await buildViewerFixtures(scene, { m: material }, async () => undefined, cache);
+  const seen = quarters.map((quarter) => {
+    result.updateView(cameraOn(quarter));
+    result.group.updateMatrixWorld(true);
+    const corners: Vector3[] = [];
+    result.group.traverseVisible((node) => {
+      const bounds = node.userData.contentBounds as ProductBounds | undefined;
+      if (!(node instanceof Mesh) || !bounds) return;
+      node.geometry.computeBoundingBox();
+      const { min, max } = node.geometry.boundingBox!;
+      for (const x of [bounds.left, bounds.right])
+        for (const y of [bounds.top, bounds.bottom])
+          corners.push(
+            new Vector3(min.x + x * (max.x - min.x), max.y - y * (max.y - min.y), min.z).applyMatrix4(
+              node.matrixWorld,
+            ),
+          );
+    });
+    return corners;
+  });
+  result.dispose();
+  cache.dispose();
+  return seen;
+}
+
+/** Builds the fixture as the viewer does and measures it from the four sides. */
+export async function measureContact(
+  scene: Scene,
+  material: MaterialVersion,
+  photos: ContactPhoto[],
+): Promise<{ sides: SideContact[]; notices: string[]; root: Object3D | undefined }> {
+  const cache = photoCache(photos);
   const result = await buildViewerFixtures(scene, { m: material }, async () => undefined, cache);
   const root = result.group.children[0];
   const fixture = scene.fixtures[0];

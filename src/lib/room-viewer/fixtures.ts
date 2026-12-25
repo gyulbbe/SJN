@@ -453,9 +453,13 @@ function wallPlane(room: RoomDimensions, wall: WallSide) {
         inward: wall === 'left' ? 1 : -1,
       };
 }
-/** The corners of the opaque part of the photos shown, in world space (a turned photo too). */
+/**
+ * The corners of the opaque part of the photos shown, in world space (a turned photo too). `root`'s
+ * parents are read as they stand now: a product just moved gave its photo the place before the move,
+ * in the first picture of a view only (docs/first-frame-20261226.md).
+ */
 function contentCorners(root: Object3D): Vector3[] {
-  root.updateMatrixWorld(true);
+  root.updateWorldMatrix(true, true);
   const corners: Vector3[] = [];
   root.traverseVisible((node) => {
     const bounds = node.userData.contentBounds as ProductBounds | undefined;
