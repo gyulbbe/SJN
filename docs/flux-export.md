@@ -423,4 +423,4 @@ Workers AI binding의 `multipart: { body, contentType }`에 `input_image_0`, pro
 ## 부분 타일(띠)이 있는 방의 벽 (step-188, 2026-12-24)
 
 - 지금 앱은 띠가 있거나 벽마다 타일이 다른 방에서 AI가 벽을 다른 타일로 칠하는 일이 잦다. 까닭은 띠 문장과, 옆 시점에서도 방 기준으로 부르는 벽 이름이다.
-- 시험용 스위치 두 개가 있고 앱은 쓰지 않는다. 문장은 `buildFluxPrompt(scene, { regionText: 'P0'–'P3', azimuth, shapes })`, 다듬기는 `RefineTuning.farFaces`(`R1`·`R2`)다. P3 + R2가 가장 나았지만 새 방 기준은 통과하지 못했다. 숫자와 남은 흠: [band-wall-20261224.md](band-wall-20261224.md).
+- 시험용 스위치 세 개가 있고 앱은 쓰지 않는다. 문장은 `buildFluxPrompt(scene, { regionText: 'P0'–'P3', azimuth, shapes })`, 다듬기는 `RefineTuning.farFaces`(`R1`·`R2`)다. AI가 옆으로 옮겨 그린 제품을 설계 자리로 되돌리는 `RefineTuning.movedProducts`(`M1s`, [moved-product](../src/lib/ai-export/moved-product.ts))도 있다. 고른 짝은 P3 + R2 + M1s다. 요청의 선택 칸 `azimuth`와 `surfaces[].shape`가 P3 문장을 켜며, `SEND_REGION_VIEW`(scene.ts)가 꺼져 있어 앱은 보내지 않는다. 숫자와 남은 흠: [band-wall-20261224.md](band-wall-20261224.md).
