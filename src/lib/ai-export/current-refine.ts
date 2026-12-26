@@ -491,40 +491,23 @@ function refineWithHoses(input: RefineInput): CurrentRefine {
 }
 
 function refineResult(input: RefineInput): CurrentRefine {
-  const first = refineSteps(input);
+  const ready = outlineSteps(input);
+  const known =
+    ready.firstOutline && ready.frame?.aligned && input.cuts
+      ? knownBack(input, ready.firstOutline, ready.frame)
+      : undefined;
+  const once = known && refineOnce(input, ready.firstOutline!, known);
+  if (once) return once;
+  const first = refineSteps(input, ready);
   if (!first.outline || !first.shown || !input.cuts) return first;
-  const at = fixturesFor(input, first.review.framing);
-  const metal = metalCeramics(
-    metalScores({
-      ...input,
-      fixtures: at('metalScores'),
-      shown: first.shown,
-      colourMask: first.outline.colourMask,
-    }),
-  );
-  // A white ceramic the model drew in another colour (black) goes back the same way.
-  for (const k of recolouredCeramics({
-    ...input,
-    fixtures: at('recolouredCeramics'),
-    colourMask: first.outline.colourMask,
-  }))
-    metal.add(k);
-  // A basin the model redrew as another shape goes back the same way (trial, S2).
-  const reshaped = new Set<number>();
-  const below =
-    input.tuning?.shapeBelow === false ? undefined : (input.tuning?.shapeBelow ?? BASIN_RESHAPE.below);
-  const fallback = input.tuning?.shapeFallback ?? BASIN_RESHAPE.fallback;
-  if (below !== undefined && first.review.framing.aligned) {
-    const { width, height } = input.raw;
-    const { dx, dy } = first.review.framing;
-    const renderMask = shiftMask(projectMask(input.mask, input.layout, { width, height }), dx, dy);
-    const { cuts } = trimProtrusions({ cuts: input.cuts, renderMask, fixtures: at('trimProtrusions') });
-    const used = new Set(first.outline.verdicts.filter((v) => v.used).map((v) => v.fixture));
-    for (const score of outlineScores({ cuts, renderMask, fixtures: at('outlineScores') }))
-      if (score.kind === 'basin' && score.shape < below && (used.has(score.fixture) || fallback))
-        reshaped.add(score.fixture);
-    for (const k of reshaped) metal.add(k);
-  }
+  const metal = metalIn(input, first);
+  // The outline without its dark specks (liftSpecks) is another one.
+  const { recoloured, reshaped } =
+    known && first.outline === ready.firstOutline
+      ? known
+      : knownBack(input, first.outline, first.review.framing);
+  for (const k of recoloured) metal.add(k);
+  for (const k of reshaped) metal.add(k);
   if (!metal.size) return pasteEmptyBasins(input, first);
   const again = refineSteps({ ...input, cuts: input.cuts.filter((cut) => !metal.has(cut.fixture)) });
   if (!again.shown || !again.review.framing.aligned) return first;
@@ -536,11 +519,87 @@ function refineResult(input: RefineInput): CurrentRefine {
   };
 }
 
-/** EMPTY_CUT_BASIN: the basins whose cut-out added nothing go back as the render's. */
-function pasteEmptyBasins(input: RefineInput, first: CurrentRefine): CurrentRefine {
-  if (input.tuning?.emptyCutPaste === false || !first.outline || !input.cuts) return first;
-  const empty = new Set(
-    first.outline.verdicts
+/** The ceramics that look metal in a finished picture (P1). */
+function metalIn(input: RefineInput, refined: CurrentRefine): Set<number> {
+  return metalCeramics(
+    metalScores({
+      ...input,
+      fixtures: fixturesFor(input, refined.review.framing)('metalScores'),
+      shown: refined.shown!,
+      colourMask: refined.outline!.colourMask,
+    }),
+  );
+}
+
+type KnownBack = { recoloured: Set<number>; reshaped: Set<number> };
+
+/**
+ * What goes back as the render's by the outline alone: the white ceramics the model drew in another
+ * colour (black), and the basins it redrew as another shape (S2).
+ */
+function knownBack(
+  input: RefineInput,
+  outline: FixtureOutline,
+  frame: { aligned: boolean; dx: number; dy: number },
+): KnownBack {
+  const at = fixturesFor(input, frame);
+  const recoloured = recolouredCeramics({
+    ...input,
+    fixtures: at('recolouredCeramics'),
+    colourMask: outline.colourMask,
+  });
+  const reshaped = new Set<number>();
+  const below =
+    input.tuning?.shapeBelow === false ? undefined : (input.tuning?.shapeBelow ?? BASIN_RESHAPE.below);
+  const fallback = input.tuning?.shapeFallback ?? BASIN_RESHAPE.fallback;
+  if (below !== undefined && frame.aligned) {
+    const { width, height } = input.raw;
+    const renderMask = shiftMask(
+      projectMask(input.mask, input.layout, { width, height }),
+      frame.dx,
+      frame.dy,
+    );
+    const { cuts } = trimProtrusions({ cuts: input.cuts!, renderMask, fixtures: at('trimProtrusions') });
+    const used = new Set(outline.verdicts.filter((v) => v.used).map((v) => v.fixture));
+    for (const score of outlineScores({ cuts, renderMask, fixtures: at('outlineScores') }))
+      if (score.kind === 'basin' && score.shape < below && (used.has(score.fixture) || fallback))
+        reshaped.add(score.fixture);
+  }
+  return { recoloured, reshaped };
+}
+
+/**
+ * Only the second pass, where the outline already tells what goes back as the render's (step 191:
+ * about half the time of those pictures). undefined: both passes, also when the finished
+ * picture shows a metal ceramic the outline did not tell of.
+ */
+function refineOnce(
+  input: RefineInput,
+  outline: FixtureOutline,
+  { recoloured, reshaped }: KnownBack,
+): CurrentRefine | undefined {
+  if (!input.behind) return undefined;
+  const back = new Set([...recoloured, ...reshaped]);
+  const empty = back.size ? new Set<number>() : emptyBasins(input, outline);
+  const drop = back.size ? back : empty;
+  if (!drop.size) return undefined;
+  const again = refineSteps({ ...input, cuts: input.cuts!.filter((cut) => !drop.has(cut.fixture)) });
+  if (!again.shown || !again.outline || !again.review.framing.aligned) return undefined;
+  for (const k of metalIn(input, again)) if (!drop.has(k)) return undefined;
+  const marks = back.size ? reshaped : empty;
+  return {
+    ...again,
+    shown: pasteBack(input, again, drop, marks),
+    metal: [...drop],
+    ...(marks.size ? { reshaped: [...marks] } : {}),
+  };
+}
+
+/** EMPTY_CUT_BASIN: the basins whose cut-out added nothing. */
+function emptyBasins(input: RefineInput, outline: FixtureOutline): Set<number> {
+  if (input.tuning?.emptyCutPaste === false) return new Set();
+  return new Set(
+    outline.verdicts
       .filter(
         (v) =>
           input.fixtures[v.fixture]?.kind === 'basin' &&
@@ -549,6 +608,12 @@ function pasteEmptyBasins(input: RefineInput, first: CurrentRefine): CurrentRefi
       )
       .map((v) => v.fixture),
   );
+}
+
+/** The empty basins (emptyBasins) go back as the render's. */
+function pasteEmptyBasins(input: RefineInput, first: CurrentRefine): CurrentRefine {
+  if (!first.outline || !input.cuts) return first;
+  const empty = emptyBasins(input, first.outline);
   if (!empty.size) return first;
   const again = refineResult({
     ...input,
@@ -584,7 +649,8 @@ function pasteBack(
   }).image;
 }
 
-function refineSteps(input: RefineInput): CurrentRefine {
+/** The first half of refineSteps: the frame, the trimmed cut-outs and the outline they give. */
+function outlineSteps(input: RefineInput) {
   const { raw, capture, mask, layout, fixtures } = input;
   const tuning = input.tuning ?? {};
   const size = { width: raw.width, height: raw.height };
@@ -656,6 +722,13 @@ function refineSteps(input: RefineInput): CurrentRefine {
           ...(input.placed ? { placed: input.placed } : {}),
         })
       : undefined;
+  return { frame, renderMask, at, trim, carried, cuts, firstOutline };
+}
+
+function refineSteps(input: RefineInput, ready = outlineSteps(input)): CurrentRefine {
+  const { raw, capture, mask, layout, fixtures } = input;
+  const tuning = input.tuning ?? {};
+  const { frame, renderMask, at, trim, carried, cuts, firstOutline } = ready;
   const jointsWith = (outline: FixtureOutline | undefined) =>
     input.joints && frame?.aligned
       ? restoreResultJoints({

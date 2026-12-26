@@ -194,8 +194,26 @@ export function resultToCapture(layout: FluxInputLayout, result: { width: number
     y: ((v + 0.5) / sy - layout.y) / layout.scale - 0.5,
   });
 }
-/** The render as the model saw it, at result size: white padding, bilinear resampling. */
+/** projectCapture's pictures by the render they came from: one export asks for the same ones many times. */
+const projections = new WeakMap<Pixels, { key: string; image: ReturnType<typeof projectCaptureNow> }[]>();
+/**
+ * The render as the model saw it, at result size: white padding, bilinear resampling. The picture is
+ * shared between the callers: never write to it, nor to `capture` after the first call.
+ */
 export function projectCapture(
+  capture: Pixels,
+  layout: FluxInputLayout,
+  size: { width: number; height: number },
+): ReturnType<typeof projectCaptureNow> {
+  const key = JSON.stringify([layout, size.width, size.height]);
+  const held = projections.get(capture) ?? [];
+  const hit = held.find((entry) => entry.key === key);
+  if (hit) return hit.image;
+  const image = projectCaptureNow(capture, layout, size);
+  projections.set(capture, [...held, { key, image }]);
+  return image;
+}
+function projectCaptureNow(
   capture: Pixels,
   layout: FluxInputLayout,
   size: { width: number; height: number },

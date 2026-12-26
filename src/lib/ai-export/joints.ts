@@ -420,39 +420,62 @@ export function blurInside(
   /** The blurred `weight` of an earlier call with the same weight, size and radius (its `bottom`). */
   known?: Float32Array,
 ) {
-  const rows = (source: Float32Array) => {
+  // Only the box of non-zero values, grown by the window at each pass: outside it every sum is 0.
+  type Box = [x0: number, y0: number, x1: number, y1: number];
+  const rows = (source: Float32Array, [x0, y0, x1, y1]: Box): [Float32Array, Box] => {
     const out = new Float32Array(source.length);
-    for (let y = 0; y < height; y++) {
+    const from = Math.max(0, x0 - radius),
+      to = Math.min(width, x1 + radius);
+    for (let y = y0; y < y1; y++) {
       const start = y * width;
       let sum = 0;
-      for (let i = 0; i < Math.min(width, radius + 1); i++) sum += source[start + i];
-      for (let i = 0; i < width; i++) {
+      for (let i = from; i < Math.min(width, from + radius + 1); i++) sum += source[start + i];
+      for (let i = from; i < to; i++) {
         out[start + i] = sum;
         const enter = i + radius + 1,
           leave = i - radius;
         if (enter < width) sum += source[start + enter];
-        if (leave >= 0) sum -= source[start + leave];
+        if (leave >= from) sum -= source[start + leave];
       }
     }
-    return out;
+    return [out, [from, y0, to, y1]];
   };
   // Every column's running sum at once, row by row: the memory is read in order.
-  const columns = (source: Float32Array) => {
+  const columns = (source: Float32Array, [x0, y0, x1, y1]: Box): [Float32Array, Box] => {
     const out = new Float32Array(source.length),
       sums = new Float64Array(width);
-    for (let y = 0; y < Math.min(height, radius + 1); y++)
-      for (let x = 0; x < width; x++) sums[x] += source[y * width + x];
-    for (let y = 0; y < height; y++) {
+    const from = Math.max(0, y0 - radius),
+      to = Math.min(height, y1 + radius);
+    for (let y = from; y < Math.min(height, from + radius + 1); y++)
+      for (let x = x0; x < x1; x++) sums[x] += source[y * width + x];
+    for (let y = from; y < to; y++) {
       const row = y * width,
         enter = (y + radius + 1) * width,
         leave = (y - radius) * width;
-      for (let x = 0; x < width; x++) out[row + x] = sums[x];
-      if (y + radius + 1 < height) for (let x = 0; x < width; x++) sums[x] += source[enter + x];
-      if (leave >= 0) for (let x = 0; x < width; x++) sums[x] -= source[leave + x];
+      for (let x = x0; x < x1; x++) out[row + x] = sums[x];
+      if (y + radius + 1 < height) for (let x = x0; x < x1; x++) sums[x] += source[enter + x];
+      if (y - radius >= from) for (let x = x0; x < x1; x++) sums[x] -= source[leave + x];
     }
-    return out;
+    return [out, [x0, from, x1, to]];
   };
-  const twice = (source: Float32Array) => columns(rows(columns(rows(source))));
+  const twice = (source: Float32Array) => {
+    let x0 = width,
+      y0 = height,
+      x1 = 0,
+      y1 = 0;
+    for (let y = 0; y < height; y++)
+      for (let x = 0, i = y * width; x < width; x++, i++)
+        if (source[i] !== 0) {
+          if (x < x0) x0 = x;
+          if (x >= x1) x1 = x + 1;
+          if (y < y0) y0 = y;
+          y1 = y + 1;
+        }
+    if (y1 === 0) return new Float32Array(source.length);
+    let step: [Float32Array, Box] = [source, [x0, y0, x1, y1]];
+    for (const pass of [rows, columns, rows, columns]) step = pass(...step);
+    return step[0];
+  };
   const weighted = new Float32Array(value.length);
   for (let i = 0; i < value.length; i++) weighted[i] = value[i] * weight[i];
   const top = twice(weighted),
@@ -501,20 +524,21 @@ function addedObjects(result: Pixels, refLum: Float32Array, weight: Float32Array
   const q = new Float32Array(gw * gh).fill(NaN);
   for (let c = 0; c < q.length; c++) if (n[c] >= (CELL * CELL) / 2) q[c] = ai[c] / Math.max(1, ref[c]);
   const dark = new Uint8Array(gw * gh);
-  const window = new Float32Array((2 * MEDIAN_CELLS + 1) ** 2);
   for (let cy = 0; cy < gh; cy++)
     for (let cx = 0; cx < gw; cx++) {
       const own = q[cy * gw + cx];
       if (Number.isNaN(own)) continue;
-      let k = 0;
+      let k = 0,
+        above = 0;
       for (let y = Math.max(0, cy - MEDIAN_CELLS); y <= Math.min(gh - 1, cy + MEDIAN_CELLS); y++)
         for (let x = Math.max(0, cx - MEDIAN_CELLS); x <= Math.min(gw - 1, cx + MEDIAN_CELLS); x++) {
           const value = q[y * gw + x];
-          if (!Number.isNaN(value)) window[k++] = value;
+          if (value !== value) continue;
+          k++;
+          if (own < value * OBJECT_DARKER) above++;
         }
-      if (k < 10) continue;
-      const sorted = window.subarray(0, k).sort();
-      if (own < sorted[k >> 1] * OBJECT_DARKER) dark[cy * gw + cx] = 1;
+      // own < median × OBJECT_DARKER, without sorting the window: the values from the median up are above.
+      if (k >= 10 && above >= k - (k >> 1)) dark[cy * gw + cx] = 1;
     }
   // One cell around each, for the object's soft edge and shadow.
   const out = new Uint8Array(width * height);
