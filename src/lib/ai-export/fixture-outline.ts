@@ -57,6 +57,14 @@ export const CUT_RESCUE = {
  * Supervisor's blind set 1 / 4 / 0 (step 109); held trees: 2 of 35 pictures change.
  */
 export const CUT_PARTIAL = { clip: 12, ratio: 2.5 } as const;
+/**
+ * A toilet's cut-out that passes MIN_IOU but holds under this share of the render toilet's top quarter
+ * lost its tank (a white tank right beside or before a white wall, backlog item 84, 2026-12-26): it is
+ * not used, and the render's outline keeps the tank the model drew (CUT_PARTIAL). Of 510 used toilet
+ * cut-outs 6 hold 0-0.001 of it (all six had their tank painted over with wall); the next one holds
+ * 0.43, where the model really drew the toilet lower or turned and the cut-out is right.
+ */
+export const TANK_LOST = 0.2;
 /** A render fixture pixel becomes wall only this near (sRGB distance, a few pixels' mean) the model's wall colour around. */
 export const WALL_NEAR = 30;
 /**
@@ -264,8 +272,11 @@ export function cutoutMask(input: {
     let rescue: FixtureVerdict['rescue'];
     if (input.rescueGuard && input.clipCuts) {
       // Step-44 rescue: a cut-out that passes as it is stays as it is (today's rule).
-      iou = score(original).iou;
+      const whole = score(original);
+      iou = whole.iou;
       used = iou >= MIN_IOU;
+      // TANK_LOST: it holds the body but none of the tank.
+      if (used && fixtures[original.fixture]?.kind === 'toilet' && whole.top < TANK_LOST) used = false;
       if (!used) {
         const clipped = clipCut(original, own, (label) => ownIndex(label), width, input.clipCuts);
         const s = score(clipped);

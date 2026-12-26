@@ -21,6 +21,7 @@ import {
   cutoutMask,
   liftSpecks,
   SPECK_DARK,
+  TANK_LOST,
   MIN_IOU,
   OUTLINE_PAD,
   outlineCrops,
@@ -826,6 +827,44 @@ describe('the rescue of a cut-out that fails MIN_IOU (CUT_RESCUE, 2026-11-26)', 
     expect(outline.verdicts[0]).toEqual({ fixture: 0, iou: expect.any(Number), used: true });
     expect(outline.verdicts[0].iou).toBeGreaterThanOrEqual(MIN_IOU);
     expect(run(above, {}).mask.data).toEqual(outline.mask.data);
+  });
+});
+
+describe('a used toilet cut-out without its tank (TANK_LOST, step 191)', () => {
+  const run = (kind: FluxFixture['kind'], held: (x: number, y: number) => boolean) => {
+    const facts = [{ ...toilet, kind }];
+    return cutoutMask({
+      // A tank as white as the wall: what a used cut-out misses of it turns into wall.
+      model: model((x, y) => inModel(x, y) && y >= 30),
+      renderMask,
+      behindMask,
+      fixtures: facts,
+      cuts: [cutOf(0, facts, held)],
+      ...CUT_RESCUE,
+      rescueGuard: { ...CUT_RESCUE.rescueGuard },
+      partial: CUT_PARTIAL,
+    });
+  };
+  // The render's toilet is rows 20–60, its top quarter rows 20–30.
+  const below = (from: number) => (x: number, y: number) => y >= from && inRender(x, y);
+
+  it('keeps the render outline, though the cut-out passes MIN_IOU', () => {
+    const { mask, verdicts } = run('toilet', below(30));
+    expect(verdicts[0].iou).toBeGreaterThanOrEqual(MIN_IOU);
+    expect(verdicts[0]).toMatchObject({ used: false, partial: { used: true } });
+    expect(label(mask, 50, 22)).toBe(FIXTURE_REGION);
+  });
+  it('uses it as it is once it holds more than TANK_LOST of the top quarter', () => {
+    // Three of the ten rows: the model drew the toilet lower.
+    const { mask, verdicts } = run('toilet', below(27));
+    expect(TANK_LOST).toBeLessThan(0.3);
+    expect(verdicts[0]).toEqual({ fixture: 0, iou: expect.any(Number), used: true });
+    expect(label(mask, 50, 22)).toBe(1);
+  });
+  it.each(['basin', 'bath'] as const)('leaves a %s as before', (kind) => {
+    const { mask, verdicts } = run(kind, below(30));
+    expect(verdicts[0]).toEqual({ fixture: 0, iou: expect.any(Number), used: true });
+    expect(label(mask, 50, 22)).toBe(1);
   });
 });
 
