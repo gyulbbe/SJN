@@ -3,10 +3,10 @@
  * again with the fixed code. Each room keeps its saved answer's sentence, seed and maker; a sentence that would
  * differ stops the run, a refusal too, and nothing is retried. At most MOST calls ever (the item's ledger).
  *
- * Usage: CF_ITEM=first-frame CF_ITEM_CAP=<corrected neurons> node tests/run-browser-test.mjs
+ * Usage: CF_ITEM=<first-frame | first-frame-b> CF_ITEM_CAP=<corrected neurons> node tests/run-browser-test.mjs
  *          tests/band-wall/first-frame.ts <list.json> [--dry]
  *   list: [{ from: <scene folder to ask>, id: <room-seed>, said: <the saved answer's prompt.txt>, engine, to }]
- * Writes test-results/first-frame/<to>/{scenes,raw} (`to`: the maker's name when not given).
+ * Writes test-results/<item>/<to>/{scenes,raw} (`to`: the maker's name when not given).
  */
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -17,15 +17,17 @@ import { sendFlux } from '../direction-photo-methods/flux-send';
 import { fluxCall, ledgerRows, StopRun } from '../export-photoreal/ai';
 import { fluxNeurons } from '../export-photoreal/budget';
 
-const MOST = 14;
-const LEDGER = 'test-results/first-frame/cf-ledger.jsonl';
+// The second round (sheet 34b): both captures of the 12 rooms with one new seed each, in its own folder.
+const ITEM = process.env.CF_ITEM ?? 'first-frame';
+const MOST = ITEM === 'first-frame-b' ? 24 : 14;
+const LEDGER = `test-results/${ITEM}/cf-ledger.jsonl`;
 type Entry = { from: string; id: string; said: string; engine: 'cf' | 'local'; to?: string };
 const list = JSON.parse(readFileSync(process.argv[3], 'utf8')) as Entry[];
 const dry = process.argv.includes('--dry');
 for (const { from, id, said, engine, to } of list) {
   const room = id.replace(/-\d+$/, ''),
     seed = Number(id.split('-').at(-1));
-  const tree = join('test-results/first-frame', to ?? engine);
+  const tree = join('test-results', ITEM, to ?? engine);
   const file = join(tree, 'raw', `${id}.png`);
   if (existsSync(file)) continue;
   const prompt = buildFluxPrompt(JSON.parse(readFileSync(join(from, 'request-on.json'), 'utf8')));
@@ -57,7 +59,7 @@ for (const { from, id, said, engine, to } of list) {
       {
         round: 'step-191',
         method: 'current',
-        scene: `first-frame-${room}`,
+        scene: `${ITEM}-${to ? to + '-' : ''}${room}`,
         seed,
         model: FLUX_MODEL,
         estimate: fluxNeurons([{ width, height }], output),

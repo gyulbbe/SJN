@@ -131,4 +131,17 @@ test('four-views', async ({ page }) => {
     await page.waitForTimeout(2500);
     await viewer.screenshot({ path: `${OUT}/viewer-${side}.png` });
   }
+  // Opened again at the saved right view: the viewer's very first picture, and the picture it downloads.
+  await viewer.getByRole('button', { name: '왼쪽 90°', exact: true }).click();
+  await viewer.getByRole('button', { name: '왼쪽 90°', exact: true }).click();
+  await expect(viewer.getByText('프로젝트에 시점 저장됨')).toBeVisible();
+  await page.waitForTimeout(2500);
+  await page.reload();
+  await page.getByRole('button', { name: '공간 둘러보기', exact: true }).click({ timeout: 60_000 });
+  await expect(viewer).toBeVisible();
+  await page.waitForTimeout(4000);
+  await viewer.screenshot({ path: `${OUT}/viewer-reopened.png` });
+  const download = page.waitForEvent('download', { timeout: 90_000 });
+  await viewer.getByRole('button', { name: '현재 시점 다운로드', exact: true }).click();
+  await (await download).saveAs(`${OUT}/viewer-download.png`);
 });
