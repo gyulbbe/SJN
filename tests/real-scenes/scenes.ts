@@ -156,9 +156,7 @@ let features = 0;
  * The app starts a wall product in the middle of its wall, over whatever stands on the floor there: what
  * shares the wall in front is put side by side, as a person drags it (typed as 면 가로 위치).
  */
-function sideBySide(products: Placed[], feature?: RealScene['feature']): Placed[] {
-  // A product the app put behind the ledge is moved out in front of it (docs 4절).
-  if (feature === 'ledge') return products.map((p) => ({ ...p, v: 21 }));
+function sideBySide(products: Placed[]): Placed[] {
   if (!products.some((p) => p.face === 'back')) return products;
   const front = products.filter((p) => !p.face || p.face === 'back');
   const wallLeft = (p: Placed) =>
@@ -210,7 +208,7 @@ export const SCENES: RealScene[] = GROUPS.map((group, i) => {
     floorTile: FLOOR[wall][Math.floor(next() * 3)],
     room: group === 'bath' || products.some((p) => p.product === 'bath') ? { w: 3, d: 2.4 } : room,
     view: VIEWS[i],
-    products: sideBySide(products, feature),
+    products: sideBySide(products),
     ...(feature ? { feature } : {}),
     ...(BANDS.has(i) ? { band: BAND_TILE[wall] } : {}),
     ...(SMC.has(i) ? { smc: true as const } : {}),

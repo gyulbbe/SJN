@@ -50,7 +50,16 @@ import styles from './inspector-angles.module.css';
 import PhotoLightingControl from './photo-lighting-control';
 import StandardModelSwitch from './standard-model-switch';
 import WallContactSwitch, { WallInstallNote } from './wall-contact-switch';
-import { applyWallContact, behindWall, freeWallSlot, type WallSide } from '@/lib/room-wall-contact';
+import {
+  attachToBack,
+  backContact,
+  behindWall,
+  freeWallSlot,
+  keptAgainst,
+  ledgeBlocks,
+  markContact,
+  type WallSide,
+} from '@/lib/room-wall-contact';
 
 const WALL_NAMES: Record<WallSide, string> = { back: '정면 벽', left: '왼쪽 벽', right: '오른쪽 벽' };
 /**
@@ -62,7 +71,7 @@ function setFace(scene: Scene, id: string, face: RoomFace) {
   if (!product?.roomPlacement) return;
   product.roomPlacement.face = face;
   // A wall product always touches its wall; "벽에 붙이기" is a floor product's.
-  if (face !== 'floor') delete product.roomPlacement.againstWall;
+  if (face !== 'floor') markContact(product.roomPlacement, undefined);
   if (product.reconstruction?.version === 2 && scene.room)
     product.reconstruction.baseHeightMm =
       face === 'floor' ? 0 : (1 - product.roomPlacement.v) * scene.room.heightMm;
@@ -339,8 +348,12 @@ export default function Inspector({
   const wallContact =
     !!s.room && fixture?.roomPlacement?.face === 'floor'
       ? {
-          on: !!fixture.roomPlacement.againstWall,
+          on: keptAgainst(fixture.roomPlacement),
           wallName: behind && WALL_NAMES[behind],
+          // Its back is on the ledge there, or would be with the switch on.
+          ledge:
+            !fixture.roomPlacement.againstWall &&
+            !!backContact(s.room, fixture, materials, s.wallFeatures, 'shown')?.mm,
         }
       : undefined;
   // A wall product always touches its wall; one standing on the other kind of face than its
@@ -882,14 +895,13 @@ export default function Inspector({
                 <WallContactSwitch
                   on={wallContact.on}
                   wallName={wallContact.wallName}
+                  ledge={wallContact.ledge}
                   disabled={!writable || fixture.locked || !!st.draft}
                   onToggle={(on) =>
                     changeFixture((v) => {
                       if (!v.roomPlacement) return;
-                      if (on) {
-                        v.roomPlacement.againstWall = true;
-                        if (s.room) applyWallContact(s.room, v, materials, 'shown');
-                      } else delete v.roomPlacement.againstWall;
+                      if (!on) markContact(v.roomPlacement, undefined);
+                      else if (s.room) attachToBack(s.room, v, materials, s.wallFeatures);
                     })
                   }
                 />
@@ -999,15 +1011,21 @@ export default function Inspector({
                     const ownBox = fixtureSlotBox(fixture, materials);
                     const obstacles =
                       fixture.roomPlacement && slotObstacles(s, fixture.roomPlacement.face, materials);
-                    // A copy of a product against its wall goes along that wall when there is room.
+                    // A copy of a product against its wall or ledge goes along that wall when there is room.
                     const atWall =
-                      fixture.roomPlacement?.againstWall && s.room && ownBox && obstacles
+                      keptAgainst(fixture.roomPlacement) &&
+                      fixture.roomPlacement &&
+                      s.room &&
+                      ownBox &&
+                      obstacles
                         ? freeWallSlot(
                             s.room,
                             { ...fixture, roomPlacement: { ...fixture.roomPlacement } },
                             materials,
                             ownBox,
                             obstacles,
+                            'shown',
+                            s.wallFeatures,
                           )
                         : undefined;
                     const slot =
@@ -1015,6 +1033,10 @@ export default function Inspector({
                       (fixture.roomPlacement && s.room && ownBox && obstacles
                         ? findFreeSlot(s.room, fixture.roomPlacement.face, ownBox, obstacles, {
                             defaultSlot: { u: fixture.roomPlacement.u, v: fixture.roomPlacement.v },
+                            blocks:
+                              fixture.roomPlacement.face === 'floor'
+                                ? ledgeBlocks(s.room, ownBox.heightMm, s.wallFeatures)
+                                : [],
                           })
                         : undefined);
                     setViewError('');
@@ -1030,8 +1052,6 @@ export default function Inspector({
                               ...structuredClone(fixture.roomPlacement),
                               u: slot.u,
                               v: slot.v,
-                              // Off the wall when the wall had no room for it.
-                              ...(atWall ? {} : { againstWall: undefined }),
                             },
                           }
                         : {
@@ -1055,6 +1075,8 @@ export default function Inspector({
                     ) {
                       clone.reconstruction.baseHeightMm = (1 - clone.roomPlacement.v) * s.room.heightMm;
                     }
+                    if (clone.roomPlacement && keptAgainst(fixture.roomPlacement))
+                      markContact(clone.roomPlacement, atWall && (atWall.ledge ? 'ledge' : 'wall'));
                     st.changeProject((project) => {
                       getEditingScene(project, st.editing).fixtures.push(clone);
                       const usage =
@@ -1221,7 +1243,8 @@ export default function Inspector({
                             if (v.roomPlacement) {
                               v.roomPlacement.u = Math.max(0, Math.min(1, n / 100));
                               // A typed distance from a side wall it was kept against lets it go.
-                              if (behind === 'left' || behind === 'right') delete v.roomPlacement.againstWall;
+                              if (behind === 'left' || behind === 'right')
+                                markContact(v.roomPlacement, undefined);
                             } else v.position.x = n / 100;
                           }),
                         -100,
@@ -1238,7 +1261,7 @@ export default function Inspector({
                             if (v.roomPlacement) {
                               v.roomPlacement.v = Math.max(0, Math.min(1, n / 100));
                               // A typed depth for a product kept against the back wall lets it go.
-                              if (behind === 'back') delete v.roomPlacement.againstWall;
+                              if (behind === 'back') markContact(v.roomPlacement, undefined);
                             } else v.position.y = n / 100;
                           }),
                         -100,

@@ -59,18 +59,21 @@ export function WallInstallNote({
 }
 
 /**
- * "벽에 붙이기": keeps a floor product with its back on the wall behind it (src/lib/room-wall-contact.ts).
- * The inspector changes the scene (one undo step each way); this only draws the switch.
+ * "벽에 붙이기": keeps a floor product with its back on the wall behind it (src/lib/room-wall-contact.ts),
+ * or on the front of the ledge there. The inspector changes the scene (one undo step each way); this only draws the switch.
  */
 export default function WallContactSwitch({
   on,
   wallName,
+  ledge,
   disabled,
   onToggle,
 }: {
   on: boolean;
   /** The wall behind the product in words; none when its back is to the open front. */
   wallName?: string;
+  /** A ledge stands on that wall behind the product: its front is what the product touches. */
+  ledge?: boolean;
   disabled: boolean;
   onToggle: (on: boolean) => void;
 }) {
@@ -97,8 +100,12 @@ export default function WallContactSwitch({
         {unavailable
           ? '‘뒤’ 각도라 제품의 뒤가 열린 앞쪽을 봐요. 붙일 벽이 없어요.'
           : on
-            ? `제품의 뒤가 ${wallName}에 닿아 있어요. 방 크기나 각도가 바뀌어도 붙어 있어요.`
-            : `켜면 제품의 뒤를 ${wallName}에 붙여요. 벽 가까이 끌어도 붙어요.`}
+            ? ledge
+              ? '제품의 뒤가 젠다이 앞에 닿아 있어요. 젠다이나 방 크기, 각도가 바뀌어도 붙어 있어요.'
+              : `제품의 뒤가 ${wallName}에 닿아 있어요. 방 크기나 각도가 바뀌어도 붙어 있어요.`
+            : ledge
+              ? '켜면 제품의 뒤를 젠다이 앞에 붙여요. 젠다이 가까이 끌어도 붙어요.'
+              : `켜면 제품의 뒤를 ${wallName}에 붙여요. 벽 가까이 끌어도 붙어요.`}
       </p>
     </div>
   );

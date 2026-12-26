@@ -162,7 +162,7 @@ export async function renderScene(spec: SceneSpec): Promise<SceneResult> {
         room,
         fixture,
         aspect,
-        fixture.roomPlacement!.againstWall ? wall : undefined,
+        fixture.roomPlacement!.againstWall && wall ? { wall, mm: 0 } : undefined,
         viewDirection(view.direction) ?? '정면',
       );
     } catch {

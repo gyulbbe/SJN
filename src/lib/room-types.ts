@@ -18,6 +18,11 @@ export type RoomPlacement = {
    */
   againstWall?: true;
   /**
+   * The same against the front of the ledge (젠다이) that stands on that wall there; never together
+   * with `againstWall`, which means the wall itself (docs/ledge-place-20261226.md).
+   */
+  againstLedge?: true;
+  /**
    * @deprecated No longer set or used (2026-10-01): the direction a product faces comes from its
    * photo's angle name (product-direction.ts). Older saved projects may still carry 'front'; it is
    * read and ignored.

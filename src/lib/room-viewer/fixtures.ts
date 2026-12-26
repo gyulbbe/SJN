@@ -36,7 +36,7 @@ import { fitPhotoWidth, photoAcross } from '../product-photo-size';
 import { liesOnWall } from '../room-fixtures';
 import { cameraQuarterAzimuth, snapQuarter } from './view-state';
 import { resolveBathRimFixture } from '../reconstruction/bath-rim';
-import { behindWall, productDepthMm, wallContactPlace, type WallSide } from '../room-wall-contact';
+import { drawnAgainst, productDepthMm, type BackSurface, type WallSide } from '../room-wall-contact';
 import { FLOOR_SNAP_MM, FLOOR_SNAP_SHARE } from './floor-contact';
 import type { ReconstructionKind } from '../reconstruction/types';
 
@@ -501,19 +501,21 @@ function wallFacing(wall: WallSide, quarter: number) {
  * Moves a floor product's photo (not its footprint or ground shadow) against the wall behind it. Seen
  * from the side the photo shows the product's depth: its back edge goes on the wall. Seen from the
  * front or back the photo is one flat layer: it stands WALL_PLANE_SHARE of half the depth towards the
- * wall, never closer than 1 mm (a click on it picks the product, not the wall).
+ * wall, never closer than 1 mm (a click on it picks the product, not the wall). Against a ledge its
+ * front is the wall (`back.mm` off it).
  */
-function leanOnWall(content: Object3D, room: RoomDimensions, wall: WallSide, depthMm: number) {
-  const { axis, at, inward } = wallPlane(room, wall);
+function leanOnBack(content: Object3D, room: RoomDimensions, back: BackSurface, depthMm: number) {
+  const { axis, at: plane, inward } = wallPlane(room, back.wall);
+  const at = plane + inward * back.mm;
   const extent = contentAlong(content, axis);
   if (!Number.isFinite(extent.min)) return;
-  const back = inward > 0 ? extent.min : extent.max;
+  const rear = inward > 0 ? extent.min : extent.max;
   const flat = extent.max - extent.min < 1;
-  const target = flat ? back - inward * WALL_PLANE_SHARE * (depthMm / 2) : at + inward;
+  const target = flat ? rear - inward * WALL_PLANE_SHARE * (depthMm / 2) : at + inward;
   // Never into the wall: the photo's back stays at least 1 mm inside.
   const limit = at + inward;
   const goal = inward > 0 ? Math.max(target, limit) : Math.min(target, limit);
-  content.position[axis] += goal - back;
+  content.position[axis] += goal - rear;
 }
 
 /**
@@ -526,7 +528,13 @@ function leanOnWall(content: Object3D, room: RoomDimensions, wall: WallSide, dep
  * place across the back wall are the anchor's, as in the 2D editor. Returns whether what shows of it
  * then reaches beyond the room.
  */
-function seatProduct(product: Group, room: RoomDimensions, face: RoomFace, flat: boolean): boolean {
+function seatProduct(
+  product: Group,
+  room: RoomDimensions,
+  face: RoomFace,
+  flat: boolean,
+  back?: BackSurface,
+): boolean {
   const box = visibleBounds(product);
   if (box.isEmpty()) return false;
   const wall = room.widthMm / 2;
@@ -554,7 +562,12 @@ function seatProduct(product: Group, room: RoomDimensions, face: RoomFace, flat:
   const corners = contentCorners(product);
   const seated = corners.length ? new Box3().setFromPoints(corners) : visibleBounds(product);
   const along: ('x' | 'z')[] = face === 'floor' ? ['x', 'z'] : face === 'back' ? ['x'] : ['z'];
-  const limits = { x: [-wall, wall], z: [0, room.depthMm] } as const;
+  // In front of the ledge a product stands against, the room begins at the ledge.
+  const ledge = (side: WallSide) => (back?.wall === side ? back.mm : 0);
+  const limits = {
+    x: [-wall + ledge('left'), wall - ledge('right')],
+    z: [ledge('back'), room.depthMm],
+  } as const;
   for (const axis of along) {
     const [low, high] = limits[axis];
     const min = seated.min[axis],
@@ -696,9 +709,10 @@ export async function buildViewerFixtures(
     try {
       if (!room) throw new Error('공간 크기와 설치면이 없어 3D 위치를 계산할 수 없어요.');
       const saved = checkPlacement(fixture);
-      // A product kept against its wall stands there whatever its saved u/v (room-wall-contact.ts).
-      const wall = saved.face === 'floor' && saved.againstWall ? behindWall(fixture, materials) : undefined;
-      const p = { ...saved, ...(wall ? wallContactPlace(room, fixture, materials, wall) : {}) };
+      // A product kept against its wall (or the ledge on it) stands there whatever its saved u/v
+      // (room-wall-contact.ts).
+      const back = drawnAgainst(room, fixture, materials, scene.wallFeatures);
+      const p = { ...saved, ...back?.place };
       if (
         !fixture.color ||
         ![
@@ -848,11 +862,11 @@ export async function buildViewerFixtures(
           if (!place) {
             target.position.copy(base);
             const shown = planes.get(index);
-            beyond = seatProduct(target, room, p.face, !!shown && lies(shown));
+            beyond = seatProduct(target, room, p.face, !!shown && lies(shown), back);
             place = target.position.clone();
             stands.set(key, place);
           } else target.position.copy(place);
-          if (wall) leanOnWall(content, room, wall, depthMm);
+          if (back) leanOnBack(content, room, back, depthMm);
           target.updateMatrixWorld(true);
           return beyond;
         };

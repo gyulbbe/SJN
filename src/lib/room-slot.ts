@@ -226,13 +226,21 @@ export function slotObstacles(
   });
 }
 
-type Rect = { s0: number; s1: number; t0: number; t1: number };
+/** A box on a face in millimetres: s along u, t along v. */
+export type Rect = { s0: number; s1: number; t0: number; t1: number };
 const rectAt = (face: RoomFace, box: SlotBox, s: number, t: number): Rect => {
   const e = extent(face, box);
   return { s0: s + e.left, s1: s + e.right, t0: t + e.near, t1: t + e.far };
 };
 const overlaps = (a: Rect, b: Rect, gap: number) =>
   a.s0 < b.s1 + gap && b.s0 < a.s1 + gap && a.t0 < b.t1 + gap && b.t0 < a.t1 + gap;
+/** Where a box stands on the floor (mm from the left wall and from the back wall). */
+export const floorRect = (room: RoomDimensions, box: SlotBox, place: { u: number; v: number }): Rect =>
+  rectAt('floor', box, place.u * room.widthMm, place.v * room.depthMm);
+/** Two boxes sharing more than this (mm) overlap; less is touching, with the places' rounding. */
+export const TOUCH_MM = 0.5;
+/** Whether a box stands in a ledge (touching it is not). */
+export const inBlock = (rect: Rect, block: Rect) => overlaps(rect, block, -TOUCH_MM);
 const round4 = (n: number) => Math.round(n * 1e4) / 1e4;
 
 /** Whether two boxes on a face overlap or stand closer than the free space kept between products. */
@@ -263,6 +271,13 @@ export function findFreeSlot(
     gapMm?: number;
     /** Only places in line with the default one along this axis (a product against a wall stays on it). */
     along?: 'u' | 'v';
+    /**
+     * With `along`: the place (mm) on the other axis for each place along it, instead of the default
+     * one's (the front of the ledge there, or the wall: room-wall-contact.ts). Kept exact, not rounded.
+     */
+    across?: (alongMm: number) => number;
+    /** Floor taken by ledges: a product may touch one, without the free space kept between products. */
+    blocks?: readonly Rect[];
   } = {},
 ): FreeSlot {
   const start = options.defaultSlot ?? DEFAULT_SLOT,
@@ -273,7 +288,10 @@ export function findFreeSlot(
   const others = obstacles.map((other) => rectAt(face, other, other.u * length.u, other.v * length.v));
   const free = (s: number, t: number) => {
     const rect = rectAt(face, item, s, t);
-    return others.every((other) => !overlaps(rect, other, gap));
+    return (
+      others.every((other) => !overlaps(rect, other, gap)) &&
+      !options.blocks?.some((block) => inBlock(rect, block))
+    );
   };
   const inside = (s: number, t: number) => {
     const rect = rectAt(face, item, s, t);
@@ -289,6 +307,23 @@ export function findFreeSlot(
       out.push(origin + k * step);
     return out;
   };
+  const { along, across } = options;
+  if (along && across) {
+    const [origin, size] = along === 'u' ? [s0, length.u] : [t0, length.v];
+    const places = steps(origin, size).sort((a, b) => Math.abs(a - origin) - Math.abs(b - origin) || a - b);
+    for (const at of places) {
+      const share = round4(at / size);
+      const [s, t] =
+        along === 'u' ? [share * size, across(share * size)] : [across(share * size), share * size];
+      if (inside(s, t) && free(s, t))
+        return {
+          u: along === 'u' ? share : s / length.u,
+          v: along === 'v' ? share : t / length.v,
+          status: 'moved',
+        };
+    }
+    return { ...start, status: free(s0, t0) ? 'default' : 'crowded' };
+  }
   const candidates: { s: number; t: number; distance: number }[] = [];
   for (const s of options.along === 'v' ? [s0] : steps(s0, length.u))
     for (const t of options.along === 'u' ? [t0] : steps(t0, length.v))

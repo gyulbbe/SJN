@@ -2,7 +2,7 @@
 import { getPlacementViewIndex, getPreferredProductViewIndex } from '@/lib/material-images';
 import { readProductDirection, viewDirection } from '@/lib/product-direction';
 import { findFreeSlot, fixtureSlotBox, slotObstacles, type FreeSlot } from '@/lib/room-slot';
-import { freeWallSlot } from '@/lib/room-wall-contact';
+import { freeWallSlot, ledgeBlocks, markContact } from '@/lib/room-wall-contact';
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -1204,24 +1204,29 @@ function EditorWorkspace({ id, adminContext, guestContext, layoutStudio }: Edito
             u: previous.roomPlacement.u,
             v: previous.roomPlacement.v,
             scale: previous.roomPlacement.scale,
-            // The new product stays against the wall the old one was against (at its own depth).
+            // The new product stays against the wall or ledge the old one was against (at its own depth).
             ...(previous.roomPlacement.againstWall ? { againstWall: true as const } : {}),
+            ...(previous.roomPlacement.againstLedge ? { againstLedge: true as const } : {}),
           });
         else if (s.room && fixture.roomPlacement) {
           // A new product goes where no other product on its face stands: a floor product against the
-          // wall behind it first, along that wall; else the default place when free. Its box is the
+          // wall behind it (in front of its ledge) first, along that wall; else the default place when free. Its box is the
           // one the room draws (a photo facing a side wall has its depth across), as its neighbours'.
           const versions = { ...materialsRef.current, [m.id]: m };
           const box = fixtureSlotBox(fixture, versions)!,
             obstacles = slotObstacles(s, fixture.roomPlacement.face, materialsRef.current, [fixtureId]);
-          const atWall =
-            fixture.roomPlacement.face === 'floor'
-              ? freeWallSlot(s.room, fixture, versions, box, obstacles)
-              : undefined;
-          slot = atWall ?? findFreeSlot(s.room, fixture.roomPlacement.face, box, obstacles);
+          const onFloor = fixture.roomPlacement.face === 'floor';
+          const atBack = onFloor
+            ? freeWallSlot(s.room, fixture, versions, box, obstacles, 'shown', s.wallFeatures)
+            : undefined;
+          slot =
+            atBack ??
+            findFreeSlot(s.room, fixture.roomPlacement.face, box, obstacles, {
+              blocks: onFloor ? ledgeBlocks(s.room, box.heightMm, s.wallFeatures) : [],
+            });
           fixture.roomPlacement.u = slot.u;
           fixture.roomPlacement.v = slot.v;
-          if (atWall) fixture.roomPlacement.againstWall = true;
+          if (atBack) markContact(fixture.roomPlacement, atBack.ledge ? 'ledge' : 'wall');
         }
         if (s.room)
           projectRoomFixture(
@@ -1305,6 +1310,7 @@ function EditorWorkspace({ id, adminContext, guestContext, layoutStudio }: Edito
           items: prepared,
           kept,
           materials: known,
+          wallFeatures: s.wallFeatures,
           newId: () => crypto.randomUUID(),
         });
         s.fixtures = [...kept, ...placed.fixtures];

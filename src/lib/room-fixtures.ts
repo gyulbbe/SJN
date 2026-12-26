@@ -103,23 +103,30 @@ export function shownDirection(
  * standing (facing the camera) so that the wall side of what shows of it is 1 mm in front of the
  * wall. The 1 mm lets a click pick the product, not the wall.
  */
-export function wallDrawnAt(room: RoomDimensions, fixture: FixtureInstance, wall: WallSide, onWall: boolean) {
+export function wallDrawnAt(
+  room: RoomDimensions,
+  fixture: FixtureInstance,
+  wall: WallSide,
+  onWall: boolean,
+  /** How far off the wall the ledge a floor product stands against reaches (room-wall-contact.ts). */
+  ledgeMm = 0,
+) {
   const placement = fixture.roomPlacement!;
   const b = placement.contentBounds;
   const imageWidthMm = pictureMm(placement).width;
-  if (wall === 'back') return 1;
+  if (wall === 'back') return 1 + ledgeMm;
   if (onWall) return wall === 'left' ? -room.widthMm / 2 + 1 : room.widthMm / 2 - 1;
   return wall === 'left'
-    ? -room.widthMm / 2 + 1 + (fixture.anchor.x - b.left) * imageWidthMm
-    : room.widthMm / 2 - 1 - (b.right - fixture.anchor.x) * imageWidthMm;
+    ? -room.widthMm / 2 + 1 + ledgeMm + (fixture.anchor.x - b.left) * imageWidthMm
+    : room.widthMm / 2 - 1 - ledgeMm - (b.right - fixture.anchor.x) * imageWidthMm;
 }
 /**
  * The product keeps its image aspect; what shows of it (its visible alpha bounds) is drawn at its
  * registered height, as in the 3D room (product-photo-size.ts). On the
  * floor what shows of it stands on the floor point, as in the 3D room (room-viewer/fixtures.ts): one
  * floating above it because of its anchor is put down, one sinking a little is lifted, one sinking
- * more is left as its anchor says. `wall` (a product kept against that wall, room-wall-contact.ts)
- * draws it on the wall as the 3D room does from the front.
+ * more is left as its anchor says. `back` (a product kept against that wall or the ledge on it,
+ * room-wall-contact.ts drawnAgainst) draws it there as the 3D room does from the front.
  *
  * A photo product on a wall always touches it (wallDrawnAt). `direction` is the shown photo's: a
  * 정면 or 뒤 photo on a side wall is drawn on the wall in perspective (`projectedQuad`, as a planar
@@ -130,17 +137,17 @@ export function projectRoomFixture(
   room: RoomDefinition,
   fixture: FixtureInstance,
   aspect: number,
-  wall?: WallSide,
+  back?: { wall: WallSide; mm: number },
   direction?: ProductDirection,
 ): void {
   const placement = fixture.roomPlacement;
   if (!placement) return;
   const b = placement.contentBounds;
   const photo = !fixture.reconstruction;
-  const side = !photo ? undefined : placement.face === 'floor' ? wall : placement.face;
+  const side = !photo ? undefined : placement.face === 'floor' ? back?.wall : placement.face;
   const onWall = photo && placement.face !== 'back' && liesOnWall(placement.face, direction);
   const origin = roomFacePoint(room, placement.face, placement.u, placement.v);
-  if (side) origin[side === 'back' ? 'z' : 'x'] = wallDrawnAt(room, fixture, side, onWall);
+  if (side) origin[side === 'back' ? 'z' : 'x'] = wallDrawnAt(room, fixture, side, onWall, back?.mm);
   const p = project(room, origin, aspect);
   const top = project(
     room,

@@ -302,7 +302,7 @@ export async function shownCorners(
   quarters: number[],
 ): Promise<Vector3[][]> {
   const cache = photoCache(photos);
-  const result = await buildViewerFixtures(scene, { m: material }, async () => undefined, cache);
+  const result = await buildViewerFixtures(scene, { [material.id]: material }, async () => undefined, cache);
   const seen = quarters.map((quarter) => {
     result.updateView(cameraOn(quarter));
     result.group.updateMatrixWorld(true);
@@ -334,7 +334,7 @@ export async function measureContact(
   photos: ContactPhoto[],
 ): Promise<{ sides: SideContact[]; notices: string[]; root: Object3D | undefined }> {
   const cache = photoCache(photos);
-  const result = await buildViewerFixtures(scene, { m: material }, async () => undefined, cache);
+  const result = await buildViewerFixtures(scene, { [material.id]: material }, async () => undefined, cache);
   const root = result.group.children[0];
   const fixture = scene.fixtures[0];
   const sides: SideContact[] = [];

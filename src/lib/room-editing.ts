@@ -17,10 +17,12 @@ import {
 } from './room-fixtures';
 import {
   applyWallContact,
-  behindWall,
+  attachToBack,
+  drawnAgainst,
   insidePlace,
+  keptAgainst,
+  markContact,
   WALL_SNAP_MM,
-  wallDistanceMm,
   type InsideMeasure,
 } from './room-wall-contact';
 import { validateWallFeatures, validateWallFeatureResize } from './wall-features';
@@ -97,7 +99,7 @@ export function normalizeRoomScene(
     const before = previous.fixtures.find((f) => f.id === fixture.id);
     if (!fixture.roomPlacement) continue;
     // "벽에 붙이기" is a floor product's: a wall product always touches its wall (the next save drops it).
-    if (fixture.roomPlacement.face !== 'floor') delete fixture.roomPlacement.againstWall;
+    if (fixture.roomPlacement.face !== 'floor') markContact(fixture.roomPlacement, undefined);
     if (
       sameRoom &&
       before?.roomPlacement &&
@@ -105,7 +107,7 @@ export function normalizeRoomScene(
       before.roomPlacement.u === fixture.roomPlacement.u &&
       before.roomPlacement.v === fixture.roomPlacement.v &&
       before.roomPlacement.face === fixture.roomPlacement.face &&
-      !drawnAt(next.room, fixture, aspect, materials)
+      !drawnAt(next.room, fixture, aspect, materials, next.wallFeatures)
     ) {
       // The drawn place is the anchor's floor point moved so the product stands on it: undo that first.
       const anchorAt = { x: fixture.position.x, y: fixture.position.y + floorShift(fixture) };
@@ -121,11 +123,18 @@ export function normalizeRoomScene(
           ? reconstructionPositionFromPhoto(next.room, fixture, fixture.position, aspect)
           : roomPositionFromPhoto(next.room, face, anchorAt, aspect, across),
       );
-      // A floor product moved near the wall behind it goes against it; moved away, it lets go.
-      const distance = wallDistanceMm(next.room, fixture, materials);
-      if (distance !== undefined && distance <= WALL_SNAP_MM) fixture.roomPlacement.againstWall = true;
-      else if (distance !== undefined) delete fixture.roomPlacement.againstWall;
-    }
+      // A floor product moved near the wall (or the ledge) behind it goes against it; moved away, it
+      // lets go.
+      attachToBack(next.room, fixture, materials, next.wallFeatures, { within: WALL_SNAP_MM });
+    } else if (
+      sameRoom &&
+      before &&
+      fixture.roomPlacement.againstWall &&
+      next.wallFeatures?.length &&
+      shapeOf(before) !== shapeOf(fixture)
+    )
+      // Turned, scaled or replaced: its back may now meet a ledge.
+      attachToBack(next.room, fixture, materials, next.wallFeatures);
     // A photo product whose place, size or angle changed (dragged, typed, scaled, turned, new, or
     // the room resized) stays whole inside the room, not half through a wall at its anchor's limit.
     // One the user moved is measured with the width its photo shows. A new one keeps the place its
@@ -141,11 +150,16 @@ export function normalizeRoomScene(
       }
     }
     syncReconstructionHeight(next.room, fixture, before);
-    reprojectFixture(next.room, fixture, aspect, materials, measure);
+    reprojectFixture(next.room, fixture, aspect, materials, next.wallFeatures, measure);
   }
   syncBathRimAttachments(next);
 }
 type Depths = Record<string, Pick<MaterialVersion, 'depthMm' | 'views'> | undefined>;
+/** What a product is as it stands in the room, its place aside: which way it looks and its size. */
+function shapeOf({ materialVersionId, viewIndex, roomPlacement: p, reconstruction: r }: FixtureInstance) {
+  const model = r?.version === 2 ? [r.yawDegrees ?? 0, r.widthMm, r.depthMm, r.heightMm] : [];
+  return JSON.stringify([materialVersionId, viewIndex, p?.scale, p?.widthMm, p?.heightMm, ...model]);
+}
 /** Whether a fixture is new, or its place, size, picture or angle on its face changed. */
 function movedOrResized(before: FixtureInstance | undefined, fixture: FixtureInstance) {
   const a = before?.roomPlacement,
@@ -168,7 +182,13 @@ function movedOrResized(before: FixtureInstance | undefined, fixture: FixtureIns
  * Whether a photo product is drawn where its u/v draws it (a new photo or scale drew it again), so
  * its place is not read back from the drawing: the floor correction would add rounding each time.
  */
-function drawnAt(room: RoomDefinition, fixture: FixtureInstance, aspect: number, materials: Depths) {
+function drawnAt(
+  room: RoomDefinition,
+  fixture: FixtureInstance,
+  aspect: number,
+  materials: Depths,
+  features: Scene['wallFeatures'],
+) {
   if (fixture.reconstruction?.version === 2 || !fixture.roomPlacement) return false;
   const drawn = structuredClone(fixture);
   try {
@@ -176,7 +196,7 @@ function drawnAt(room: RoomDefinition, fixture: FixtureInstance, aspect: number,
       room,
       drawn,
       aspect,
-      fixture.roomPlacement.againstWall ? behindWall(fixture, materials) : undefined,
+      drawnAgainst(room, fixture, materials, features),
       shownDirection(fixture, materials),
     );
   } catch {
@@ -194,22 +214,23 @@ function reprojectFixture(
   fixture: FixtureInstance,
   aspect: number,
   materials: Depths,
+  features: Scene['wallFeatures'],
   measure: InsideMeasure = 'kept',
 ) {
   const placement = fixture.roomPlacement;
   if (!placement) return;
   if (
-    (placement.againstWall || fixture.projectedQuad) &&
+    (keptAgainst(placement) || fixture.projectedQuad) &&
     !fixture.reconstruction &&
     !materials[fixture.materialVersionId]
   )
     return;
-  applyWallContact(room, fixture, materials, measure);
+  applyWallContact(room, fixture, materials, measure, features);
   projectRoomFixture(
     room,
     fixture,
     aspect,
-    placement.againstWall ? behindWall(fixture, materials) : undefined,
+    drawnAgainst(room, fixture, materials, features),
     shownDirection(fixture, materials),
   );
   projectReconstructionFixture(room, fixture, aspect);
@@ -235,7 +256,13 @@ export function reprojectRoomScene(scene: Scene, materials: Depths): void {
           fixture.roomPlacement.v = inside.v;
         }
       }
-      reprojectFixture(scene.room, fixture, scene.imageWidth / scene.imageHeight, materials);
+      reprojectFixture(
+        scene.room,
+        fixture,
+        scene.imageWidth / scene.imageHeight,
+        materials,
+        scene.wallFeatures,
+      );
     } catch {
       // A product too big for its room keeps its last drawing and place; editing it reports the problem.
       if (saved) Object.assign(fixture.roomPlacement!, saved);
@@ -358,7 +385,7 @@ export function resizedRoomScene(
     fixture.occlusion = EMPTY_MASK();
     if (hasParentGlassSupport(fixture.reconstruction?.support)) continue;
     syncReconstructionHeight(room, fixture);
-    reprojectFixture(room, fixture, assets.imageWidth / assets.imageHeight, materials);
+    reprojectFixture(room, fixture, assets.imageWidth / assets.imageHeight, materials, scene.wallFeatures);
   }
   syncBathRimAttachments(next);
   return next;

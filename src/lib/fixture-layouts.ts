@@ -12,7 +12,16 @@ import {
   type PlacedBox,
 } from './room-slot';
 import type { ProductBounds, RoomDefinition, RoomFace } from './room-types';
-import { behindWall, freeWallSlot, wallContactPlace } from './room-wall-contact';
+import {
+  behindWall,
+  drawnAgainst,
+  freeWallSlot,
+  inLedge,
+  keptAgainst,
+  ledgeBlocks,
+  markContact,
+  wallContactPlace,
+} from './room-wall-contact';
 import type { FixtureInstance, MaterialVersion, Scene } from './types';
 
 /**
@@ -72,7 +81,8 @@ export function layoutItemsFromScene(
       u: placement.u,
       v: placement.v,
       scale: placement.scale,
-      ...(placement.againstWall ? { againstWall: true as const } : {}),
+      // Against a ledge too: a layout says only that its back is kept on what is behind it there.
+      ...(keptAgainst(placement) ? { againstWall: true as const } : {}),
       rotation: fixture.rotation,
       direction: view.direction,
       color: { ...fixture.color },
@@ -152,8 +162,10 @@ export function placeLayout(input: {
    * the before/after test (tests/layout-width.test.ts).
    */
   measure?: 'shown' | 'registered';
+  /** The room's wall features: a floor product goes in front of a ledge, not into it. */
+  wallFeatures?: Scene['wallFeatures'];
 }): PlacedLayout {
-  const { room, aspect, registeredRoom, kept, newId } = input;
+  const { room, aspect, registeredRoom, kept, newId, wallFeatures } = input;
   const measure = input.measure ?? 'shown';
   const unchanged = sameRoom(room, registeredRoom);
   const versions = { ...input.materials };
@@ -220,14 +232,18 @@ export function placeLayout(input: {
         v: other.fixture.roomPlacement!.v,
       })),
     ];
-    if (!(unchanged && !obstacles.length)) {
-      let slot: FreeSlot | undefined = contact
-        ? freeWallSlot(room, fixture, versions, box, obstacles, measure)
+    if (!(unchanged && !obstacles.length) || inLedge(room, fixture, versions, wallFeatures)) {
+      const atBack = contact
+        ? freeWallSlot(room, fixture, versions, box, obstacles, measure, wallFeatures)
         : undefined;
-      if (contact && !slot) delete placement.againstWall;
+      if (atBack?.ledge) markContact(placement, 'ledge');
+      else if (contact && !atBack) delete placement.againstWall;
+      let slot: FreeSlot | undefined = atBack;
       slot ??= findFreeSlot(room, face, box, obstacles, {
         defaultSlot: { u: placement.u, v: placement.v },
-        ...(face === 'floor' ? {} : { along: 'u' as const }),
+        ...(face === 'floor'
+          ? { blocks: ledgeBlocks(room, box.heightMm, wallFeatures) }
+          : { along: 'u' as const }),
       });
       placement.u = slot.u;
       placement.v = slot.v;
@@ -238,7 +254,7 @@ export function placeLayout(input: {
         room,
         fixture,
         aspect,
-        placement.againstWall ? behindWall(fixture, versions) : undefined,
+        drawnAgainst(room, fixture, versions, wallFeatures),
         viewDirection(entry.material.views[entry.viewIndex]?.direction) ?? '정면',
       );
     } catch {
